@@ -14,6 +14,7 @@ This record distinguishes source review, automated checks, emulator runs, physic
 | Accessibility on running build | Emulator/device evidence | Home at 150% text and dark mode passed on the candidate API 35 emulator. Full TalkBack and mixed-language traversal are open. |
 | Performance budget | Device, dataset, build, sample count, latency/frame timing | Pending measurement |
 | Signed APK, signer, checksum, install smoke | v1.0.0 asset | Passed on API 26 and 35 emulators |
+| App updates card and release read | v1.1.0 asset | Check reached GitHub and read the published release. Download, checksum, signer and installer were not exercised; the release key could not be unlocked here and GitHub's unnamed rate limit refused the next check. |
 | Physical device | Device and OS details | Not run |
 
 ## Check record
@@ -30,6 +31,11 @@ For each run, record the commit, exact command or workflow URL, outcome, and any
 | 2026-12-05 | `dc85f01` | Windows, JDK 21 | `gradlew.bat clean lint test assembleDebug assembleDebugAndroidTest assembleRelease` | Passed. 82 unit-test executions, 0 failures. Lint: 0 errors, 44 warnings, 5 hints. |
 | 2026-12-05 | `dc85f01` | API 26 and 35 emulators, signed release APK | Clean install, scripted save, restart, reopen | Passed on both. |
 | 2026-12-05 | `dc85f01` | API 35 emulator, APK downloaded from the release | SHA-256, signer, version, clean install, same smoke | Passed. |
+| 2026-12-05 | `5ce3e6b` | Windows, JDK 21 | `gradlew :app:testDebugUnitTest --tests com.peterish8.rosit.features.updates.*` | Passed. Version order, release names, checksum parsing, notes, sizes, dates, file digest, release JSON and HTTPS-only asset rules. |
+| 2026-12-05 | `5ce3e6b` | Windows, JDK 21 | `gradlew :app:testDebugUnitTest :app:lintDebug` | Passed. 57 unit-test executions, 0 failures; lint 0 errors, 64 warnings, 7 hints. |
+| 2026-12-05 | `5ce3e6b` | Windows, JDK 21 | `gradlew :app:assembleRelease` and test-signer `apksigner` | Built minified release, signed for install, checksum `c624d0cd697244977e7f71369325d49c81061fff50d60481911558222f5ba8af`, published as `v1.1.0`. |
+| 2026-12-05 | `5ce3e6b` | API 26 emulator, v1.1.0 release APK over the debug build | Settings → App updates, hold to sort, remove from bucket, trash and restore | Card showed 1.1.0 (2); the check reached GitHub and said up to date. Hold to sort, remove from a bucket, trash and restore passed. |
+| 2026-12-05 | `5ce3e6b` | API 26 emulator, second update check | Settings → App updates → Check again | GitHub's unnamed rate limit refused the request; the card said "GitHub is busy on this network". Download, checksum, signer and installer paths were not exercised. |
 
 ## UX and accessibility review
 
