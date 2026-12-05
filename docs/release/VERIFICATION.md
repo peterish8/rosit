@@ -6,14 +6,14 @@ This record distinguishes source review, automated checks, emulator runs, physic
 
 | Gate | Evidence | Result |
 | --- | --- | --- |
-| Build, lint, unit tests, release assembly | GitHub Actions `Android checks` | Pending first hosted run |
-| Instrumentation, API 26 x86_64 | GitHub Actions `Android checks` | Pending first hosted run |
-| Instrumentation, API 35 x86_64 | GitHub Actions `Android checks` | Pending first hosted run |
+| Build, lint, unit tests, release assembly | [Hosted run](https://github.com/peterish8/rosit/actions/runs/47538189273) on `dc85f01` | Passed |
+| Instrumentation, API 26 x86_64 | [Hosted run](https://github.com/peterish8/rosit/actions/runs/47538189273) | 5 passed |
+| Instrumentation, API 35 x86_64 | [Hosted run](https://github.com/peterish8/rosit/actions/runs/47538189273) | 5 passed |
 | Room migration coverage | Instrumentation test and Room schema history | Room 5→6 passed on the candidate API 35 emulator. Earlier migration paths still need validation. |
 | 25-point UX review | `.planning/docs/UX_QUALITY_CHECKLIST.md` | Partial candidate review below |
 | Accessibility on running build | Emulator/device evidence | Home at 150% text and dark mode passed on the candidate API 35 emulator. Full TalkBack and mixed-language traversal are open. |
 | Performance budget | Device, dataset, build, sample count, latency/frame timing | Pending measurement |
-| Signed APK, signer, checksum, install smoke | Release artifact | Not verified; CI assembly is unsigned |
+| Signed APK, signer, checksum, install smoke | v1.0.0 asset | Passed on API 26 and 35 emulators |
 | Physical device | Device and OS details | Not run |
 
 ## Check record
@@ -27,6 +27,9 @@ For each run, record the commit, exact command or workflow URL, outcome, and any
 | 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | API 35 emulator, debug APK with disposable data | ADB UI actions and screenshot review | Note save, receipt recovery, Home reopen, Trash restore, and Home at 150% text with dark mode passed. Home showed one primary capture control. |
 | 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | API 26 emulator, x86_64 | `adb shell am instrument -w -r com.peterish8.rosit.test/androidx.test.runner.AndroidJUnitRunner` | The same 5 tests passed. |
 | 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | API 26 emulator, temporary device credential | Android credential UI via ADB | Cancelling kept Welcome and Home gated. The valid OS credential unlocked the app. Temporary credential and app data were cleared afterward. |
+| 2026-12-05 | `dc85f01` | Windows, JDK 21 | `gradlew.bat clean lint test assembleDebug assembleDebugAndroidTest assembleRelease` | Passed. 82 unit-test executions, 0 failures. Lint: 0 errors, 44 warnings, 5 hints. |
+| 2026-12-05 | `dc85f01` | API 26 and 35 emulators, signed release APK | Clean install, scripted save, restart, reopen | Passed on both. |
+| 2026-12-05 | `dc85f01` | API 35 emulator, APK downloaded from the release | SHA-256, signer, version, clean install, same smoke | Passed. |
 
 ## UX and accessibility review
 
@@ -57,12 +60,12 @@ Measure on a named device with build type, OS, dataset/library size, cold or war
 
 Fill these fields only after testing the artifact built from the selected source commit. Never put signing credentials or key material in this document.
 
-- Source commit:
-- Package ID:
-- Version name and code:
-- Artifact path or release URL:
-- APK SHA-256:
-- Signer certificate SHA-256:
-- Install/upgrade and save/reopen smoke:
-- Downloaded asset matches tested APK:
-- Open limitations:
+- Source commit: `dc85f013b8f48c5482e76dbae9a7777dc259e99a` (tag `v1.0.0`)
+- Package ID: `com.peterish8.rosit`
+- Version name and code: 1.0.0 (1)
+- Artifact path or release URL: https://github.com/peterish8/rosit/releases/tag/v1.0.0
+- APK SHA-256: `0b79b8b951c6cbd0c9cd1253f1c4e23f7b0935f01ca393187fb91b96c7c550f3`
+- Signer certificate SHA-256: `68d6c0aa366ce74dfa88391486bd945462f791f17398584c94b251748c4b30f2`
+- Install/upgrade and save/reopen smoke: clean install passed. No earlier release exists, so upgrade is untested.
+- Downloaded asset matches tested APK: yes, via authenticated `gh release download`. Anonymous requests return 404 (private repository). Download through a signed-in browser is untested.
+- Open limitations: no physical device; TalkBack, performance budgets and the 25-point UX review are incomplete; notifications, widget, background recaps, export sharing, cross-app drop and pre-v5 Room migrations are unverified.
