@@ -6,7 +6,7 @@
 - **Toolchain baseline** · Gradle 8.14.3 runs on Android Studio's Java 21 runtime. SDK Platform 36, Android Build Tools 35.0.0, ADB, and a WHPX-capable emulator are installed. No physical device was attached at audit time.
 - **Emulator baseline** · The disposable `rosit-api35` AVD reached `sys.boot_completed=1` on Android 15 (API 35), serial `emulator-5578`. The Android 8.0 (API 26) AVD is configured and awaiting its own test run. App runtime evidence is pending.
 - **Release signer** · A locally reusable Android signing key is stored outside the checkout with a Windows user-protected credential. No APK has been signed or published.
-- **Release destination** · `peterish8/rosit` is absent under the verified GitHub account. Creation awaits the repository visibility decision.
+- **Release destination** · The private `peterish8/rosit` repository is created and configured as `origin`. The account has push access. The first validated source push is pending.
 - **Next action** · Compile and smoke test the native baseline, then integrate the Room-backed capture path.
 
 ## Open validations
