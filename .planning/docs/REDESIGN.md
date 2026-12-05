@@ -11,7 +11,7 @@ motion, both themes, large text and Tamil fallback rules all still apply.
 
 1. One primary action per screen. At most one filled cherry button visible.
 2. Every place is reachable from the bottom bar or one tap from it. Every icon has a visible text label,
-   except Back, Search, Settings (gear), Info, Close and Favourite (heart), which have content descriptions.
+   except Back, Search, Settings (gear), Info, Close, Favourite (heart) and More (three dots), which have content descriptions.
 3. One icon family everywhere: Phosphor **Duotone** (MIT, pin a version, record it in
    docs/ASSET_PROVENANCE.md), converted to vector drawables. No mixing regular and fill sets, no emoji.
 4. Each destination owns one pastel colour, used for its nav pill, header sticker and tiles:
@@ -59,8 +59,16 @@ Long press on a bucket tile offers Edit, Pin and Delete.
   scrapbook grid. No second "Add memory" button when populated (the centre + does it). Empty state: one
   illustration, one line, one button.
 - **Buckets**: two-column coloured folder tiles with counts; last tile is "New bucket".
-- **Memory detail**: media, title/date, story, then one even row of icon+label actions
-  (Favourite, Buckets, Postcard, Edit). Trash and "Don't remind me" are quiet rows below.
+- **Memory detail** (owner request, also the page shown right after saving a new memory): top bar with
+  Back on the left and **three dots** (content description "More options") on the right, nothing else.
+  Then the pictures as a cute swipeable pager (instant-photo frame, page dots and "2 of 5", tap for the
+  fullscreen viewer, which also swipes), then title, then description and story. Voice shows a cute player
+  card; a text-only note shows a paper card. No stack of buttons under the content. The three-dot menu is a
+  cute bottom sheet of icon+label rows and holds **all** actions: Edit, Put in bucket, Favourite, Make a
+  postcard, Tell the story, Don't remind me of this, Move to trash (last, asks first). After the first
+  render a saved new memory must show its photos here before any optional prompt covers them; the story
+  question and Photo Tuck appear as a small dismissible card below the content, not on top of it.
+  Several photos on one memory must all be saved and all be swipeable.
 - **Keepsakes hub**: two-column colourful tiles with icon and one-line description, grouped "Make"
   (Postcards, Time capsules, Life Lately) and "Revisit" (Surprise me as a wide hero tile, On This Day,
   Friend stories, Things They Said).
