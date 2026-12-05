@@ -4,18 +4,23 @@ package com.peterish8.rosit.ui
 
 import android.app.Application
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -43,12 +48,14 @@ import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.design.LocalReducedMotion
 import com.peterish8.rosit.design.RositDestination
 import com.peterish8.rosit.design.RositErrorState
+import com.peterish8.rosit.design.RositFeatureTile
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositNavigationBar
-import com.peterish8.rosit.design.RositPrimaryButton
-import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSheet
+import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTheme
+import com.peterish8.rosit.design.RositTint
+import com.peterish8.rosit.design.popIn
 import com.peterish8.rosit.design.rememberSystemReducedMotion
 import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
 import com.peterish8.rosit.features.intelligence.ContextualHomePrompt
@@ -231,9 +238,14 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
         settingsExtras = {
             slots.settingsExtras?.invoke()
             WhatRositKnows(state.memories, contextStore)
-            KeepsakesSettings { navigation.navigate(KEEPSAKES_ROUTE) }
+            KeepsakesSettings { navigation.openTab(KEEPSAKES_ROUTE) }
         },
     )
+
+    fun openDraft(id: String) {
+        val edited = if (id.startsWith(EDIT_DRAFT_PREFIX)) id.removePrefix(EDIT_DRAFT_PREFIX) else ""
+        navigation.navigate(editorRoute(CaptureMode.Note, memory = edited, draft = id))
+    }
 
     fun openCapture(bucket: String = "") {
         captureBucket = bucket
@@ -262,12 +274,7 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
         containerColor = RositTheme.colors.canvas,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (tab != null) RositNavigationBar(tab, { navigation.openTab(it.route) })
-        },
-        floatingActionButton = {
-            if (tab != null && tab != RositDestination.Home) {
-                FloatingActionButton({ openCapture() }) { Icon(painterResource(RositIcons.Add), "Capture") }
-            }
+            if (tab != null) RositNavigationBar(tab, { navigation.openTab(it.route) }, { openCapture() })
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -290,22 +297,16 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         onSearch = { navigation.navigate("search") },
                         onSettings = { navigation.navigate("settings") },
                         onImports = { navigation.navigate("imports") },
-                        onKeepsakes = { navigation.navigate(KEEPSAKES_ROUTE) },
                     )
                 }
-                composable(KEEPSAKES_ROUTE) { KeepsakesScreen(back, memory) }
+                composable(KEEPSAKES_ROUTE) { KeepsakesScreen(memory) }
                 composable("buckets") { BucketsScreen(state, library, bucket) }
-                composable("timeline") { TimelineScreen(state, memory, library::setFavorite) { openCapture() } }
-                composable("notes") {
-                    NotesScreen(
-                        state,
+                composable("diary") {
+                    TimelineScreen(
+                        state, memory, library::setFavorite,
+                        onCapture = { openCapture() },
                         onWrite = { navigation.navigate(editorRoute(CaptureMode.Note)) },
-                        onDraft = { id ->
-                            val edited = if (id.startsWith(EDIT_DRAFT_PREFIX)) id.removePrefix(EDIT_DRAFT_PREFIX) else ""
-                            navigation.navigate(editorRoute(CaptureMode.Note, memory = edited, draft = id))
-                        },
-                        onMemory = memory,
-                        onFavorite = library::setFavorite,
+                        onDraft = ::openDraft,
                     )
                 }
                 composable("bucket/{id}") {
@@ -387,17 +388,51 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
             capture = false
             navigation.navigate(editorRoute(mode, bucket = captureBucket))
         }
-        RositSheet("Keep a little moment", { capture = false }) {
-            RositPrimaryButton("Add photo", { start(CaptureMode.Photo) }, Modifier.fillMaxWidth(), icon = RositIcons.Photo)
-            RositSecondaryButton("Write a note", { start(CaptureMode.Note) }, Modifier.fillMaxWidth(), icon = RositIcons.Notes)
-            RositSecondaryButton("Record audio", { start(CaptureMode.Audio) }, Modifier.fillMaxWidth(), icon = RositIcons.Microphone)
-            if (hasCamera(context)) {
-                RositSecondaryButton("Take photo", { start(CaptureMode.Camera) }, Modifier.fillMaxWidth(), icon = RositIcons.Camera)
+        CaptureSheet(
+            appLockEnabled = preferences.appLockEnabled,
+            hasCamera = hasCamera(context),
+            extra = slots.captureActions,
+            onStart = ::start,
+            onExtra = { capture = false; it.onSelect() },
+            onDismiss = { capture = false },
+        )
+    }
+}
+
+/** 2x2 colourful tiles; one column when large text would crush two. */
+@Composable
+private fun CaptureSheet(
+    appLockEnabled: Boolean,
+    hasCamera: Boolean,
+    extra: List<CaptureAction>,
+    onStart: (CaptureMode) -> Unit,
+    onExtra: (CaptureAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    class Tile(val title: String, val line: String, val icon: Int, val tint: RositTint, val onClick: () -> Unit)
+    val tiles = buildList {
+        add(Tile("Photo", "From your gallery", RositIcons.Photo, RositTint.Home) { onStart(CaptureMode.Photo) })
+        add(Tile("Note", "Write a few words", RositIcons.Notes, RositTint.Diary) { onStart(CaptureMode.Note) })
+        add(Tile("Voice", "Say it out loud", RositIcons.Microphone, RositTint.Keepsakes) { onStart(CaptureMode.Audio) })
+        if (hasCamera) add(Tile("Camera", "Take one now", RositIcons.Camera, RositTint.Buckets) { onStart(CaptureMode.Camera) })
+        extra.forEach { add(Tile(it.label, "", it.icon, RositTint.Utility) { onExtra(it) }) }
+    }
+    val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
+    RositSheet("Keep a little moment", onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        tiles.chunked(columns).forEachIndexed { row, pair ->
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
+            ) {
+                pair.forEachIndexed { i, tile ->
+                    RositFeatureTile(
+                        tile.title, tile.line, tile.icon, tile.tint, tile.onClick,
+                        Modifier.weight(1f).fillMaxHeight().popIn(row * columns + i),
+                    )
+                }
+                repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
             }
-            slots.captureActions.forEach { action ->
-                RositSecondaryButton(action.label, { capture = false; action.onSelect() }, Modifier.fillMaxWidth(), icon = action.icon)
-            }
-            if (!preferences.appLockEnabled) AppLockEntry(false)
         }
+        if (!appLockEnabled) AppLockEntry(false)
     }
 }

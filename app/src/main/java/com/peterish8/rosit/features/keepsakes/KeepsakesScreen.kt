@@ -47,7 +47,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.data.PersonEntity
 import com.peterish8.rosit.data.RositData
+import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositErrorState
+import com.peterish8.rosit.design.RositHeader
+import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositLoadingState
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
@@ -55,6 +58,7 @@ import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
+import com.peterish8.rosit.design.RositTint
 import com.peterish8.rosit.ui.ConfirmDialog
 import com.peterish8.rosit.ui.LockSession
 import com.peterish8.rosit.ui.MemoryItem
@@ -146,11 +150,11 @@ private fun pickDate(context: Context, initial: LocalDate, onPick: (LocalDate) -
 }
 
 /**
- * Public entry point. Compose it only inside the app's lock gate (a NavHost destination behind
- * RositGate). It owns its internal navigation and calls [onBack] from its root page.
+ * Public entry point, a bottom-bar destination. Compose it only inside the app's lock gate (a NavHost
+ * destination behind RositGate). It owns its internal navigation; system Back on the hub leaves it.
  */
 @Composable
-fun KeepsakesScreen(onBack: () -> Unit, onOpenMemory: (String) -> Unit, modifier: Modifier = Modifier) {
+fun KeepsakesScreen(onOpenMemory: (String) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by rememberSaveable { mutableStateOf("hub") }
@@ -168,7 +172,7 @@ fun KeepsakesScreen(onBack: () -> Unit, onOpenMemory: (String) -> Unit, modifier
         error = null
         when {
             export != null -> export = null
-            page == "hub" -> onBack()
+            page == "hub" -> Unit
             page.contains(':') -> page = page.substringBefore(':')
             else -> page = "hub"
         }
@@ -182,7 +186,7 @@ fun KeepsakesScreen(onBack: () -> Unit, onOpenMemory: (String) -> Unit, modifier
         val result = loaded
         val snapshot = result?.getOrNull()
         if (snapshot == null) {
-            ScreenHeader("Keepsakes", onBack)
+            KeepsakesHeader()
             if (result == null) RositLoadingState("Opening your keepsakes")
             else RositErrorState("Keepsakes couldn’t be opened.", "Nothing has been removed.", { version++ }, Modifier.fillMaxWidth())
             return@Column
@@ -236,7 +240,7 @@ fun KeepsakesScreen(onBack: () -> Unit, onOpenMemory: (String) -> Unit, modifier
                     ScreenHeader("Reminders", ::back)
                     ReminderSettings()
                 }
-                else -> Hub(host, ::back)
+                else -> Hub(host)
             }
         }
     }
@@ -250,13 +254,6 @@ fun KeepsakesSettings(onOpenKeepsakes: () -> Unit) {
     ReminderSettings()
 }
 
-/** Home contract: one quiet entry. Shows no memory content. */
-@Composable
-fun KeepsakesHomeEntry(onOpenKeepsakes: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    LaunchedEffect(Unit) { KeepsakeRecaps.schedule(context) }
-    RositSecondaryButton("Keepsakes", onOpenKeepsakes, modifier.fillMaxWidth())
-}
 
 /** Memory detail contract: provide as part of RositSlots.memoryExtras. */
 @Composable
@@ -308,9 +305,14 @@ fun ReminderSettings() {
 }
 
 @Composable
-private fun ColumnScope.Hub(host: Host, back: () -> Unit) {
+private fun KeepsakesHeader() {
+    RositHeader("Keepsakes", RositTint.Keepsakes, RositIcons.Keepsakes, info = InfoTopic.Keepsakes)
+}
+
+@Composable
+private fun ColumnScope.Hub(host: Host) {
     val s = host.snapshot
-    ScreenHeader("Keepsakes", back)
+    KeepsakesHeader()
     if (s.memories.isEmpty()) Text("Save a few little moments and they’ll be here to revisit.")
     KeepsakeRules.birthdaySuggestions(s.data.birthdays, s.eligible, s.names, s.exclusions, s.today).forEach { suggestion ->
         Text("${suggestion.name}’s birthday is on ${suggestion.date.format(dayFormat)}.")

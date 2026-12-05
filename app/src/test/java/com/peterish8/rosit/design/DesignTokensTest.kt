@@ -33,6 +33,20 @@ class DesignTokensTest {
     }
 
     @Test
+    fun tintedTextMeetsAaInBothThemes() = themes.forEach { c ->
+        RositTint.entries.forEach { tint ->
+            val colors = tint.colors(c.isDark)
+            listOf(
+                "content/container" to contrastRatio(colors.content, colors.container),
+                "ink/container" to contrastRatio(c.ink, colors.container),
+                // Tile icons and info-button glyphs sit on the surface and canvas.
+                "content/surface" to contrastRatio(colors.content, c.surface),
+                "content/canvas" to contrastRatio(colors.content, c.canvas),
+            ).forEach { (name, ratio) -> assertTrue("$tint $name dark=${c.isDark} was $ratio", ratio >= 4.5f) }
+        }
+    }
+
+    @Test
     fun tamilFallbackKeepsTextAndStylesOnlyTamilRuns() {
         val text = "coffee மழை day"
         val result = withTamilFallback(text)

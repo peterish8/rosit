@@ -61,7 +61,7 @@ The screenshots and photographs above are design references. Product illustratio
 
 Use a 4dp base grid with 4, 8, 12, 16, 20, 24, 32, and 48dp steps. Start with 20dp screen gutters and 24–32dp section gaps. Photo corners are 10–14dp, memory cards 16dp, bucket cards 20dp, and sheet corners 28dp. Primary buttons are about 52dp tall. Interactive targets are at least 48dp, including compact icons.
 
-- **Navigation** uses labelled Phosphor Regular icons and Fill where it makes the active state clearer. Keep a prominent, thumb-reachable Capture action separate from the four destinations. Support system back, insets, and keyboard.
+- **Navigation** follows [the redesign](.planning/docs/REDESIGN.md): Home, Buckets, a raised **Add** button, Diary and Keepsakes, with one Phosphor Duotone icon family and a pastel pill per place. Support system back, insets, and keyboard.
 - **Memory cards** use a photo, a text excerpt, or an audio symbol as their leading content. Put title and date in a predictable reading order. Heart, type, and selection states carry accessible labels.
 - **Bucket cards** show a user cover or a coloured folder silhouette, a title, and an actual memory count. Keep the grid aligned. Use one selected cover at a time for a given card.
 - **Little Keepsakes** includes the six-petal flower, envelope, photo corners, and a small botanical family. Use the flower for welcome, progress, or a few purposeful empty and completion states. Reserve tape, stems, and tilted prints for keepsake compositions.

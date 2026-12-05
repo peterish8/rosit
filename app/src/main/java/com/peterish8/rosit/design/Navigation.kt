@@ -1,6 +1,31 @@
 package com.peterish8.rosit.design
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -13,9 +38,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -26,48 +48,109 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 
-/** The four primary destinations. Capture is a separate FAB, not a destination. */
+/** The four places in the bottom bar. Capture is the raised centre button, not a destination. */
 enum class RositDestination(
     val route: String,
     val label: String,
     @DrawableRes val icon: Int,
-    @DrawableRes val selectedIcon: Int,
+    val tint: RositTint,
 ) {
-    Home("home", "Home", RositIcons.Home, RositIcons.HomeFill),
-    Buckets("buckets", "Buckets", RositIcons.Buckets, RositIcons.BucketsFill),
-    Timeline("timeline", "Timeline", RositIcons.Timeline, RositIcons.TimelineFill),
-    Notes("notes", "Notes", RositIcons.Notes, RositIcons.NotesFill),
+    Home("home", "Home", RositIcons.Home, RositTint.Home),
+    Buckets("buckets", "Buckets", RositIcons.Buckets, RositTint.Buckets),
+    Diary("diary", "Diary", RositIcons.Diary, RositTint.Diary),
+    Keepsakes("keepsakes", "Keepsakes", RositIcons.Keepsakes, RositTint.Keepsakes),
 }
 
+private const val SLOTS = 5
+
+/** Home · Buckets · (+) · Diary · Keepsakes. The pastel pill slides to the selected place. */
 @Composable
 fun RositNavigationBar(
     selected: RositDestination,
     onSelect: (RositDestination) -> Unit,
+    onAdd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = RositTheme.colors
-    NavigationBar(modifier = modifier, containerColor = colors.surface) {
-        RositDestination.entries.forEach { destination ->
-            val isSelected = destination == selected
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onSelect(destination) },
-                icon = {
-                    Icon(
-                        painterResource(if (isSelected) destination.selectedIcon else destination.icon),
-                        contentDescription = null,
-                    )
-                },
-                label = { Text(destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = colors.onSoftSurface,
-                    selectedTextColor = colors.ink,
-                    indicatorColor = colors.softSurface,
-                    unselectedIconColor = colors.mutedInk,
-                    unselectedTextColor = colors.mutedInk,
-                ),
+    val reduced = LocalReducedMotion.current
+    val density = LocalDensity.current
+    // Five fixed slots: labels stop growing past 1.15x so a word never splits or truncates.
+    val labels = Density(density.density, density.fontScale.coerceAtMost(1.15f))
+    Box(modifier.fillMaxWidth()) {
+        Box(Modifier.matchParentSize().padding(top = LIFT).background(colors.surface))
+        BoxWithConstraints(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
+            val slot = maxWidth / SLOTS
+            val index = selected.ordinal.let { if (it < 2) it else it + 1 }
+            val x by animateDpAsState(
+                slot * index + (slot - PILL_WIDTH) / 2,
+                RositMotion.spec(RositMotion.NAVIGATION, reduced),
+                label = "pillPosition",
             )
+            val pill by animateColorAsState(
+                selected.tint.container,
+                RositMotion.spec(RositMotion.NAVIGATION, reduced),
+                label = "pillColor",
+            )
+            Box(Modifier.offset(x = x, y = LIFT + 8.dp).size(PILL_WIDTH, PILL_HEIGHT).background(pill, CircleShape))
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                RositDestination.entries.forEachIndexed { i, destination ->
+                    if (i == 2) AddSlot(onAdd, labels, Modifier.weight(1f))
+                    val isSelected = destination == selected
+                    Column(
+                        Modifier
+                            .padding(top = LIFT)
+                            .weight(1f)
+                            .selectable(isSelected, role = Role.Tab) { onSelect(destination) }
+                            .padding(top = 8.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.height(PILL_HEIGHT), contentAlignment = Alignment.Center) {
+                            Icon(
+                                painterResource(destination.icon),
+                                contentDescription = null,
+                                tint = if (isSelected) destination.tint.content else colors.mutedInk,
+                            )
+                        }
+                        NavLabel(destination.label, if (isSelected) colors.ink else colors.mutedInk, isSelected, labels)
+                    }
+                }
+            }
         }
+    }
+}
+
+private val LIFT = 16.dp
+private val PILL_WIDTH = 56.dp
+private val PILL_HEIGHT = 32.dp
+
+@Composable
+private fun NavLabel(text: String, color: Color, bold: Boolean, density: Density) {
+    CompositionLocalProvider(LocalDensity provides density) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun AddSlot(onAdd: () -> Unit, density: Density, modifier: Modifier) {
+    val colors = RositTheme.colors
+    Column(
+        modifier
+            .squishClickable(onAdd)
+            .semantics { contentDescription = "Add memory" }
+            .padding(bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(56.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(RositIcons.Add), contentDescription = null, Modifier.size(28.dp), tint = colors.onAccent)
+        }
+        NavLabel("Add", colors.ink, true, density)
     }
 }
 

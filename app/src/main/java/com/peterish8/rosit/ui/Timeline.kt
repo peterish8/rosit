@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -31,12 +32,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.data.MemoryRecord
+import com.peterish8.rosit.design.InfoTopic
+import com.peterish8.rosit.design.MemoryCard
 import com.peterish8.rosit.design.RositEmptyState
+import com.peterish8.rosit.design.RositHeader
+import com.peterish8.rosit.design.RositIcons
+import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTheme
+import com.peterish8.rosit.design.RositTint
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -61,7 +68,14 @@ fun monthCells(month: YearMonth, firstDay: DayOfWeek): List<LocalDate?> {
 }
 
 @Composable
-fun TimelineScreen(state: LibraryState, onMemory: (String) -> Unit, onFavorite: (String, Boolean) -> Unit, onCapture: () -> Unit) {
+fun TimelineScreen(
+    state: LibraryState,
+    onMemory: (String) -> Unit,
+    onFavorite: (String, Boolean) -> Unit,
+    onCapture: () -> Unit,
+    onWrite: () -> Unit,
+    onDraft: (draftId: String) -> Unit,
+) {
     var filter by rememberSaveable { mutableStateOf(TimelineFilter.All) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     var month by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
@@ -73,12 +87,36 @@ fun TimelineScreen(state: LibraryState, onMemory: (String) -> Unit, onFavorite: 
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = 96.dp),
+        contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = RositSpace.l),
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
         item {
-            ScreenHeader("Timeline") {
-                RositTextButton(if (calendar) "List" else "Calendar", { calendar = !calendar; day = null })
+            RositHeader("Diary", RositTint.Diary, RositIcons.Diary, info = InfoTopic.Diary)
+        }
+        if (state.drafts.isNotEmpty()) {
+            item { SectionTitle("Unfinished drafts") }
+            items(state.drafts, key = { "draft-" + it.draft.id }) { recovered ->
+                val draft = recovered.draft
+                MemoryCard(
+                    title = draft.title ?: draft.body?.lineSequence()?.firstOrNull()?.take(60) ?: "Untitled draft",
+                    metadata = draft.eventDate.displayDate(),
+                    typeLabel = if (draft.id.startsWith(EDIT_DRAFT_PREFIX)) "Unsaved edit" else "Draft",
+                    onClick = { onDraft(draft.id) },
+                )
+            }
+        }
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = RositSpace.s),
+                horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
+            ) {
+                RositSecondaryButton(
+                    if (calendar) "List" else "Calendar",
+                    { calendar = !calendar; day = null },
+                    Modifier.weight(1f),
+                    icon = if (calendar) RositIcons.ListView else RositIcons.Calendar,
+                )
+                RositSecondaryButton("Write a note", onWrite, Modifier.weight(1f), icon = RositIcons.Edit)
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(RositSpace.xs),

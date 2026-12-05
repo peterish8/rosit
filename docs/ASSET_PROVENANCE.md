@@ -12,9 +12,15 @@ the APK under `assets/licenses`. Font files are unmodified, renamed to Android r
 
 | Asset | Source | Licence |
 | --- | --- | --- |
-| `drawable/ph_*.xml` | Phosphor Icons Regular and Fill, https://github.com/phosphor-icons/core/tree/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets, SVG path data converted to vector drawables | MIT, `MIT-phosphor.txt` |
+| `drawable/ph_*.xml` | Phosphor Icons **Duotone** only, npm `@phosphor-icons/core` **2.1.1** (`assets/duotone`), https://registry.npmjs.org/@phosphor-icons/core/-/core-2.1.1.tgz, tarball SHA-256 `313332be6190b724da24107addd781799b48bf76b13963f24501112ffe1baadd`. SVG path data converted to vector drawables, the 20% second tone kept as `fillAlpha`. | MIT, `MIT-phosphor.txt` (identical to the 2.1.1 package `LICENSE`) |
 | Six-petal flower: `RositFlower`, `drawable/ic_rosit_flower.xml`, launcher icon | Original geometry authored for rosit; nothing traced or imported | Project-owned |
 | Envelope and seal: `RositEnvelope` | Original Compose Canvas geometry authored for rosit | Project-owned |
+
+Two adjustments to the converted set, both noted in each file's header comment:
+
+- Pure line glyphs (`plus`, `minus`, `check`, `x`, `arrow_left`, `dots_three`, `list`, `caret_*`) keep the
+  line layer only; their second tone is a bare square that reads as a button behind the glyph.
+- `ph_heart_on` is the duotone `heart` with both layers at full opacity, for the selected favourite state.
 
 No photography or reference screenshots ship in the app. Playground sample text is debug-only.
 

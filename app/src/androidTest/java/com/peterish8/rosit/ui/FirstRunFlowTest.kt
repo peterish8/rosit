@@ -1,23 +1,25 @@
 package com.peterish8.rosit.ui
 
+import android.content.Context
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import android.content.Context
 import com.peterish8.rosit.MainActivity
 import com.peterish8.rosit.data.RositData
-import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.data.RositPreferenceStore
+import com.peterish8.rosit.data.RositPreferences
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -47,11 +49,15 @@ class FirstRunFlowTest {
     }
 
     @Test
-    fun skipOpensUsableHomeWithFourDestinations() {
+    fun skipOpensUsableHomeWithFourDestinationsAndCapture() {
         ActivityScenario.launch(MainActivity::class.java).use {
             click("Skip for now")
             await("Your scrapbook is ready")
-            listOf("Home", "Buckets", "Timeline", "Notes").forEach { label -> compose.onNodeWithText(label).assertExists() }
+            listOf("Home", "Buckets", "Diary", "Keepsakes").forEach { label -> compose.onNode(hasText(label) and isSelectable()).assertExists() }
+            compose.onNodeWithContentDescription("Settings").assertExists()
+            compose.onNodeWithContentDescription("About Home").assertExists()
+            compose.onNodeWithContentDescription("Add memory").performClick()
+            listOf("Photo", "Note", "Voice").forEach { tile -> await(tile) }
         }
     }
 

@@ -34,7 +34,9 @@ val LocalRositSlots = staticCompositionLocalOf { RositSlots() }
 object RositRoutes {
     const val EXTRA = "com.peterish8.rosit.extra.ROUTE"
 
-    private val fixed = setOf("home", "buckets", "timeline", "notes", "search", "settings", "trash", "imports", "keepsakes")
+    private val fixed = setOf("home", "buckets", "diary", "search", "settings", "trash", "imports", "keepsakes")
+    /** Older widgets, notifications and links: Timeline and Notes are now the Diary. */
+    private val moved = mapOf("timeline" to "diary", "notes" to "diary")
     private val id = Regex("[A-Za-z0-9-]{1,64}")
 
     /** Returns a known navigation route, or null for anything else. */
@@ -42,6 +44,7 @@ object RositRoutes {
         if (raw == null) return null
         val path = raw.removePrefix("rosit://").trim('/')
         if (path in fixed) return path
+        moved[path]?.let { return it }
         if (path == "capture") return "editor?mode=note"
         val parts = path.split('/')
         if (parts.size == 2 && parts[0] in setOf("memory", "bucket") && id.matches(parts[1])) return path

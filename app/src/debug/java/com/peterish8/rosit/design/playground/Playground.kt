@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -31,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -126,14 +123,7 @@ private fun PlaygroundContent(toggles: @Composable () -> Unit) {
     Scaffold(
         containerColor = colors.canvas,
         contentColor = colors.ink,
-        bottomBar = { RositNavigationBar(destination, { destination = it }) },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { sheet = true },
-                containerColor = colors.accent,
-                contentColor = colors.onAccent,
-            ) { Icon(painterResource(RositIcons.Add), contentDescription = "Add memory") }
-        },
+        bottomBar = { RositNavigationBar(destination, { destination = it }, { sheet = true }) },
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding).testTag("playground"),

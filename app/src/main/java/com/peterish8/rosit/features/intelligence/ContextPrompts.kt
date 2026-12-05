@@ -1,8 +1,11 @@
 package com.peterish8.rosit.features.intelligence
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,20 +18,34 @@ import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
+import com.peterish8.rosit.design.RositShape
+import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTheme
+import com.peterish8.rosit.design.RositTint
 
 /** UI agent may provide this as RositSlots.homePrompt(memories). */
 @Composable
 fun ContextualHomePrompt(memories: List<MemoryRecord>, store: ContextPreferenceStore, onSelectMemory: (String) -> Unit) {
     var prompt by remember(memories) { mutableStateOf(ContextEngine.rank(memories, store.current()).firstOrNull()) }
     prompt?.let { suggestion ->
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("A little more to remember", style = MaterialTheme.typography.titleMedium, color = RositTheme.colors.ink)
-            Text(suggestion.question, color = RositTheme.colors.ink)
-            Text(suggestion.provenance, style = MaterialTheme.typography.bodySmall, color = RositTheme.colors.mutedInk)
-            RositSecondaryButton("Add a story", onClick = { onSelectMemory(suggestion.memoryId) }, Modifier.fillMaxWidth())
-            RositTextButton("Not now", { store.dismiss(suggestion.key); prompt = ContextEngine.rank(memories, store.current()).firstOrNull() })
+        // A small tinted card with an equal-width pair, so it never pushes the library off screen.
+        Column(
+            Modifier.fillMaxWidth()
+                .background(RositTint.Home.container, RositShape.memoryCard)
+                .padding(RositSpace.m),
+            verticalArrangement = Arrangement.spacedBy(RositSpace.xs),
+        ) {
+            Text(suggestion.question, style = MaterialTheme.typography.titleSmall, color = RositTheme.colors.ink)
+            Text(suggestion.provenance, style = MaterialTheme.typography.bodySmall, color = RositTheme.colors.ink)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+                RositSecondaryButton("Add a story", { onSelectMemory(suggestion.memoryId) }, Modifier.weight(1f))
+                RositTextButton(
+                    "Not now",
+                    { store.dismiss(suggestion.key); prompt = ContextEngine.rank(memories, store.current()).firstOrNull() },
+                    Modifier.weight(1f),
+                )
+            }
         }
     }
 }

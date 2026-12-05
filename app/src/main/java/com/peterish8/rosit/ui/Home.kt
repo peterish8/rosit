@@ -1,35 +1,61 @@
 package com.peterish8.rosit.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.peterish8.rosit.data.BucketEntity
+import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.design.BucketCard
-import com.peterish8.rosit.design.RositEmptyState
+import com.peterish8.rosit.design.InfoTopic
+import com.peterish8.rosit.design.RositFlower
+import com.peterish8.rosit.design.RositHeader
 import com.peterish8.rosit.design.RositIconButton
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
-import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTheme
-import com.peterish8.rosit.features.keepsakes.KeepsakesHomeEntry
+import com.peterish8.rosit.design.RositTint
+import com.peterish8.rosit.design.squishClickable
+import com.peterish8.rosit.design.withTamilFallback
+import com.peterish8.rosit.features.keepsakes.KeepsakeRecaps
 
 val bucketColorNames = listOf("Rosewater", "Sage", "Buttercream", "Lavender", "Dusty blue")
 
@@ -61,66 +87,217 @@ fun HomeScreen(
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     onImports: () -> Unit,
-    onKeepsakes: () -> Unit = {},
 ) {
     val prompt = LocalRositSlots.current.homePrompt
+    val context = LocalContext.current
+    val featured = state.memories.firstOrNull()
+    // Monthly recaps are prepared once there is something to recap.
+    LaunchedEffect(featured != null) { if (featured != null) KeepsakeRecaps.schedule(context) }
+    val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(RositSpace.s),
+        contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = RositSpace.l),
+        verticalArrangement = Arrangement.spacedBy(RositSpace.l),
     ) {
         item {
-            ScreenHeader("rosit") {
-                RositIconButton(RositIcons.Search, "Search", onSearch)
-                RositTextButton("Settings", onSettings)
+            Column(verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
+                RositHeader(
+                    "rosit",
+                    RositTint.Home,
+                    RositIcons.Flower,
+                    info = InfoTopic.Home,
+                    titleColor = RositTheme.colors.accent,
+                ) {
+                    RositIconButton(RositIcons.Search, "Search", onSearch)
+                    RositIconButton(RositIcons.Settings, "Settings", onSettings)
+                }
+                Text(
+                    withTamilFallback(if (state.name.isBlank()) "Hello again." else "Hello, ${state.name}."),
+                    style = MaterialTheme.typography.titleMedium,
+                )
             }
-            Text(
-                if (state.name.isBlank()) "Hello again." else "Hello, ${state.name}.",
-                style = MaterialTheme.typography.titleMedium,
-            )
         }
         if (state.pendingImports > 0) {
             item { RositSecondaryButton("${state.pendingImports} shared item(s) need attention", onImports, Modifier.fillMaxWidth()) }
         }
-        val featured = state.memories.firstOrNull()
         if (featured == null) {
-            if (!state.loading) {
-                item { RositEmptyState("Your scrapbook is ready", "Keep a photo, a note or a voice.", "Add memory", onCapture) }
-            }
-        } else {
-            item { RositPrimaryButton("Add memory", onCapture, Modifier.fillMaxWidth(), icon = RositIcons.Add) }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
-                    val photo = rememberAssetFile(featured.assets.firstOrNull { it.mimeType.startsWith("image/") }?.id)
-                    if (photo != null) {
-                        AsyncImage(
-                            photo,
-                            null,
-                            Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RositShape.photo),
-                            contentScale = ContentScale.Crop,
-                        )
-                    }
-                    MemoryItem(featured, { onMemory(featured.id) }, { onFavorite(featured.id, it) })
-                }
-            }
-            if (prompt != null) item { prompt(state.memories) }
-            item { KeepsakesHomeEntry(onKeepsakes, Modifier.fillMaxWidth()) }
+            if (!state.loading) item { EmptyHome(onCapture) }
+            return@LazyColumn
         }
+        item { FeaturedMemory(featured, { onMemory(featured.id) }, { onFavorite(featured.id, it) }) }
+        if (prompt != null) item { prompt(state.memories) }
         if (state.buckets.isNotEmpty()) {
-            item { SectionTitle("Buckets") }
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.s)) {
-                    items(state.buckets.take(8), key = { it.id }) { bucket ->
-                        BucketTile(bucket, state.memoriesIn(bucket.id).size, { onBucket(bucket.id) }, Modifier.width(150.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+                    SectionTitle("Buckets")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+                        items(state.buckets.take(8), key = { it.id }) { bucket ->
+                            BucketTile(bucket, state.memoriesIn(bucket.id).size, { onBucket(bucket.id) }, Modifier.width(140.dp))
+                        }
                     }
                 }
             }
         }
-        if (state.memories.size > 1) {
-            item { SectionTitle("Recent") }
-            items(state.memories.drop(1).take(10), key = { it.id }) { memory ->
-                MemoryItem(memory, { onMemory(memory.id) }, { onFavorite(memory.id, it) })
+        val recent = state.memories.drop(1).take(10)
+        if (recent.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+                    SectionTitle("Recent")
+                    recent.chunked(columns).forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
+                        ) {
+                            row.forEach { memory ->
+                                ScrapbookCard(
+                                    memory, { onMemory(memory.id) }, { onFavorite(memory.id, it) },
+                                    Modifier.weight(1f).fillMaxHeight(),
+                                )
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/** One illustration, one line, one button. */
+@Composable
+private fun EmptyHome(onCapture: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = RositSpace.xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(RositSpace.l),
+    ) {
+        Box(
+            Modifier.size(160.dp).background(RositTint.Home.container, RositShape.bucketCard),
+            contentAlignment = Alignment.Center,
+        ) { RositFlower(Modifier.size(96.dp)) }
+        Text("Your scrapbook is ready", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        RositPrimaryButton("Add memory", onCapture, icon = RositIcons.Add)
+    }
+}
+
+/** Words to write on the paper of a card without a photo. */
+private fun MemoryRecord.paperText(): String? = body?.takeIf { it.isNotBlank() }
+
+@Composable
+private fun FavoriteHeart(favorite: Boolean, onFavorite: (Boolean) -> Unit) {
+    RositIconButton(
+        if (favorite) RositIcons.HeartFill else RositIcons.Heart,
+        if (favorite) "Remove from favourites" else "Add to favourites",
+        { onFavorite(!favorite) },
+    )
+}
+
+@Composable
+private fun CardCaption(memory: MemoryRecord, onFavorite: (Boolean) -> Unit, titleLines: Int, onPaper: Boolean) {
+    // Words already written on the paper are not repeated as a made-up title.
+    val title = if (onPaper) memory.title?.takeIf { it.isNotBlank() } else memory.displayTitle
+    val colors = RositTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
+            if (title != null) {
+                Text(
+                    withTamilFallback(title),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = titleLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(memory.eventDate.displayDate(), style = RositTheme.type.metadata, color = colors.mutedInk)
+        }
+        FavoriteHeart(memory.favorite, onFavorite)
+    }
+}
+
+/** The large first memory: an instant-photo frame for photos, a paper card for text and voice. */
+@Composable
+private fun FeaturedMemory(memory: MemoryRecord, onOpen: () -> Unit, onFavorite: (Boolean) -> Unit) {
+    val colors = RositTheme.colors
+    val photo = rememberAssetFile(memory.assets.firstOrNull { it.mimeType.startsWith("image/") }?.id)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .squishClickable(onOpen)
+            .shadow(3.dp, RositShape.photo)
+            .background(colors.paper)
+            .border(BorderStroke(1.dp, colors.divider), RositShape.photo)
+            .semantics(mergeDescendants = true) {}
+            .padding(RositSpace.s),
+        verticalArrangement = Arrangement.spacedBy(RositSpace.s),
+    ) {
+        if (photo != null) {
+            AsyncImage(
+                photo,
+                null,
+                Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RositShape.photo),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Column(
+                Modifier.fillMaxWidth().background(memory.tint.container, RositShape.photo).padding(RositSpace.l),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(RositSpace.s),
+            ) {
+                Icon(painterResource(memory.kind.icon), contentDescription = null, Modifier.size(40.dp), tint = memory.tint.content)
+                memory.paperText()?.let {
+                    Text(
+                        withTamilFallback(it),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = memory.tint.content,
+                        textAlign = TextAlign.Center,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        CardCaption(memory, onFavorite, titleLines = 2, onPaper = photo == null && memory.paperText() != null)
+    }
+}
+
+private val MemoryRecord.tint: RositTint
+    get() = when (kind) {
+        MemoryKind.Photo -> RositTint.Home
+        MemoryKind.Note -> RositTint.Diary
+        MemoryKind.Voice -> RositTint.Keepsakes
+    }
+
+/** Half-width scrapbook card for the Recent grid. */
+@Composable
+private fun ScrapbookCard(memory: MemoryRecord, onOpen: () -> Unit, onFavorite: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val colors = RositTheme.colors
+    val photo = rememberAssetFile(memory.assets.firstOrNull { it.mimeType.startsWith("image/") }?.id)
+    Column(
+        modifier
+            .squishClickable(onOpen, RositShape.memoryCard)
+            .background(colors.surface)
+            .border(BorderStroke(1.dp, colors.divider), RositShape.memoryCard)
+            .semantics(mergeDescendants = true) {}
+            .padding(RositSpace.xs),
+        verticalArrangement = Arrangement.spacedBy(RositSpace.xs),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(RositShape.photo).background(memory.tint.container),
+            contentAlignment = Alignment.Center,
+        ) {
+            val words = memory.paperText()
+            when {
+                photo != null -> AsyncImage(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                words != null -> Text(
+                    withTamilFallback(words),
+                    Modifier.padding(RositSpace.s),
+                    color = memory.tint.content,
+                    textAlign = TextAlign.Center,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                else -> Icon(painterResource(memory.kind.icon), contentDescription = null, Modifier.size(40.dp), tint = memory.tint.content)
+            }
+        }
+        CardCaption(memory, onFavorite, titleLines = 1, onPaper = photo == null && memory.paperText() != null)
     }
 }

@@ -29,13 +29,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.data.BucketEntity
+import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositEmptyState
+import com.peterish8.rosit.design.RositHeader
+import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
+import com.peterish8.rosit.design.RositTint
 
 @Composable
 fun BucketsScreen(state: LibraryState, viewModel: LibraryViewModel, onBucket: (String) -> Unit) {
@@ -50,7 +54,7 @@ fun BucketsScreen(state: LibraryState, viewModel: LibraryViewModel, onBucket: (S
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            ScreenHeader("Buckets") {
+            RositHeader("Buckets", RositTint.Buckets, RositIcons.Buckets, info = InfoTopic.Buckets) {
                 if (state.buckets.isNotEmpty()) RositTextButton("New bucket", { creating = true })
             }
         }

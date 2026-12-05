@@ -261,7 +261,7 @@ private fun Details(viewModel: EditorViewModel) {
     val state = viewModel.state
     var pickDate by rememberSaveable { mutableStateOf(false) }
 
-    RositSecondaryButton("Date: ${state.eventDate.displayDate()}", { pickDate = true }, Modifier.fillMaxWidth(), icon = RositIcons.Timeline)
+    RositSecondaryButton("Date: ${state.eventDate.displayDate()}", { pickDate = true }, Modifier.fillMaxWidth(), icon = RositIcons.Calendar)
     if (pickDate) {
         val picker = rememberDatePickerState(
             initialSelectedDateMillis = state.eventDate.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),

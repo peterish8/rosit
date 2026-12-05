@@ -131,7 +131,8 @@ internal fun RositColors.toMaterial(): ColorScheme {
         inversePrimary = if (isDark) Color(0xFFA8324B) else Color(0xFFF0A9BC),
         error = error,
         onError = canvas,
-        errorContainer = surface,
+        // Must differ from surface: contentColorFor would otherwise turn surface text error-red.
+        errorContainer = if (isDark) Color(0xFF4A2426) else Color(0xFFFFE9E6),
         onErrorContainer = error,
         outline = outline,
         outlineVariant = divider,
