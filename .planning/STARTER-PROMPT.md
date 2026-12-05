@@ -1,10 +1,10 @@
-# Roshini end-to-end execution prompt
+# rosit end-to-end execution prompt
 
-Paste the following into a coding session opened at the Roshini project root. Fill in the GitHub destination if it is not already configured. Choose `public` only if you want to publish the repository and APK publicly.
+Paste the following into a coding session opened at the rosit project root. Fill in the GitHub destination if it is not already configured. Choose `public` only if you want to publish the repository and APK publicly.
 
 ---
 
-Use the **code2030** skill. Read its `SKILL.md` and apply its delivery and verification guidance. Build, test, and release the complete Roshini Android app through Phases 00–06. Work autonomously through implementation, verification, fixes, and publication. Keep going until the completion criteria below are met or you hit a concrete blocker that requires my access or decision.
+Use the **code2030** skill. Read its `SKILL.md` and apply its delivery and verification guidance. Build, test, and release the complete rosit Android app through Phases 00–06. Work autonomously through implementation, verification, fixes, and publication. Keep going until the completion criteria below are met or you hit a concrete blocker that requires my access or decision.
 
 - **GitHub destination** `<OWNER>/<REPO>` or the existing verified project remote.
 - **Visibility for a new repository** `<public|private>`. Preserve visibility for an existing repository.
@@ -42,12 +42,12 @@ Implement approved roadmap requirements and acceptance criteria. Document feasib
 ## Publish and verify GitHub delivery
 
 1. Push the verified source to the authorized GitHub repository using its existing branch rules. If a protected branch requires a PR, follow its required checks and merge process. Recheck the final merged revision. Never bypass checks, overwrite tags, or force-push to make a release fit.
-2. Choose the next version using project conventions and the remote tag history. Confirm the Gradle version matches. Create and push a versioned tag such as `v1.0.0` at the verified commit. Build or retrieve the signed APK produced from that exact commit. Keep a stable local copy named `roshini.apk` and record its absolute path and SHA-256.
-3. Create a draft GitHub Release against the verified tag. Attach the installable `roshini.apk` and a SHA-256 checksum file as release assets. Include tested Android versions, key changes, install instructions, and material limitations. Verify the draft’s commit and APK bytes before publishing. For a stable release, mark the actual versioned release as latest and keep the filename `roshini.apk` consistent. Preserve earlier releases and assets for rollback.
+2. Choose the next version using project conventions and the remote tag history. Confirm the Gradle version matches. Create and push a versioned tag such as `v1.0.0` at the verified commit. Build or retrieve the signed APK produced from that exact commit. Keep a stable local copy named `rosit.apk` and record its absolute path and SHA-256.
+3. Create a draft GitHub Release against the verified tag. Attach the installable `rosit.apk` and a SHA-256 checksum file as release assets. Include tested Android versions, key changes, install instructions, and material limitations. Verify the draft’s commit and APK bytes before publishing. For a stable release, mark the actual versioned release as latest and keep the filename `rosit.apk` consistent. Preserve earlier releases and assets for rollback.
 4. Verify the actual **versioned** and **latest** download links after publishing, following redirects. On a public repository, test without credentials. On a private repository, verify through an authorized user context and explain the access requirement. Download the asset into a fresh location. Confirm it is an APK, compare its SHA-256 with the tested local artifact, verify the signature and version again, and use the downloaded APK for an install smoke check. The direct URL should start the APK download instead of taking the user to the release page. Verify that latest resolves to this exact APK before sharing that link.
 
-   - Versioned asset template `https://github.com/<OWNER>/<REPO>/releases/download/<TAG>/roshini.apk`
-   - Latest asset template `https://github.com/<OWNER>/<REPO>/releases/latest/download/roshini.apk`
+   - Versioned asset template `https://github.com/<OWNER>/<REPO>/releases/download/<TAG>/rosit.apk`
+   - Latest asset template `https://github.com/<OWNER>/<REPO>/releases/latest/download/rosit.apk`
    - Release page template `https://github.com/<OWNER>/<REPO>/releases/tag/<TAG>`
 
 5. Put the verified **Download APK** link in the README and release notes as appropriate. Use the latest link in the README and the exact version in the release notes. If the download link is added in a later README-only commit, keep the APK tag on the exact source revision used to build it.

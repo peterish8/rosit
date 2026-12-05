@@ -1,4 +1,4 @@
-# Roshini project guidance
+# rosit project guidance
 
 - Follow [the product brief](.planning/PROJECT.md), [the visual specification](DESIGN.md), and [the roadmap](.planning/ROADMAP.md) for the current Android scope.
 - Implement [Dear You](.planning/docs/ONBOARDING.md) as value-first capture. Keep Skip and optional native privacy protection available early. Place personalization after the first durable save or in relevant later contexts.

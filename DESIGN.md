@@ -1,10 +1,10 @@
-# Roshini Design
+# rosit Design
 
-**Wordmark** `roshini.`  
+**Wordmark** `rosit`  
 **Tagline** Little things, forever.  
 **Platform** Mobile-first Android, built with Kotlin and Jetpack Compose.
 
-Roshini is a private scrapbook for the photographs, voice notes, conversations, and ordinary moments someone wants to keep. The first minute should feel like opening a letter addressed to you. The hundredth visit should feel like opening a book you have made your own.
+rosit is a private scrapbook for the photographs, voice notes, conversations, and ordinary moments someone wants to keep. The first minute should feel like opening a letter addressed to you. The hundredth visit should feel like opening a book you have made your own.
 
 The main product test is simple. Can someone open the app, save a real memory with one primary action after entering or choosing content, and find it again? The first saved memory comes before optional personalization. A name, title, category, person, or bucket can wait.
 
@@ -12,18 +12,18 @@ The main product test is simple. Can someone open the app, save a real memory wi
 
 **Cherry Letters** is warm editorial design with a few tactile details from physical stationery. Use roughly 70% editorial clarity, 20% scrapbook texture, and 10% illustration as an art-direction heuristic. Navigation, scanning, and writing use a quiet layout. Opening a letter, tucking away a photo, and revisiting a collection can feel physical.
 
-| Uploaded reference, in attachment order | What to carry into Roshini |
+| Uploaded reference, in attachment order | What to carry into rosit |
 | --- | --- |
 | 1 · Onboarding with a photo mosaic and notification cards | One visual idea, one headline, and one clear action per screen. Dear You uses an original envelope on warm paper. Reminders get their own opt-in moment after the user understands the feature. |
 | 2 · `lifelog` photo journal | A calendar and chronological list give different ways into the same memories. Coloured folder silhouettes make Buckets recognizable without a cover photo. Use Cherry Letters typography and controls across both views. |
 | 3 · `Memories90` instant prints | A white photo frame, caption space, and a slight rotation make a photo feel handled. Use this treatment for the opening illustration, selected scrapbook spreads, and Photo Tuck. Keep browsing grids aligned and touch targets predictable. |
 | 4 · Illustrated paper journal | Grid paper, one strip of tape, and a small hand-drawn mark can organize an export or an empty state. Use quiet writing surfaces in the editor, with the strongest contrast on the note itself. |
 | 5 · Photo-led recap | Let one photograph carry a Life Lately cover. Place the title on a surface or a tested scrim. A text-only month can open with an excerpt on paper. |
-| 6 · `typo.love` wax-sealed envelopes | Center Dear You around a folded envelope and a single seal. Develop an original cherry wax seal with the six-petal Roshini flower. Keep Continue and Skip reachable throughout the reveal. |
+| 6 · `typo.love` wax-sealed envelopes | Center Dear You around a folded envelope and a single seal. Develop an original cherry wax seal with the six-petal rosit flower. Keep Continue and Skip reachable throughout the reveal. |
 | 7 · Handheld friendship letter | Pair a single user-written excerpt with an image in a friendship story or time capsule. Borrow the intimacy of a personal note and the warmth of the printed paper. |
 | 8 · Instant photo with pressed leaves | Use a clean photo mat, a paper caption strip, and one small botanical detail in a scrapbook spread. Give the photo and caption separate areas so both remain readable. |
 
-The screenshots and photographs above are design references. Product illustrations, typography, geometry, and motion use Roshini's own assets and shared tokens. Track source and license for fonts, icons, illustrations, and any photography used in shipped material. Use the user's own content in their library. Keep sample libraries confined to previews or debug.
+The screenshots and photographs above are design references. Product illustrations, typography, geometry, and motion use rosit's own assets and shared tokens. Track source and license for fonts, icons, illustrations, and any photography used in shipped material. Use the user's own content in their library. Keep sample libraries confined to previews or debug.
 
 ## Colour and materials
 
@@ -92,7 +92,7 @@ Returning launches go to Home or the native unlock gate when enabled. Photo and 
 | Memory detail | Open the title or date, media, caption and story, then management actions. Expand photos into a focused viewer with zoom, dismiss, and an explicit back action. Restore the source scroll position. Use stable imagery and a fallback transition if the source disappears. |
 | Search and favourites | Search openable memories by text, transcript, person, tag, and available metadata. Give search a useful empty state and expose favourites without changing the user's buckets. |
 | Life Lately | Use one cover or one excerpt for a monthly scrapbook. Combine a few aligned images, captions, and notes on the spread. Preview the exact content before export. Friendship stories, quotes, On This Day, Surprise Me, and time capsules come from eligible real memories. |
-| Privacy and preferences | Include lock controls, **What Roshini knows**, resurfacing exclusions, reminders, trash, and backup where implemented. Ask before destructive actions. Keep notification text and widgets private by default, and gate every private entry point before content renders. |
+| Privacy and preferences | Include lock controls, **What rosit knows**, resurfacing exclusions, reminders, trash, and backup where implemented. Ask before destructive actions. Keep notification text and widgets private by default, and gate every private entry point before content renders. |
 
 ## Context and voice
 
@@ -123,6 +123,6 @@ Animation timings are starting points for device review. Screen readers need a c
 3. **Phases 02–05** review the populated library, import failures, contextual consent and dismissal, interrupted gestures, partial collections, and actual exports. Review basic and enhanced behavior on devices that lack optional features.
 4. **Phase 06** checks small and large screens, large fonts, TalkBack, mixed Tamil and English, keyboard, reduced motion, actual haptics, and performance on representative Android hardware.
 
-Use the [25-point review](.planning/docs/UX_QUALITY_CHECKLIST.md), with screenshots or recordings of the running app where available. Record which checks ran on an emulator or physical device, and keep findings visible. The [HTML prototype](roshini-preview.html) reflects the earlier questionnaire flow. The value-first journey above guides Android implementation.
+Use the [25-point review](.planning/docs/UX_QUALITY_CHECKLIST.md), with screenshots or recordings of the running app where available. Record which checks ran on an emulator or physical device, and keep findings visible. The [HTML prototype](rosit-preview.html) reflects the earlier questionnaire flow. The value-first journey above guides Android implementation.
 
 See the [product brief](.planning/PROJECT.md), [requirements index](.planning/REQUIREMENTS.md), and [phased roadmap](.planning/ROADMAP.md) for scope and acceptance criteria.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#fff8f0">
-<title>Roshini · Little things, forever</title>
+<title>rosit · Little things, forever</title>
 <style>
 /*
 Copyright 2018 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)
@@ -406,7 +406,7 @@ function sizeSheet(){
 }
 window.visualViewport?.addEventListener('resize',sizeSheet);
 function header(isOnboarding=false){
-  return '<header class="top"><span class="brand">roshini.</span><div class="row">'+(isOnboarding?plain('Skip','finish'):iconBtn('search','Search memories','search')+iconBtn('settings','Settings','settings'))+'</div></header>';
+  return '<header class="top"><span class="brand">rosit</span><div class="row">'+(isOnboarding?plain('Skip','finish'):iconBtn('search','Search memories','search')+iconBtn('settings','Settings','settings'))+'</div></header>';
 }
 function art(){
   return '<div class="letter-art" aria-hidden="true"><div class="letter">Dear you,</div><div class="snapshot"><img src="'+photos.flowers+'" alt=""></div><div class="snapshot second"><img src="'+photos.travel+'" alt=""></div><div class="envelope"><div class="seal">'+icon('heart')+'</div></div></div>';
@@ -441,7 +441,7 @@ function seed(){
   const sample = initial();
   sample.ready=true;
   sample.demo=true;
-  sample.profile={...sample.profile,name:'Roshini',interests:['Café dates','Friendships','Travel']};
+  sample.profile={...sample.profile,name:'rosit',interests:['Café dates','Friendships','Travel']};
   sample.buckets=[
     {id:'cafes',name:'Café days',color:0,cover:'cafe'},
     {id:'people',name:'My people',color:1,cover:'friends'},
@@ -712,7 +712,7 @@ function bucketEditor(id){
 }
 function settings(){
   show('Your scrapbook','<div class="stack"><div class="state"><p>Memories and preferences stay in this browser. Browser data removal can erase them.</p></div>'+
-    '<div class="actions">'+btn(state.theme==='dark'?'Use Cherry Letters':'Use Midnight Letters','theme')+btn('What Roshini knows','prefs')+btn('Trash','trash-view')+btn('Reminders','reminders')+'</div>'+
+    '<div class="actions">'+btn(state.theme==='dark'?'Use Cherry Letters':'Use Midnight Letters','theme')+btn('What rosit knows','prefs')+btn('Trash','trash-view')+btn('Reminders','reminders')+'</div>'+
     '<details><summary>Preview options</summary><div class="actions">'+btn(state.demo?'Start a blank scrapbook':'Reset this preview','reset-confirm')+'</div><p class="muted">The preview resizes photo imports for browser storage. The Android app plans native unlock, share targets, widgets, encrypted backup and device speech recognition.</p><p class="muted">Sample photography from Unsplash.</p></details></div>');
 }
 function recaps(){
@@ -733,12 +733,12 @@ function recaps(){
 function exportMonth(){
   const memories=eligible().filter(memory=>monthKey(memory.date)===monthKey(day()));
   const month=dateText(day(),{month:'long',year:'numeric'});
-  const html='<!doctype html><meta charset="utf-8"><title>'+escape(month)+' · Roshini</title><style>body{max-width:670px;margin:2rem auto;padding:1rem;background:#fff8f0;color:#38272e;font:1rem/1.5 Georgia}article{margin:1.5rem 0;break-inside:avoid}img{max-width:100%;display:block;border-radius:.5rem}p{white-space:pre-wrap}small{color:#76636a}</style><h1>Life lately · '+escape(month)+'</h1>'+
+  const html='<!doctype html><meta charset="utf-8"><title>'+escape(month)+' · rosit</title><style>body{max-width:670px;margin:2rem auto;padding:1rem;background:#fff8f0;color:#38272e;font:1rem/1.5 Georgia}article{margin:1.5rem 0;break-inside:avoid}img{max-width:100%;display:block;border-radius:.5rem}p{white-space:pre-wrap}small{color:#76636a}</style><h1>Life lately · '+escape(month)+'</h1>'+
     memories.map(memory=>'<article><small>'+escape(dateText(memory.date))+'</small><h2>'+escape(titleOf(memory))+'</h2>'+(media(memory)?'<img src="'+media(memory)+'" alt="">':'')+'<p>'+escape([memory.body,memory.story].filter(Boolean).join('\n\n'))+'</p></article>').join('');
   const url=URL.createObjectURL(new Blob([html],{type:'text/html'}));
   const link=document.createElement('a');
   link.href=url;
-  link.download='roshini-'+monthKey(day())+'.html';
+  link.download='rosit-'+monthKey(day())+'.html';
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
@@ -756,7 +756,7 @@ function gotoStep(value){
 }
 function selectPreferences(){
   const people=[...new Set(living().map(memory=>memory.person).filter(Boolean))];
-  show('What Roshini knows','<form id="prefs-form" class="stack"><label class="field">Preferred name<input name="name" maxlength="40" value="'+escape(state.profile.name)+'"></label><label class="field">Favourite way to capture<select name="style">'+styles.map(style=>'<option '+(style===state.profile.style?'selected':'')+'>'+escape(style)+'</option>').join('')+'</select></label><p class="muted">'+(state.profile.interests.length?'Interests · '+escape(state.profile.interests.join(', ')):'No interests selected.')+'</p><label class="field"><span><input type="checkbox" name="prompts" '+(state.profile.prompts?'checked':'')+'> Offer contextual questions</span></label>'+
+  show('What rosit knows','<form id="prefs-form" class="stack"><label class="field">Preferred name<input name="name" maxlength="40" value="'+escape(state.profile.name)+'"></label><label class="field">Favourite way to capture<select name="style">'+styles.map(style=>'<option '+(style===state.profile.style?'selected':'')+'>'+escape(style)+'</option>').join('')+'</select></label><p class="muted">'+(state.profile.interests.length?'Interests · '+escape(state.profile.interests.join(', ')):'No interests selected.')+'</p><label class="field"><span><input type="checkbox" name="prompts" '+(state.profile.prompts?'checked':'')+'> Offer contextual questions</span></label>'+
     (people.length?'<fieldset><legend>Hide people from resurfacing</legend>'+people.map(name=>'<label class="field"><span><input type="checkbox" name="exclude" value="'+escape(name.toLowerCase())+'" '+((state.excludedPeople||[]).includes(name.toLowerCase())?'checked':'')+'> '+escape(name)+'</span></label>').join('')+'</fieldset>':'')+
     '<button class="button primary" type="submit">Save preferences</button>'+btn('Clear personalization','clear-prefs')+'</form>');
 }

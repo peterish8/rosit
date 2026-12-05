@@ -3,7 +3,7 @@
 **Requires** None  
 **Covers** ART-01, ART-02
 
-Use the [Roshini design specification](../../../DESIGN.md) for the reference interpretation, visual rules, and component review.
+Use the [rosit design specification](../../../DESIGN.md) for the reference interpretation, visual rules, and component review.
 
 ## Work
 

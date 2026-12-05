@@ -1,4 +1,4 @@
-# Roshini feature review checklist
+# rosit feature review checklist
 
 Run this review for every major flow. Record the build, screen or flow, dataset, device or emulator, and evidence. Give one point for a verified pass. Record failures, items awaiting evidence, and genuinely inapplicable items with a reason. Report **passed / applicable** and the number inapplicable out of 25.
 

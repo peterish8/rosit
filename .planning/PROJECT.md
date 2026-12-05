@@ -1,9 +1,9 @@
-# Roshini
+# rosit
 
-**Wordmark** `roshini.`  
+**Wordmark** `rosit`  
 **Tagline** Little things, forever.
 
-Roshini is a private Android scrapbook for photographs, notes, voice memories, and the people and stories behind them. Someone should be able to save a real memory in seconds and organize it when they have time. The app gradually adapts to preferences they share and memories they choose to save.
+rosit is a private Android scrapbook for photographs, notes, voice memories, and the people and stories behind them. Someone should be able to save a real memory in seconds and organize it when they have time. The app gradually adapts to preferences they share and memories they choose to save.
 
 ## Product direction
 

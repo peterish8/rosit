@@ -1,8 +1,8 @@
-# Roshini design principles
+# rosit design principles
 
-Roshini makes it easy to keep a moment and rewarding to revisit it. Cherry Letters gives the app its visual identity, Soft Physics connects motion to state, and the rules below govern how each feature works.
+rosit makes it easy to keep a moment and rewarding to revisit it. Cherry Letters gives the app its visual identity, Soft Physics connects motion to state, and the rules below govern how each feature works.
 
-| Rule | Roshini design decision |
+| Rule | rosit design decision |
 | --- | --- |
 | 1. Provide value first | Put real capture and a persisted save before optional setup. |
 | 2. Disclose progressively | Put rarely used metadata, customization, and sharing options behind a labelled control. |
