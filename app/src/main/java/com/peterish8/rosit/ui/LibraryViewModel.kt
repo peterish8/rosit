@@ -7,6 +7,7 @@ import com.peterish8.rosit.data.BucketEntity
 import com.peterish8.rosit.data.MemoryDraft
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.data.RecoveredDraft
+import com.peterish8.rosit.data.ResurfacingExclusionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,6 +29,7 @@ data class LibraryState(
     val name: String = "",
     val interests: Set<String> = emptySet(),
     val theme: String = "system",
+    val holdHintDismissed: Boolean = false,
     val message: String? = null,
 ) {
     fun memoriesIn(bucketId: String) = memories.filter { bucketId in it.buckets }
@@ -63,8 +65,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val name = services.setting(SettingKeys.NAME).orEmpty()
             val interests = services.setting(SettingKeys.INTERESTS).orEmpty().split('|').filter { it.isNotBlank() }.toSet()
             val theme = services.setting(SettingKeys.THEME) ?: "system"
+            val hint = services.setting(SettingKeys.HOLD_HINT) != null
             mutable.update {
-                LibraryState(false, false, memories, trash, buckets, drafts, pending, name, interests, theme, it.message)
+                LibraryState(false, false, memories, trash, buckets, drafts, pending, name, interests, theme, hint, it.message)
             }
         } catch (e: CancellationException) {
             throw e
@@ -79,15 +82,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun dismissMessage() = mutable.update { it.copy(message = null) }
 
-    private fun act(failure: String, success: String? = null, block: suspend () -> Unit) {
+    /** [onDone] reports true only after the change is durably stored. */
+    private fun act(failure: String, success: String? = null, onDone: (Boolean) -> Unit = {}, block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
                 block()
                 mutable.update { it.copy(message = success) }
+                onDone(true)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 mutable.update { it.copy(message = failure) }
+                onDone(false)
             }
         }
     }
@@ -96,9 +102,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun moveToTrash(id: String) = act("That couldn’t be moved to Trash.", "Moved to Trash") { services.repo.moveToTrash(id) }
     fun restore(id: String) = act("That couldn’t be restored.", "Restored") { services.repo.restore(id) }
     fun deleteForever(id: String) = act("That couldn’t be deleted.", "Deleted permanently") { services.repo.permanentlyDelete(id) }
-    fun addToBucket(memory: String, bucket: String) = act("That couldn’t be added.", "Added to bucket") { services.repo.addToBucket(memory, bucket) }
-    fun removeFromBucket(memory: String, bucket: String) =
-        act("That couldn’t be removed.", "Removed from bucket") { services.repo.removeFromBucket(memory, bucket) }
 
     /** Adds the user-confirmed story without touching media, buckets or other fields. */
     fun saveStory(memory: MemoryRecord, story: String) = act("The story couldn’t be saved. Try again.", "Story saved") {
@@ -117,9 +120,36 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    fun createBucket(name: String, color: Int, pinned: Boolean) = act("The bucket couldn’t be created.") {
+    fun createBucket(name: String, color: Int, pinned: Boolean, onCreated: (String) -> Unit = {}) = act("The bucket couldn’t be created.") {
         val bucket = services.repo.createBucket(name, color)
         if (pinned) services.repo.updateBucket(bucket.id, bucket.name, color, bucket.coverAssetId, true)
+        onCreated(bucket.id)
+    }
+
+    fun fileInBuckets(ids: Set<String>, add: Set<String>, remove: Set<String>, onDone: (Boolean) -> Unit) =
+        act("Those couldn’t be filed. Nothing changed.", filedMessage(ids.size, add, remove), onDone) {
+            services.repo.fileInBuckets(ids, add, remove)
+        }
+
+    fun removeAllFromBucket(ids: Set<String>, bucket: String) =
+        act("Those couldn’t be removed.", "Removed from bucket") { services.repo.fileInBuckets(ids, emptySet(), setOf(bucket)) }
+
+    fun setFavorites(ids: Set<String>, value: Boolean) =
+        act("Favourites couldn’t be changed.", if (value) "Added to favourites" else "Removed from favourites") {
+            services.repo.setFavorite(ids, value)
+        }
+
+    fun moveAllToTrash(ids: Set<String>) =
+        act("Those couldn’t be moved to Trash.", "Moved to Trash") { services.repo.moveToTrash(ids) }
+
+    private fun filedMessage(count: Int, add: Set<String>, remove: Set<String>): String {
+        val what = if (count == 1) "1 memory" else "$count memories"
+        val buckets = state.value.buckets.filter { it.id in add }.joinToString { it.name }
+        return when {
+            buckets.isNotEmpty() -> "$what put in $buckets"
+            remove.isNotEmpty() -> "$what taken out"
+            else -> "Buckets unchanged"
+        }
     }
 
     fun updateBucket(
@@ -134,6 +164,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteBucket(id: String) = act("The bucket couldn’t be deleted.") { services.repo.deleteBucket(id) }
     fun setSetting(key: String, value: String) = act("That preference couldn’t be saved.") { services.setSetting(key, value) }
+
+    /** Keeps this memory out of recaps and suggestions; it stays in the library. */
+    fun hideFromResurfacing(id: String) = act("That couldn’t be kept out of suggestions.") {
+        val store = ResurfacingExclusionStore(getApplication())
+        val current = store.current()
+        store.update(current.copy(memoryIds = current.memoryIds + id))
+    }
 
     suspend fun search(query: String): List<MemoryRecord> = services.repo.search(query)
 }

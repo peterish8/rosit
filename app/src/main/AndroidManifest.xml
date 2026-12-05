@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Private by default: no INTERNET permission, no cloud backup or device transfer. -->
+    <!-- Private by default: no cloud backup or device transfer. The only network use is the
+         app's own update check on GitHub, and only when the owner taps Settings. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets Android's installer open an update that already passed its checks. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Microphone is requested only when the user starts a recording. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Camera is requested only when the user opens the inline camera. -->
@@ -86,6 +90,17 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/keepsakes_file_paths" />
+        </provider>
+
+        <!-- Handles only a checked update APK in the cache, never the library. -->
+        <provider
+            android:name=".features.updates.UpdateFileProvider"
+            android:authorities="${applicationId}.updates.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/updates_file_paths" />
         </provider>
 
         <!-- Content-free widget; tapping it opens Keepsakes behind App lock. -->

@@ -127,6 +127,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                 if (mode == RestoreMode.REPLACE_LIBRARY) deleteOrder.forEach { sqlite.execSQL("DELETE FROM $it") }
                 val idMap = if (mode == RestoreMode.ADDITIVE) buildAdditiveIdMap(sqlite, stored) else emptyMap()
                 restoredIds = idMap
+                val ownKeepsakes = keepsakesValue(sqlite)
                 insertOrder.forEach { table ->
                     val rows = stored.getJSONArray(table)
                     for (i in 0 until rows.length()) {
@@ -136,6 +137,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                         if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
                     }
                 }
+                if (mode == RestoreMode.ADDITIVE) mergePostcards(sqlite, stored, ownKeepsakes, idMap)
                 val fk = sqlite.query("PRAGMA foreign_key_check")
                 try { check(!fk.moveToFirst()) { "Backup contains inconsistent library relationships" } } finally { fk.close() }
             }
@@ -147,6 +149,32 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             createdFiles.forEach(File::delete)
             throw e
         } finally { recoveryPassword.fill('\u0000'); unpack.deleteRecursively() }
+    }
+
+    private fun keepsakesValue(db: SupportSQLiteDatabase): String? =
+        db.query("SELECT value FROM settings WHERE `key`='keepsakes_v1'").use { if (it.moveToFirst()) it.getString(0) else null }
+
+    /**
+     * Keepsakes are one settings row, which an additive restore would otherwise skip when the library
+     * already has one. Postcard drafts (with their decorations) are added, never overwritten, and
+     * follow their memory if it was given a new id.
+     */
+    private fun mergePostcards(db: SupportSQLiteDatabase, tables: JSONObject, own: String?, ids: Map<String, String>) {
+        val rows = tables.getJSONArray("settings")
+        val backup = (0 until rows.length()).map(rows::getJSONObject).firstOrNull { it.optString("key") == "keepsakes_v1" } ?: return
+        val imported = runCatching { JSONObject(backup.getString("value")) }.getOrNull() ?: return
+        val incoming = imported.optJSONArray("postcards") ?: return
+        val merged = if (own == null) imported else runCatching { JSONObject(own) }.getOrNull() ?: return
+        val postcards = if (own == null) JSONArray() else merged.optJSONArray("postcards") ?: JSONArray()
+        val known = (0 until postcards.length()).map { postcards.getJSONObject(it).getString("id") }.toSet()
+        for (i in 0 until incoming.length()) {
+            val postcard = incoming.getJSONObject(i)
+            if (postcard.getString("id") in known) continue
+            if (!postcard.isNull("memory")) postcard.put("memory", ids[postcard.getString("memory")] ?: postcard.getString("memory"))
+            postcards.put(postcard)
+        }
+        merged.put("postcards", postcards)
+        db.execSQL("UPDATE settings SET value=? WHERE `key`='keepsakes_v1'", arrayOf(merged.toString()))
     }
 
     private fun readTable(db: SupportSQLiteDatabase, table: String): JSONArray {

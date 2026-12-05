@@ -19,15 +19,20 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.data.MemoryRecord
+import com.peterish8.rosit.design.InfoTopic
+import com.peterish8.rosit.design.RositHeader
+import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextField
+import com.peterish8.rosit.design.RositTint
 import kotlinx.coroutines.delay
 
 @Composable
 fun SearchScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () -> Unit, onMemory: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var favorites by rememberSaveable { mutableStateOf(false) }
+    val selection = LocalSelection.current
     // Keyed on the library snapshot too, so edits and removals refresh visible results.
     val results by produceState<List<MemoryRecord>?>(null, query, favorites, state.memories) {
         value = if (query.isBlank()) {
@@ -43,9 +48,13 @@ fun SearchScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () ->
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
         item {
-            ScreenHeader("Search", onBack)
-            RositTextField(query, { query = it }, "Words, people or tags", Modifier.fillMaxWidth(), singleLine = true)
-            RositSelectionCard("Favourites only", favorites, { favorites = it })
+            if (selection?.active == true) {
+                SelectionTopBar(selection)
+            } else {
+                RositHeader("Search", RositTint.Utility, RositIcons.Search, onBack = onBack, info = InfoTopic.Search)
+                RositTextField(query, { query = it }, "Words, people or tags", Modifier.fillMaxWidth(), singleLine = true)
+                RositSelectionCard("Favourites only", favorites, { favorites = it })
+            }
         }
         val found = results
         item {
@@ -60,7 +69,7 @@ fun SearchScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () ->
             )
         }
         items(found.orEmpty(), key = { it.id }) { memory ->
-            MemoryItem(memory, { onMemory(memory.id) }, { viewModel.setFavorite(memory.id, it) })
+            MemoryItem(memory, { onMemory(memory.id) }, { viewModel.setFavorite(memory.id, it) }, selectable = true)
         }
     }
 }

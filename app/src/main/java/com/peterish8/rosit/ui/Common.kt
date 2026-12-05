@@ -38,6 +38,7 @@ import com.peterish8.rosit.design.MemoryCard
 import com.peterish8.rosit.design.RositIconButton
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositSecondaryButton
+import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.features.craft.RositPhotoViewer
@@ -81,8 +82,15 @@ fun rememberAssetFile(assetId: String?): File? {
     return produceState<File?>(null, assetId) { value = assetId?.let { runCatching { services.repo.assetFile(it) }.getOrNull() } }.value
 }
 
+/** A memory row. Where hold-to-sort is hosted it gains long press, tap-to-toggle and a check mark. */
 @Composable
-fun MemoryItem(memory: MemoryRecord, onOpen: () -> Unit, onFavorite: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
+fun MemoryItem(
+    memory: MemoryRecord,
+    onOpen: () -> Unit,
+    onFavorite: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    selectable: Boolean = false,
+) {
     val photo = memory.assets.firstOrNull { it.mimeType.startsWith("image/") }
     val file = rememberAssetFile(photo?.id)
     MemoryCard(
@@ -96,6 +104,8 @@ fun MemoryItem(memory: MemoryRecord, onOpen: () -> Unit, onFavorite: ((Boolean) 
         favorite = memory.favorite,
         onFavoriteChange = onFavorite,
         leading = file?.let { f -> { AsyncImage(f, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } },
+        clickModifier = Modifier.memoryCardClick(memory, RositShape.memoryCard, selectable, onOpen),
+        selected = LocalSelection.current?.contains(memory.id) == true,
     )
 }
 

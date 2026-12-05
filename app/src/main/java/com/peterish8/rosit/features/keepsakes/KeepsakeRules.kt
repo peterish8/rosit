@@ -31,7 +31,24 @@ data class TimeCapsule(
     fun isOpen(today: LocalDate): Boolean = !today.isBefore(openOn)
 }
 
-enum class KeepsakeTemplate(val label: String) { Letter("Letter"), Polaroid("Polaroid"), Scrapbook("Scrapbook") }
+/** Enum names are persisted in drafts: never rename, only add. */
+enum class KeepsakeTemplate(val label: String) {
+    Letter("Letter"),
+    Polaroid("Polaroid"),
+    Scrapbook("Scrapbook"),
+    StrawberryMilk("Strawberry Milk"),
+    SunnyDay("Sunny Day"),
+    MintSoda("Mint Soda"),
+    LavenderDream("Lavender Dream"),
+    BlueberryNight("Blueberry Night"),
+    PeachPicnic("Peach Picnic"),
+    Airmail("Airmail"),
+    ConfettiParty("Confetti Party"),
+    CherryBlossom("Cherry Blossom"),
+    FilmStrip("Film Strip"),
+    HeartFrame("Heart Frame"),
+    StickerBomb("Sticker Bomb"),
+}
 
 data class PostcardDraft(
     val id: String,
@@ -39,6 +56,7 @@ data class PostcardDraft(
     val message: String,
     val memoryId: String?,
     val updatedAt: Long,
+    val stickers: List<StickerPlacement> = emptyList(),
 )
 
 /** The saved Life Lately draft for an ended month. Holds IDs only; content is re-read each time. */

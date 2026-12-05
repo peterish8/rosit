@@ -65,6 +65,38 @@ class MemoryRepositoryTest {
         assertEquals(repo.memory(one.memoryId)?.assets?.single()?.id, repo.memory(two.memoryId)?.assets?.single()?.id)
     }
 
+    @Test fun severalPhotosOfOneMemorySaveAndReopenInOrder() = runBlocking {
+        val store = PrivateMediaStore(context)
+        val staged = (1..3).map { index ->
+            val source = File(context.cacheDir, "several-$index.png").apply { writeBytes(byteArrayOf(index.toByte(), 7, 1)) }
+            store.stage(context.contentResolver, Uri.fromFile(source), "image/png")
+        }
+        val receipt = repo.save(MemoryDraft(title = "A day out", media = staged))
+        val assets = repo.memory(receipt.memoryId)?.assets.orEmpty()
+        assertEquals(3, assets.size)
+        assertEquals(staged.map { it.sha256 }, assets.map { it.sha256 })
+        assets.forEach { asset -> assertNotNull(repo.assetFile(asset.id)) }
+    }
+
+    @Test fun filingSeveralMemoriesIntoTwoBucketsLandsTogether() = runBlocking {
+        val trip = repo.createBucket("Trip")
+        val family = repo.createBucket("Family")
+        val ids = (1..3).map { repo.save(MemoryDraft(title = "Moment $it")).memoryId }.toSet()
+
+        repo.fileInBuckets(ids, setOf(trip.id, family.id))
+        ids.forEach { id -> assertEquals(setOf(trip.id, family.id), repo.memory(id)?.buckets?.toSet()) }
+
+        repo.fileInBuckets(ids, emptySet(), setOf(trip.id))
+        ids.forEach { id -> assertEquals(listOf(family.id), repo.memory(id)?.buckets) }
+
+        repo.setFavorite(ids, true)
+        ids.forEach { id -> assertTrue(repo.memory(id)!!.favorite) }
+
+        repo.moveToTrash(ids)
+        assertTrue(repo.timeline().isEmpty())
+        assertEquals(3, repo.trash().size)
+    }
+
     @Test fun encryptedBackupRejectsWrongPasswordWithoutChangingLibrary() = runBlocking {
         val receipt = repo.save(MemoryDraft(title = "Kept"))
         val backup = File(context.cacheDir, "test.rositbackup")

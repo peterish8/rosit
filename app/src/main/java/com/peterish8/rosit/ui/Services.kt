@@ -30,6 +30,7 @@ object SettingKeys {
     const val NAME = "preferred_name"
     const val INTERESTS = "interests"
     const val THEME = "theme"
+    const val HOLD_HINT = "hint_hold_to_sort_dismissed"
     const val WELCOME_AT = "activation_welcome_at"
     const val FIRST_SAVE_MS = "activation_first_save_ms"
 }

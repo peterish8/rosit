@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +80,7 @@ fun TimelineScreen(
     var calendar by rememberSaveable { mutableStateOf(false) }
     var month by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
+    val selection = LocalSelection.current
 
     val filtered = state.memories.filter(filter::matches)
     val shown = filtered.filter { day == null || it.eventDate.toLocalDate().toString() == day }
@@ -91,7 +92,11 @@ fun TimelineScreen(
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
         item {
-            RositHeader("Diary", RositTint.Diary, RositIcons.Diary, info = InfoTopic.Diary)
+            if (selection?.active == true) {
+                SelectionTopBar(selection)
+            } else {
+                RositHeader("Diary", RositTint.Diary, RositIcons.Diary, info = InfoTopic.Diary)
+            }
         }
         if (state.drafts.isNotEmpty()) {
             item { SectionTitle("Unfinished drafts") }
@@ -118,12 +123,10 @@ fun TimelineScreen(
                 )
                 RositSecondaryButton("Write a note", onWrite, Modifier.weight(1f), icon = RositIcons.Edit)
             }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(RositSpace.xs),
-                verticalArrangement = Arrangement.spacedBy(RositSpace.xs),
-            ) {
-                TimelineFilter.entries.forEach {
-                    RositSelectionCard(it.label, filter == it, { _ -> filter = it }, singleChoice = true)
+            // One scrolling line of filter chips, so the diary never grows a wall of buttons.
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+                items(TimelineFilter.entries) { option ->
+                    RositSelectionCard(option.label, filter == option, { _ -> filter = option }, singleChoice = true)
                 }
             }
         }
@@ -150,7 +153,7 @@ fun TimelineScreen(
         groups.forEach { (date, memories) ->
             item(key = "date-$date") { SectionTitle(date.display()) }
             items(memories, key = { it.id }) { memory ->
-                MemoryItem(memory, { onMemory(memory.id) }, { onFavorite(memory.id, it) })
+                MemoryItem(memory, { onMemory(memory.id) }, { onFavorite(memory.id, it) }, selectable = true)
             }
         }
     }

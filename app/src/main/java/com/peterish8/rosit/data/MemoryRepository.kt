@@ -106,6 +106,24 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         require(dao.memoryEntity(memoryId) != null && dao.buckets().any { it.id == bucketId }) { "Memory or bucket not found" }
         dao.linkBucket(MemoryBucketEntity(memoryId, bucketId))
     }
+    /** Hold-to-sort: all changes land together or not at all, so success can be confirmed honestly. */
+    suspend fun fileInBuckets(memoryIds: Collection<String>, add: Set<String>, remove: Set<String> = emptySet()) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val known = dao.buckets().map { it.id }.toSet()
+            require(known.containsAll(add)) { "Bucket not found" }
+            memoryIds.forEach { memoryId ->
+                require(dao.memoryEntity(memoryId) != null) { "Memory not found" }
+                add.forEach { dao.linkBucket(MemoryBucketEntity(memoryId, it)) }
+                remove.forEach { dao.removeFromBucket(memoryId, it) }
+            }
+        }
+    }
+    suspend fun setFavorite(ids: Collection<String>, value: Boolean) = withContext(Dispatchers.IO) {
+        db.withTransaction { val now = System.currentTimeMillis(); ids.forEach { dao.setFavorite(it, value, now) } }
+    }
+    suspend fun moveToTrash(ids: Collection<String>) = withContext(Dispatchers.IO) {
+        db.withTransaction { val now = System.currentTimeMillis(); ids.forEach { dao.moveToTrash(it, now) } }
+    }
     suspend fun editMemory(draft: MemoryDraft) = withContext(Dispatchers.IO) {
         db.withTransaction {
             check(dao.editMemory(draft.id, draft.title, draft.body, draft.story, draft.transcript, draft.eventDate, draft.favorite, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" }

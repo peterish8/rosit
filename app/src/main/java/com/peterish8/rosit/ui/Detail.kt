@@ -1,17 +1,27 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package com.peterish8.rosit.ui
 
 import android.os.Build
 import android.speech.SpeechRecognizer
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +33,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import com.peterish8.rosit.data.MemoryRecord
+import com.peterish8.rosit.design.InfoTopic
+import com.peterish8.rosit.design.RositActionRow
 import com.peterish8.rosit.design.RositIconButton
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositSecondaryButton
@@ -36,15 +54,20 @@ import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSheet
 import com.peterish8.rosit.design.RositSpace
-import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTheme
+import com.peterish8.rosit.design.RositTint
+import com.peterish8.rosit.design.squishClickable
 import com.peterish8.rosit.design.withTamilFallback
 import com.peterish8.rosit.features.craft.PhotoTuckReceipt
-import com.peterish8.rosit.features.craft.RositPhotoViewer
 import com.peterish8.rosit.features.intelligence.MemoryWhisper
 import com.peterish8.rosit.features.intelligence.StoryBehindPhoto
+import java.io.File
 import java.util.Locale
 
+/**
+ * One little moment, up close: Back and three dots only, then the photos as a cute pager with dots
+ * and "2 of 5", then the words. The three dots hold every action; nothing else stacks below.
+ */
 @Composable
 fun MemoryDetailScreen(
     state: LibraryState,
@@ -52,6 +75,7 @@ fun MemoryDetailScreen(
     memoryId: String,
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
+    onPostcard: (String) -> Unit = {},
     askStory: Boolean = false,
     onStoryDone: () -> Unit = {},
     showPhotoTuck: Boolean = false,
@@ -60,7 +84,8 @@ fun MemoryDetailScreen(
     onPhotoTuckDone: () -> Unit = {},
     onOpenPhotoTuckBucket: (String) -> Unit = {},
 ) {
-    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewer by rememberSaveable { mutableStateOf(-1) }
+    var menu by rememberSaveable { mutableStateOf(false) }
     var bucketSheet by rememberSaveable { mutableStateOf(false) }
     var trashing by rememberSaveable { mutableStateOf(false) }
     var speaking by rememberSaveable { mutableStateOf(false) }
@@ -71,64 +96,64 @@ fun MemoryDetailScreen(
     }
     val memory = state.memories.firstOrNull { it.id == memoryId }
     val slots = LocalRositSlots.current
-    LaunchedEffect(showPhotoTuck, memory?.id) {
-        if (showPhotoTuck && memory?.assets?.any { it.mimeType.startsWith("image/") } == true) {
+    if (memory == null) {
+        Column(Modifier.fillMaxSize().padding(horizontal = RositSpace.gutter)) {
+            ScreenTopBar(onBack)
+            Text(if (state.loading) "Loading" else "This memory is no longer in your library.")
+        }
+        return
+    }
+    LaunchedEffect(showPhotoTuck, memory.id) {
+        if (showPhotoTuck && memory.assets.any { it.mimeType.startsWith("image/") }) {
             onPhotoTuckPresented()
         }
     }
-    val photoEntries = memory?.assets
-        ?.filter { it.mimeType.startsWith("image/") }
-        ?.map { asset -> asset.id to rememberAssetFile(asset.id) }
-        ?.filter { it.second != null }
-        ?.map { it.first to it.second!! }
-        .orEmpty()
+    val photos = memory.assets
+        .filter { it.mimeType.startsWith("image/") }
+        .map { asset -> asset.id to rememberAssetFile(asset.id) }
+        .filter { it.second != null }
+        .map { it.first to it.second!! }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
-        if (memory == null) {
-            ScreenHeader("Memory", onBack)
-            Text(if (state.loading) "Loading" else "This memory is no longer in your library.")
-            return@Column
+        ScreenTopBar(onBack, onMore = { menu = true })
+        if (photos.isNotEmpty()) {
+            PhotoPager(photos) { viewer = it }
+        } else if (memory.assets.none { it.mimeType.startsWith("audio/") }) {
+            PaperNote(memory)
         }
-        ScreenHeader(memory.title?.takeIf { it.isNotBlank() } ?: memory.eventDate.displayDate(), onBack) {
-            RositIconButton(
-                if (memory.favorite) RositIcons.HeartFill else RositIcons.Heart,
-                if (memory.favorite) "Remove from favourites" else "Add to favourites",
-                { viewModel.setFavorite(memory.id, !memory.favorite) },
+        memory.assets.filter { it.mimeType.startsWith("audio/") }.forEach { asset ->
+            val file = rememberAssetFile(asset.id)
+            if (file == null) Text("This file couldn’t be found on the device.") else AudioPlayer(file)
+        }
+
+        memory.title?.takeIf { it.isNotBlank() }?.let {
+            Text(
+                withTamilFallback(it),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.semantics { heading() },
             )
         }
-        Text(
-            "${memory.kind.label} · ${memory.eventDate.displayDate()}",
-            style = RositTheme.type.metadata,
-            color = RositTheme.colors.mutedInk,
-        )
-
-        memory.assets.forEach { asset ->
-            val file = rememberAssetFile(asset.id)
-            when {
-                file == null -> Text("This file couldn’t be found on the device.")
-                asset.mimeType.startsWith("image/") -> AsyncImage(
-                    file,
-                    "Photo. Open full screen",
-                    Modifier.fillMaxWidth()
-                        .aspectRatio(4f / 3f)
-                        .clip(RositShape.photo)
-                        .clickable(role = Role.Button) { viewing = asset.id },
-                    contentScale = ContentScale.Fit,
-                )
-                else -> AudioPlayer(file)
-            }
-        }
         memory.body?.takeIf { it.isNotBlank() }?.let { Text(withTamilFallback(it), style = MaterialTheme.typography.bodyLarge) }
-        memory.story?.takeIf { it.isNotBlank() }?.let { SectionTitle("Story"); Text(withTamilFallback(it)) }
-        memory.transcript?.takeIf { it.isNotBlank() }?.let { SectionTitle("Transcript"); Text(withTamilFallback(it)) }
-        if (memory.people.isNotEmpty()) Text("People: " + memory.people.joinToString { it.name })
-        if (memory.tags.isNotEmpty()) Text("Tags: " + memory.tags.joinToString { it.name })
+        memory.story?.takeIf { it.isNotBlank() }?.let {
+            SectionTitle("Story")
+            Text(withTamilFallback(it))
+        }
+        if (memory.people.isNotEmpty()) {
+            Text("People: " + memory.people.joinToString { it.name }, style = RositTheme.type.metadata, color = RositTheme.colors.mutedInk)
+        }
+        if (memory.tags.isNotEmpty()) {
+            Text("Tags: " + memory.tags.joinToString { it.name }, style = RositTheme.type.metadata, color = RositTheme.colors.mutedInk)
+        }
         val names = state.buckets.filter { it.id in memory.buckets }
-        if (names.isNotEmpty()) Text("In: " + names.joinToString { it.name })
+        if (names.isNotEmpty()) {
+            Text("In: " + names.joinToString { it.name }, style = RositTheme.type.metadata, color = RositTheme.colors.mutedInk)
+        }
         slots.memoryExtras?.invoke(memory)
+
+        // Optional prompts wait below the content, never on top of the pictures.
         val tuckBucket = photoTuckBucketId
             ?.takeIf { it in memory.buckets }
             ?.let { id -> state.buckets.firstOrNull { it.id == id } }
@@ -142,16 +167,51 @@ fun MemoryDetailScreen(
         if (askStory && memory.kind == MemoryKind.Photo && memory.story.isNullOrBlank()) {
             StoryBehindPhoto("", { viewModel.saveStory(memory, it); onStoryDone() }, onStoryDone)
         }
-        if (onDeviceSpeech) {
-            RositSecondaryButton("Tell the story aloud", { speaking = true }, Modifier.fillMaxWidth(), icon = RositIcons.Microphone)
-        }
-
-        RositSecondaryButton("Edit", { onEdit(memory.id) }, Modifier.fillMaxWidth())
-        RositSecondaryButton("Buckets", { bucketSheet = true }, Modifier.fillMaxWidth(), icon = RositIcons.Buckets)
-        RositTextButton("Move to trash", { trashing = true })
     }
 
-    if (speaking && memory != null) {
+    if (menu) {
+        RositSheet("More options", { menu = false }) {
+            RositActionRow("Edit", RositIcons.Edit, { menu = false; onEdit(memory.id) }, tint = RositTint.Home)
+            RositActionRow("Put in bucket", RositIcons.Bucket, { menu = false; bucketSheet = true }, tint = RositTint.Buckets)
+            RositActionRow(
+                if (memory.favorite) "Remove from favourites" else "Favourite",
+                if (memory.favorite) RositIcons.HeartFill else RositIcons.Heart,
+                { menu = false; viewModel.setFavorite(memory.id, !memory.favorite) },
+                tint = RositTint.Home,
+            )
+            RositActionRow("Make a postcard", RositIcons.Postcard, { menu = false; onPostcard(memory.id) }, tint = RositTint.Keepsakes)
+            if (onDeviceSpeech || memory.story.isNullOrBlank()) {
+                RositActionRow("Tell the story", RositIcons.Microphone, { menu = false; speaking = true }, tint = RositTint.Keepsakes)
+            }
+            RositActionRow(
+                "Don’t remind me of this",
+                RositIcons.Hide,
+                { menu = false; viewModel.hideFromResurfacing(memory.id) },
+                tint = RositTint.Utility,
+            )
+            RositActionRow("Move to trash", RositIcons.Trash, { menu = false; trashing = true }, tint = RositTint.Utility, destructive = true)
+        }
+    }
+    if (bucketSheet) {
+        RositSheet("Put in bucket", { bucketSheet = false }) {
+            if (state.buckets.isEmpty()) Text("Create a bucket from the Buckets tab first.")
+            state.buckets.forEach { bucket ->
+                RositSelectionCard(
+                    bucket.name,
+                    bucket.id in memory.buckets,
+                    { on ->
+                        if (on) {
+                            viewModel.fileInBuckets(setOf(memory.id), setOf(bucket.id), emptySet()) {}
+                        } else {
+                            viewModel.fileInBuckets(setOf(memory.id), emptySet(), setOf(bucket.id)) {}
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+    if (speaking) {
         RositSheet("Memory Whisper", { speaking = false }) {
             MemoryWhisper(
                 initialText = memory.story.orEmpty(),
@@ -161,37 +221,112 @@ fun MemoryDetailScreen(
             )
         }
     }
-
-    val viewed = rememberAssetFile(viewing)
-    if (viewed != null && viewing != null) {
-        val close = { viewing = null }
-        val custom = slots.photoViewer
-        if (custom != null) custom(viewed, close) else {
-            val index = photoEntries.indexOfFirst { it.first == viewing }
-            val position = (index + 1).takeIf { index >= 0 && photoEntries.size > 1 }?.let { it to photoEntries.size }
-            RositPhotoViewer(
-                viewed,
-                close,
-                albumPosition = position,
-                onPrevious = photoEntries.getOrNull(index - 1)?.let { previous -> { viewing = previous.first } },
-                onNext = photoEntries.getOrNull(index + 1)?.let { next -> { viewing = next.first } },
-            )
-        }
-    }
-    if (bucketSheet && memory != null) {
-        RositSheet("Buckets", { bucketSheet = false }) {
-            if (state.buckets.isEmpty()) Text("Create a bucket from the Buckets tab first.")
-            state.buckets.forEach { bucket ->
-                RositSelectionCard(bucket.name, bucket.id in memory.buckets, { on ->
-                    if (on) viewModel.addToBucket(memory.id, bucket.id) else viewModel.removeFromBucket(memory.id, bucket.id)
-                }, Modifier.fillMaxWidth())
-            }
-        }
-    }
-    if (trashing && memory != null) {
+    if (trashing) {
         ConfirmDialog("Move to trash?", "You can restore it from Trash.", "Move to trash", {
             viewModel.moveToTrash(memory.id)
             onBack()
         }, { trashing = false })
+    }
+    if (viewer >= 0 && photos.isNotEmpty()) {
+        MemoryViewer(photos, viewer) { viewer = -1 }
+    }
+}
+
+/** Back on the left and the three dots on the right, and nothing else. */
+@Composable
+private fun ScreenTopBar(onBack: () -> Unit, onMore: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = RositSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RositIconButton(RositIcons.Back, "Back", onBack)
+        Spacer(Modifier.weight(1f))
+        if (onMore != null) RositIconButton(RositIcons.More, "More options", onMore)
+    }
+}
+
+/** Swipeable instant-photo frame with page dots and "2 of 5". Tap to open it full screen. */
+@Composable
+private fun PhotoPager(photos: List<Pair<String, File>>, onOpen: (Int) -> Unit) {
+    val pager = rememberPagerState { photos.size }
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(RositSpace.xs),
+    ) {
+        HorizontalPager(pager, Modifier.fillMaxWidth(), pageSpacing = RositSpace.s) { page ->
+            AsyncImage(
+                photos[page].second,
+                "Photo ${page + 1} of ${photos.size}. Open full screen",
+                Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RositShape.photo)
+                    .squishClickable({ onOpen(page) }, RositShape.photo),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        if (photos.size > 1) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RositSpace.xxs),
+            ) {
+                photos.indices.forEach { index -> PageDot(index == pager.currentPage) }
+                Text(
+                    "${pager.currentPage + 1} of ${photos.size}",
+                    Modifier.padding(start = RositSpace.xs),
+                    style = RositTheme.type.metadata,
+                    color = RositTheme.colors.mutedInk,
+                )
+            }
+        }
+    }
+}
+
+/** Decorative; the "2 of 5" line carries the state. */
+@Composable
+private fun PageDot(selected: Boolean) {
+    val colors = RositTheme.colors
+    Box(
+        Modifier.size(if (selected) 8.dp else 6.dp)
+            .background(if (selected) colors.accent else colors.divider, CircleShape),
+    )
+}
+
+/** A text-only note shows a paper card instead of a photo frame. */
+@Composable
+private fun PaperNote(memory: MemoryRecord) {
+    val words = memory.body?.takeIf { it.isNotBlank() } ?: memory.title?.takeIf { it.isNotBlank() } ?: return
+    Box(
+        Modifier.fillMaxWidth().background(RositTint.Diary.container, RositShape.photo).padding(RositSpace.l),
+    ) {
+        Text(
+            withTamilFallback(words.take(600)),
+            style = RositTheme.type.handwritten,
+            color = RositTint.Diary.content,
+        )
+    }
+}
+
+/**
+ * Full screen album that swipes between the memory's photos. Bounded to inspect and close: system Back
+ * and the Close button both return here.
+ */
+@Composable
+private fun MemoryViewer(photos: List<Pair<String, File>>, start: Int, onClose: () -> Unit) {
+    val pager = rememberPagerState(initialPage = start.coerceIn(0, photos.lastIndex)) { photos.size }
+    BackHandler(onBack = onClose)
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(RositTheme.colors.canvas).safeDrawingPadding()) {
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                AsyncImage(photos[page].second, "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
+            RositIconButton(RositIcons.Close, "Close photo", onClose, Modifier.align(Alignment.TopEnd).padding(RositSpace.s))
+            if (photos.size > 1) {
+                Text(
+                    "${pager.currentPage + 1} of ${photos.size}",
+                    Modifier.align(Alignment.BottomCenter).padding(RositSpace.l),
+                    style = RositTheme.type.metadata,
+                    color = RositTheme.colors.ink,
+                )
+            }
+        }
     }
 }

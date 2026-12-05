@@ -17,6 +17,7 @@ rosit is a private Android scrapbook for photographs, notes, voice memories, and
 ## Product constraints
 
 - Core capture, browsing, search, and organization work offline. The initial release has no mandatory accounts, cloud storage, analytics SDKs, or external AI services.
+- The only network use is the app's own update check on the public `peterish8/rosit` GitHub release, which runs only when the owner taps Settings; no memory, library detail or backup ever leaves the phone.
 - A title, person, tag, and bucket are optional at save time. Personal libraries contain the user's real content. Demo fixtures belong in debug builds and previews.
 - Use contextual platform permissions. Private content stays out of logs, default lock-screen previews, and widgets unless explicitly enabled. Hidden content is excluded from resurfacing and suggestions.
 - Use deterministic local rules for personalization first. Optional device models require capability checks and a demonstrated benefit. Off-device speech processing requires disclosure and explicit consent, subject to the initial release constraint above.

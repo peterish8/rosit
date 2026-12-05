@@ -85,7 +85,7 @@ internal object KeepsakeCodec {
         })
         .put("postcards", array(data.postcards) {
             JSONObject().put("id", it.id).put("template", it.template.name).put("message", it.message)
-                .put("memory", it.memoryId).put("at", it.updatedAt)
+                .put("memory", it.memoryId).put("at", it.updatedAt).put("stickers", encodeStickers(it.stickers))
         })
         .put("recaps", array(data.recaps) {
             JSONObject().put("month", it.month.toString()).put("selected", JSONArray(it.selectedIds)).put("template", it.template.name)
@@ -106,7 +106,7 @@ internal object KeepsakeCodec {
                 TimeCapsule(it.getString("id"), it.getString("title"), it.getString("message"), LocalDate.parse(it.getString("openOn")), it.text("memory"), it.getLong("at"))
             },
             postcards = list(root, "postcards") {
-                PostcardDraft(it.getString("id"), KeepsakeTemplate.valueOf(it.getString("template")), it.getString("message"), it.text("memory"), it.getLong("at"))
+                PostcardDraft(it.getString("id"), KeepsakeTemplate.valueOf(it.getString("template")), it.getString("message"), it.text("memory"), it.getLong("at"), decodeStickers(it.optJSONArray("stickers")))
             },
             recaps = list(root, "recaps") {
                 val selected = it.getJSONArray("selected")
@@ -115,6 +115,24 @@ internal object KeepsakeCodec {
             birthdays = birthdays.keys().asSequence().associateWith { MonthDay.parse(birthdays.getString(it)) },
             hiddenDays = (0 until hidden.length()).map { MonthDay.parse(hidden.getString(it)) }.toSet(),
         )
+    }
+
+    private fun encodeStickers(stickers: List<StickerPlacement>) = array(stickers) {
+        JSONObject().put("id", it.id).put("kind", it.kind.name).put("x", it.x.toDouble()).put("y", it.y.toDouble())
+            .put("scale", it.scale.toDouble()).put("rotation", it.rotation.toDouble()).put("flip", it.flipped)
+    }
+
+    /** Absent in drafts from before decorating. A piece this version does not know is left out. */
+    private fun decodeStickers(items: JSONArray?): List<StickerPlacement> {
+        if (items == null) return emptyList()
+        return (0 until items.length()).mapNotNull { index ->
+            val item = items.getJSONObject(index)
+            val kind = StickerKind.entries.firstOrNull { it.name == item.getString("kind") } ?: return@mapNotNull null
+            StickerPlacement(
+                item.getString("id"), kind, item.getDouble("x").toFloat(), item.getDouble("y").toFloat(),
+                item.getDouble("scale").toFloat(), item.getDouble("rotation").toFloat(), item.getBoolean("flip"),
+            )
+        }
     }
 
     private fun <T> array(items: List<T>, encode: (T) -> JSONObject) = JSONArray().also { out -> items.forEach { out.put(encode(it)) } }

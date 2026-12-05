@@ -46,6 +46,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.design.LocalReducedMotion
+import com.peterish8.rosit.design.RositActionRow
 import com.peterish8.rosit.design.RositDestination
 import com.peterish8.rosit.design.RositErrorState
 import com.peterish8.rosit.design.RositFeatureTile
@@ -208,6 +209,16 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
     val entry by navigation.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val currentMemoryId = if (route == "memory/{id}") entry?.arguments?.getString("id") else null
+    // The route alone is the pattern, so read the real bucket id from its arguments.
+    val currentBucketId = if (route == "bucket/{id}") entry?.arguments?.getString("id") else null
+    // Hold-to-sort lives here so a selection survives a sheet and replaces the bottom bar.
+    val selection = rememberSelectionState()
+    var bucketSheetIds by remember { mutableStateOf<Set<String>?>(null) }
+    var trashIds by remember { mutableStateOf<Set<String>?>(null) }
+    var bucketMenu by rememberSaveable { mutableStateOf<String?>(null) }
+    var bucketEditing by rememberSaveable { mutableStateOf<String?>(null) }
+    var bucketDeleting by rememberSaveable { mutableStateOf<String?>(null) }
+    var postcardFor by rememberSaveable { mutableStateOf<String?>(null) }
     val tab = RositDestination.entries.firstOrNull { it.route == route }
     val pending by app.pendingRoute.collectAsStateWithLifecycle()
     var capture by rememberSaveable { mutableStateOf(false) }
@@ -269,12 +280,28 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
         state.message?.let { snackbar.showSnackbar(it); library.dismissMessage() }
     }
 
-    CompositionLocalProvider(LocalRositSlots provides featureSlots) {
+    CompositionLocalProvider(LocalRositSlots provides featureSlots, LocalSelection provides selection) {
     Scaffold(
         containerColor = RositTheme.colors.canvas,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (tab != null) RositNavigationBar(tab, { navigation.openTab(it.route) }, { openCapture() })
+            val picked = state.memories.filter { it.id in selection.ids }
+            val allFavorite = picked.isNotEmpty() && picked.all { it.favorite }
+            when {
+                selection.active && (tab != null || currentBucketId != null) -> SelectionBar(
+                    allFavorite = allFavorite,
+                    onPutInBucket = { bucketSheetIds = selection.ids },
+                    onFavorite = {
+                        library.setFavorites(selection.ids, !allFavorite)
+                        selection.clear()
+                    },
+                    onRemove = currentBucketId?.let { id ->
+                        { library.removeAllFromBucket(selection.ids, id); selection.clear() }
+                    },
+                    onTrash = { trashIds = selection.ids },
+                )
+                tab != null -> RositNavigationBar(tab, { navigation.openTab(it.route) }, { openCapture() })
+            }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
@@ -297,6 +324,8 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         onSearch = { navigation.navigate("search") },
                         onSettings = { navigation.navigate("settings") },
                         onImports = { navigation.navigate("imports") },
+                        onBucketMenu = { bucketMenu = it },
+                        onDismissHint = { library.setSetting(SettingKeys.HOLD_HINT, "1") },
                     )
                 }
                 composable(KEEPSAKES_ROUTE) { KeepsakesScreen(memory) }
@@ -318,6 +347,10 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                     MemoryDetailScreen(
                         state, library, id, back,
                         onEdit = { target -> navigation.navigate(editorRoute(memory = target)) },
+                        onPostcard = { id ->
+                            postcardFor = id
+                            navigation.navigate(KEEPSAKES_ROUTE)
+                        },
                         askStory = storyFor == id,
                         onStoryDone = { storyFor = null },
                         showPhotoTuck = photoTuckFor == id,
@@ -381,6 +414,51 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
         }
     }
 
+    }
+
+    bucketSheetIds?.let { ids ->
+        PutInBucketSheet(
+            state, library, ids,
+            onDismiss = { bucketSheetIds = null },
+            onFiled = {
+                bucketSheetIds = null
+                selection.clear()
+            },
+        )
+    }
+    trashIds?.let { ids ->
+        ConfirmDialog(
+            if (ids.size == 1) "Move this memory to trash?" else "Move ${ids.size} memories to trash?",
+            "You can restore it from Trash.",
+            "Move to trash",
+            { library.moveAllToTrash(ids); selection.clear(); trashIds = null },
+            { trashIds = null },
+        )
+    }
+    val menuBucket = state.buckets.firstOrNull { it.id == bucketMenu }
+    if (menuBucket != null) {
+        BucketMenuSheet(
+            menuBucket, library,
+            onEdit = { bucketEditing = menuBucket.id },
+            onDelete = { bucketDeleting = menuBucket.id },
+            onDismiss = { bucketMenu = null },
+        )
+    }
+    val editingBucket = state.buckets.firstOrNull { it.id == bucketEditing }
+    if (editingBucket != null) {
+        BucketDialog(editingBucket, { bucketEditing = null }) { name, color, pinned ->
+            library.updateBucket(editingBucket, name = name, color = color, pinned = pinned)
+        }
+    }
+    val deletingBucket = state.buckets.firstOrNull { it.id == bucketDeleting }
+    if (deletingBucket != null) {
+        ConfirmDialog(
+            "Delete this bucket?",
+            "Its memories stay in your library.",
+            "Delete bucket",
+            { library.deleteBucket(deletingBucket.id); bucketDeleting = null },
+            { bucketDeleting = null },
+        )
     }
 
     if (capture) {

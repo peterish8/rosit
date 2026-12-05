@@ -38,11 +38,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peterish8.rosit.data.BucketEntity
 import com.peterish8.rosit.data.ImportItemEntity
 import com.peterish8.rosit.data.MemoryDraft
+import com.peterish8.rosit.design.InfoTopic
+import com.peterish8.rosit.design.RositHeader
+import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositLoadingState
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositTint
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -156,7 +160,7 @@ fun ImportScreen(viewModel: ImportViewModel, doneLabel: String, onDone: () -> Un
         Modifier.fillMaxSize().safeDrawingPadding().padding(RositSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
-        ScreenHeader("Quick-save inbox")
+        RositHeader("Shared items", RositTint.Utility, RositIcons.Share, info = InfoTopic.Imports)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
             if (state.working) RositLoadingState("Keeping your shared items")
             Text(

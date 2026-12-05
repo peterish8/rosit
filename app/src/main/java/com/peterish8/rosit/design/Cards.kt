@@ -99,15 +99,17 @@ fun MemoryCard(
     favorite: Boolean = false,
     onFavoriteChange: ((Boolean) -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
+    /** Replaces the plain click when a caller needs hold-to-sort semantics (ui/Selection.kt). */
+    clickModifier: Modifier? = null,
+    selected: Boolean = false,
 ) {
     val colors = RositTheme.colors
     Surface(
-        onClick = onClick,
         shape = RositShape.memoryCard,
         color = colors.surface,
         contentColor = colors.ink,
-        border = BorderStroke(1.dp, colors.divider),
-        modifier = modifier.fillMaxWidth(),
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.accent else colors.divider),
+        modifier = modifier.fillMaxWidth().then(clickModifier ?: Modifier.squishClickable(onClick, RositShape.memoryCard)),
     ) {
         Row(
             Modifier.padding(RositSpace.s),
@@ -156,15 +158,20 @@ fun BucketCard(
     modifier: Modifier = Modifier,
     folderColor: Color = RositTheme.colors.rosewater,
     cover: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = RositTheme.colors
     Surface(
-        onClick = onClick,
         shape = RositShape.bucketCard,
         color = colors.surface,
         contentColor = colors.ink,
         border = BorderStroke(1.dp, colors.divider),
-        modifier = modifier,
+        modifier = modifier.squishClickable(
+            onClick,
+            RositShape.bucketCard,
+            onLongClick = onLongClick,
+            onLongClickLabel = if (onLongClick == null) null else "Bucket options",
+        ),
     ) {
         Column(Modifier.padding(RositSpace.s), verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
             Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RositShape.photo)) {

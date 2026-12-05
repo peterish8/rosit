@@ -6,19 +6,25 @@ import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -43,18 +50,72 @@ import com.peterish8.rosit.data.EncryptedBackup
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.data.RestoreMode
 import com.peterish8.rosit.data.RositPreferences
+import com.peterish8.rosit.design.InfoTopic
+import com.peterish8.rosit.design.RositHeader
+import com.peterish8.rosit.design.RositIcons
+import com.peterish8.rosit.design.RositListRow
 import com.peterish8.rosit.design.RositLoadingState
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
+import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositSticker
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
+import com.peterish8.rosit.design.RositTheme
+import com.peterish8.rosit.design.RositTint
+import com.peterish8.rosit.design.RositWordmark
+import com.peterish8.rosit.design.withTamilFallback
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** One grouped card of rows: a heading and its little things. */
+@Composable
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = RositShape.bucketCard,
+        color = RositTheme.colors.surface,
+        contentColor = RositTheme.colors.ink,
+        border = BorderStroke(1.dp, RositTheme.colors.divider),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.padding(horizontal = RositSpace.s, vertical = RositSpace.s),
+            verticalArrangement = Arrangement.spacedBy(RositSpace.xxs),
+        ) {
+            SectionTitle(title)
+            content()
+        }
+    }
+}
+
+/** A settings row that stays on: sticker, words and a real switch with a 48dp target. */
+@Composable
+private fun SettingsToggle(
+    title: String,
+    subtitle: String,
+    icon: Int,
+    tint: RositTint,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = RositSpace.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
+    ) {
+        RositSticker(icon, tint, size = 36)
+        Column(Modifier.weight(1f)) {
+            Text(withTamilFallback(title))
+            Text(subtitle, style = RositTheme.type.metadata, color = RositTheme.colors.mutedInk)
+        }
+        Switch(checked, onChange)
+    }
+}
 
 @Composable
 fun SettingsScreen(
@@ -78,44 +139,92 @@ fun SettingsScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
-        ScreenHeader("Settings", onBack)
-        SectionTitle("Privacy")
-        RositSelectionCard("App lock", preferences.appLockEnabled, { on ->
-            // Both directions require the device owner.
-            lockMessage = null
-            DeviceUnlock.prompt(context as FragmentActivity, if (on) "Turn on App lock" else "Turn off App lock", {
-                LockSession.shared.unlock()
-                update { it.copy(appLockEnabled = on) }
-            }, { lockMessage = it })
-        }, Modifier.fillMaxWidth())
-        Text("App lock uses your device screen lock. Your library stays in private app storage on this device.")
-        lockMessage?.let { Text(it) }
+        RositHeader("Settings", RositTint.Utility, RositIcons.Settings, onBack = onBack, info = InfoTopic.Settings)
 
-        SectionTitle("Appearance")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs), verticalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
-            listOf("system" to "Follow system", "light" to "Cherry Letters", "dark" to "Midnight Letters").forEach { (value, label) ->
-                RositSelectionCard(label, state.theme == value, { viewModel.setSetting(SettingKeys.THEME, value) }, singleChoice = true)
+        SettingsCard("Privacy") {
+            SettingsToggle(
+                "App lock",
+                "Uses your device screen lock",
+                RositIcons.Lock,
+                RositTint.Utility,
+                preferences.appLockEnabled,
+            ) { on ->
+                // Both directions require the device owner.
+                lockMessage = null
+                DeviceUnlock.prompt(context as FragmentActivity, if (on) "Turn on App lock" else "Turn off App lock", {
+                    LockSession.shared.unlock()
+                    update { it.copy(appLockEnabled = on) }
+                }, { lockMessage = it })
+            }
+            Text(
+                if (preferences.appLockEnabled) "Your library opens after your device screen lock."
+                else "Your library stays in private app storage on this device.",
+            )
+            lockMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            SettingsToggle(
+                "Reduce motion",
+                "Calmer, still transitions",
+                RositIcons.Pause,
+                RositTint.Utility,
+                preferences.reducedMotionOverride == true,
+            ) { on -> update { it.copy(reducedMotionOverride = if (on) true else null) } }
+        }
+
+        SettingsCard("Appearance") {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(RositSpace.xs),
+                verticalArrangement = Arrangement.spacedBy(RositSpace.xs),
+            ) {
+                listOf(
+                    "system" to "Follow system",
+                    "light" to "Cherry Letters",
+                    "dark" to "Midnight Letters",
+                ).forEach { (value, label) ->
+                    RositSelectionCard(
+                        label,
+                        state.theme == value,
+                        { viewModel.setSetting(SettingKeys.THEME, value) },
+                        singleChoice = true,
+                    )
+                }
             }
         }
-        RositSelectionCard(
-            "Reduce motion",
-            preferences.reducedMotionOverride == true,
-            { on -> update { it.copy(reducedMotionOverride = if (on) true else null) } },
-            Modifier.fillMaxWidth(),
-        )
 
-        SectionTitle("About you")
-        RositTextField(name, { name = it.take(40) }, "Preferred name (optional)", singleLine = true)
-        if (name.trim() != state.name) RositTextButton("Save name", { viewModel.setSetting(SettingKeys.NAME, name.trim()) })
-        Text(if (state.interests.isEmpty()) "No interests saved." else "Interests: " + state.interests.joinToString())
-        if (state.interests.isNotEmpty()) RositTextButton("Reset interests", { viewModel.setSetting(SettingKeys.INTERESTS, "") })
+        SettingsCard("About you") {
+            RositTextField(name, { name = it.take(40) }, "Preferred name (optional)", singleLine = true)
+            if (name.trim() != state.name) {
+                RositTextButton("Save name", { viewModel.setSetting(SettingKeys.NAME, name.trim()) })
+            }
+            Text(
+                if (state.interests.isEmpty()) "No interests saved." else "Interests: " + state.interests.joinToString(),
+                color = RositTheme.colors.mutedInk,
+            )
+            if (state.interests.isNotEmpty()) {
+                RositTextButton("Reset interests", { viewModel.setSetting(SettingKeys.INTERESTS, "") })
+            }
+        }
+
         LocalRositSlots.current.settingsExtras?.invoke()
 
-        SectionTitle("Library")
-        RositSecondaryButton("Trash (${state.trash.size})", onTrash, Modifier.fillMaxWidth())
-        RositSecondaryButton("Backup and restore", onBackup, Modifier.fillMaxWidth())
-        RositSecondaryButton("Shared items inbox", onImports, Modifier.fillMaxWidth())
-        Text("rosit")
+        SettingsCard("Library") {
+            RositListRow(
+                "Trash",
+                RositIcons.Trash,
+                onTrash,
+                subtitle = if (state.trash.isEmpty()) "Nothing waiting" else "${state.trash.size} waiting",
+            )
+            RositListRow("Backup and restore", RositIcons.Export, onBackup, subtitle = "A locked file you keep")
+            RositListRow(
+                "Shared items",
+                RositIcons.Share,
+                onImports,
+                subtitle = if (state.pendingImports == 0) "Nothing waiting" else "${state.pendingImports} waiting",
+            )
+        }
+
+        SettingsCard("App updates") { AppUpdatesContent() }
+
+        RositWordmark(Modifier.padding(top = RositSpace.l, bottom = RositSpace.l))
     }
 }
 
@@ -128,14 +237,14 @@ fun TrashScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () -> 
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
         item {
-            ScreenHeader("Trash", onBack)
+            RositHeader("Trash", RositTint.Utility, RositIcons.Trash, onBack = onBack, info = InfoTopic.Trash)
             if (state.trash.isEmpty()) Text("Trash is empty.")
         }
         items(state.trash, key = { it.id }) { memory: MemoryRecord ->
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
                 MemoryItem(memory, {}, null)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
-                    RositSecondaryButton("Restore", { viewModel.restore(memory.id) })
+                Row(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+                    RositTextButton("Restore", { viewModel.restore(memory.id) })
                     RositTextButton("Delete permanently", { deleting = memory.id })
                 }
             }
@@ -146,7 +255,7 @@ fun TrashScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () -> 
             "Delete permanently?",
             "This removes the memory from this device. It can’t be undone.",
             "Delete permanently",
-            { viewModel.deleteForever(id) },
+            { viewModel.deleteForever(id); deleting = null },
             { deleting = null },
         )
     }
@@ -232,7 +341,7 @@ fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = viewModel()) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
-        ScreenHeader("Backup and restore", onBack)
+        RositHeader("Backup and restore", RositTint.Utility, RositIcons.Export, onBack = onBack, info = InfoTopic.Backup)
         Text(
             "A backup is an encrypted file you keep. Its recovery password is separate from App lock, " +
                 "and nobody can reset it for you.",
@@ -279,7 +388,7 @@ fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = viewModel()) {
             "Replace this library?",
             "Everything now in rosit is replaced by the backup.",
             "Replace library",
-            { viewModel.restore(uri, password.toCharArray(), RestoreMode.REPLACE_LIBRARY) },
+            { viewModel.restore(uri, password.toCharArray(), RestoreMode.REPLACE_LIBRARY); confirmingReplace = null },
             { confirmingReplace = null },
         )
     }
