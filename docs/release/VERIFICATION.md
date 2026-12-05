@@ -67,5 +67,5 @@ Fill these fields only after testing the artifact built from the selected source
 - APK SHA-256: `0b79b8b951c6cbd0c9cd1253f1c4e23f7b0935f01ca393187fb91b96c7c550f3`
 - Signer certificate SHA-256: `68d6c0aa366ce74dfa88391486bd945462f791f17398584c94b251748c4b30f2`
 - Install/upgrade and save/reopen smoke: clean install passed. No earlier release exists, so upgrade is untested.
-- Downloaded asset matches tested APK: yes, via authenticated `gh release download`. Anonymous requests return 404 (private repository). Download through a signed-in browser is untested.
+- Downloaded asset matches tested APK: yes. After the repository was made public, anonymous requests to the versioned and latest links returned the APK with the same SHA-256.
 - Open limitations: no physical device; TalkBack, performance budgets and the 25-point UX review are incomplete; notifications, widget, background recaps, export sharing, cross-app drop and pre-v5 Room migrations are unverified.

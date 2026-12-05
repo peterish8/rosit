@@ -4,7 +4,7 @@
 
 ## Project status
 
-**[Download APK](https://github.com/peterish8/rosit/releases/latest/download/rosit.apk)** (Android 8.0 or newer). This repository is private, so the link works only when you are signed in to a GitHub account with access.
+**[Download APK](https://github.com/peterish8/rosit/releases/latest/download/rosit.apk)** (Android 8.0 or newer).
 
 [Release 1.0.0](https://github.com/peterish8/rosit/releases/tag/v1.0.0) is verified on API 26 and 35 emulators. It has not been run on a physical device; see the [release verification record](docs/release/VERIFICATION.md) for open checks.
 
