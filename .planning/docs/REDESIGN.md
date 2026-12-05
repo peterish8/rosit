@@ -84,8 +84,65 @@ Airmail (striped border, stamp), Confetti Party (birthday), Cherry Blossom (peta
 Film Strip, Heart Frame, Sticker Bomb or similar. Text must stay readable on every style; handle no photo,
 one photo, several photos, long and Tamil text. Preview shows the exact exported bitmap.
 Style picker: horizontally scrolling thumbnail previews with names and a selected check. The postcard
-flow is: pick memory → pick style (live preview) → add a message → Share. "Postcard" on a memory goes
+flow is: pick memory → pick style (live preview) → add a message → Decorate → Share. "Postcard" on a memory goes
 straight to the style step.
+
+### Decorate (owner request): make a postcard personal
+
+Between "add a message" and "Share" there is a **Decorate** step where the owner puts cute things anywhere
+on the card.
+
+- A tray with categories **Flowers**, **Accessories** and **Little things**, at least 36 pieces total in
+  full colour: rose, tulip, daisy, sunflower, cherry blossom, lavender sprig, bouquet, leaf, rosit flower;
+  bow, ribbon, tiara, flower crown, glasses, heart glasses, party hat, earring, necklace, washi tape;
+  heart, star, sparkle, butterfly, cloud, moon, balloon, cake, envelope, wax seal, stamp, kiss mark,
+  paw print and similar. Draw them as original vector paths on Canvas (no emoji, no unlicensed art).
+- Tap a piece to add it. Drag it anywhere, pinch to resize, twist to rotate. A selected piece shows a
+  dashed outline with handles. A small bar offers Bigger, Smaller, Rotate, Flip, To front, Duplicate,
+  Delete, so everything works without gestures and with TalkBack (also nudge up/down/left/right).
+- Gentle snap guides at the horizontal and vertical centre with a light haptic. Undo and Redo.
+  Pieces cannot be lost off the card.
+- Store each piece as id, normalised position, scale, rotation, flip and order in the postcard draft, so
+  it survives restart, backup/restore and a style change. Older drafts without pieces still load.
+- The editor view and the exported 1080x1350 bitmap must use the same drawing code, so what is placed is
+  exactly what gets shared. Cap the number of pieces (about 40) and keep dragging smooth.
+
+## App updates in Settings (owner request)
+
+A cute "App updates" card in Settings: current version, **Check for updates**, then "You're up to date" or
+the new version with its notes and **Download update** (progress, cancel, retry), then **Install**.
+
+- Source: the public GitHub releases of `peterish8/rosit` over HTTPS
+  (`api.github.com/repos/peterish8/rosit/releases/latest`, assets `rosit.apk` and `rosit.apk.sha256`).
+  No token, no analytics, nothing about the user or library is sent.
+- **Only when the owner taps.** No background or launch checks. Memories stay local. This adds
+  `INTERNET` and `REQUEST_INSTALL_PACKAGES`, the app's only network use; say so plainly in the card and
+  info copy, and update every doc, privacy text and check that claims there is no internet permission.
+- Before offering Install, verify all of: SHA-256 matches the checksum asset, package name is
+  `com.peterish8.rosit`, versionCode is higher than the installed one, and the signing certificate matches
+  the installed app's. Delete a file that fails and say why. Only follow HTTPS redirects.
+- Install through the system installer (private cache file via FileProvider). Handle "install unknown apps"
+  not yet allowed (explain, open that setting, resume), offline, rate limit, no release, not enough space,
+  and cancel. Keep lock-gate behaviour correct when leaving for the installer or settings.
+- Unit-test version comparison, release JSON parsing and checksum verification.
+- This redesign ships as versionName 1.1.0, versionCode 2, and must upgrade over 1.0.0 with data kept.
+
+## App lock: PIN, pattern and password (owner report)
+
+The owner only gets fingerprint. `ui/LockGate.kt` already requests `BIOMETRIC_WEAK or DEVICE_CREDENTIAL`,
+so on their phone the system sheet's fallback is missing or hard to find. Do not rely on it.
+
+- The lock screen shows two clear choices: **Use fingerprint** (or face) and **Use PIN, pattern or
+  password**. The second opens the phone's credential screen directly, with no biometric first:
+  `setAllowedAuthenticators(DEVICE_CREDENTIAL)` on API 30+, and
+  `KeyguardManager.createConfirmDeviceCredentialIntent` below 30.
+- Show the fingerprint choice only when a biometric is enrolled; with none, the credential choice is primary.
+- Do the same everywhere unlocking or enabling/disabling the lock is asked (onboarding, Settings,
+  deep links, share entry). Cancel, failure and lockout after too many fingerprint tries must leave the
+  credential choice usable and keep content gated.
+- Keep the picker/credential screen from re-locking the app in a loop (`expectExternal`).
+- Verify on API 26 and 35 emulators with a temporary PIN and pattern, then clear them.
+- No rosit-only PIN: that needs its own recovery design and was not asked for explicitly.
 
 ## Cute cinematic motion
 
