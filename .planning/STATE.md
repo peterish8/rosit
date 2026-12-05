@@ -1,9 +1,11 @@
 # Project state
 
-- **Status** · Planning updated for value-first Dear You and the 15 UX principles. Android implementation has yet to begin.
+- **Status** · The specifications and legacy HTML walkthrough are checkpointed. Native implementation is underway under the approved product name `rosit`.
 - **Current phase** · [00 · Art direction](phases/00-art-direction/PLAN.md).
-- **Workspace observation** · The project root contained a `graft` cache directory. No Git repository, Android source, or Gradle configuration was found.
-- **Next action** · Audit the Android toolchain and available devices, confirm the starting project location, and establish a runnable baseline and design playground.
+- **Workspace baseline** · The project contained planning files, the HTML walkthrough, and an ignored `graft` cache. Git was initialized on `main` and the supplied files were checkpointed at `d2f017b`.
+- **Toolchain baseline** · Windows has Android Studio's Java 21 runtime, standalone ADB, and Hyper-V. The SDK and emulator files were missing at audit time. No connected Android device was visible in ADB. SDK installation is underway.
+- **Release destination** · `peterish8/rosit` is absent under the verified GitHub account. Creation awaits the repository visibility decision.
+- **Next action** · Compile and smoke test the native baseline, then integrate the Room-backed capture path.
 
 ## Open validations
 

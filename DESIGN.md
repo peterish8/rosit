@@ -1,6 +1,7 @@
 # rosit Design
 
-**Wordmark** `rosit`  
+**Wordmark** `rosit`
+
 **Tagline** Little things, forever.  
 **Platform** Mobile-first Android, built with Kotlin and Jetpack Compose.
 
