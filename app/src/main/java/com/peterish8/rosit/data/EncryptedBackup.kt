@@ -1,0 +1,340 @@
+package com.peterish8.rosit.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
+import java.time.MonthDay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.CipherInputStream
+import javax.crypto.CipherOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+enum class RestoreMode { ADDITIVE, REPLACE_LIBRARY }
+
+/**
+ * Originals stay in Android app-private storage, protected by the OS sandbox. Portable exports add an
+ * independent password-derived AES-GCM envelope. Biometric enrollment, lock state, and OS credential
+ * keys are deliberately excluded; a recovery password works independently on another installation.
+ */
+class EncryptedBackup(private val context: Context, private val db: RositDatabase) {
+    private val media = PrivateMediaStore(context)
+    private val tables = listOf("settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets", "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items")
+    private val deleteOrder = tables.asReversed()
+    private val insertOrder = tables
+
+    suspend fun export(destination: File, recoveryPassword: CharArray): Unit = withContext(Dispatchers.IO) {
+        require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Use at least $MIN_PASSWORD_CHARS characters for the recovery password" }
+        val sqlite = db.openHelper.readableDatabase
+        val json = JSONObject().put("format", FORMAT_VERSION).put("tables", JSONObject().also { all ->
+            tables.forEach { table -> all.put(table, readTable(sqlite, table)) }
+        }).put("resurfacingExclusions", readResurfacingExclusions(sqlite))
+        val temp = File(context.cacheDir, "rosit-backup-${newId()}.zip")
+        try {
+          PrivateMediaStore.mediaWriteLock.withLock {
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zip ->
+                zip.putNextEntry(ZipEntry("data.json")); zip.write(json.toString().toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                val referenced = sqlite.query("SELECT relativePath FROM assets").use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+                referenced.forEach { relative ->
+                    val file = media.file(relative)
+                    require(file.isFile) { "A library file is missing; repair media before creating a backup" }
+                    zip.putNextEntry(ZipEntry("media/$relative")); FileInputStream(file).use { it.copyTo(zip) }; zip.closeEntry()
+                }
+                val stages = sqlite.query("SELECT stagingId FROM draft_assets UNION SELECT stagingId FROM import_items WHERE stagingId IS NOT NULL").use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }.distinct()
+                stages.forEach { id ->
+                    val file = media.stagedFile(id)
+                    if (file.isFile) { zip.putNextEntry(ZipEntry("staging/$id.part")); FileInputStream(file).use { it.copyTo(zip) }; zip.closeEntry() }
+                }
+            }
+            encrypt(temp, destination, recoveryPassword)
+          }
+        } finally { temp.delete(); recoveryPassword.fill('\u0000') }
+    }
+
+    suspend fun restore(backup: File, recoveryPassword: CharArray, mode: RestoreMode): Unit = withContext(Dispatchers.IO) {
+        require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Recovery password is too short" }
+        val unpack = File(context.cacheDir, "rosit-restore-${newId()}").apply { mkdirs() }
+        val createdFiles = mutableListOf<File>()
+        try {
+            val archive = File(unpack, "archive.zip")
+            decrypt(backup, archive, recoveryPassword)
+            val data = File(unpack, "data.json")
+            val extracted = mutableListOf<File>()
+            ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
+                var total = 0L
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    val name = entry.name
+                    require(!name.startsWith('/') && !name.contains("..") && '\\' !in name) { "Invalid backup path" }
+                    val target = when {
+                        name == "data.json" -> data
+                        name.startsWith("media/") || name.startsWith("staging/") -> File(unpack, name)
+                        else -> error("Unexpected backup entry")
+                    }
+                    target.parentFile?.mkdirs()
+                    FileOutputStream(target).use { out ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) { val n = zip.read(buffer); if (n < 0) break; total += n; require(total <= MAX_RESTORE_BYTES) { "Backup is too large" }; out.write(buffer, 0, n) }
+                    }
+                    if (name != "data.json") extracted += target
+                    zip.closeEntry()
+                }
+            }
+            require(data.isFile) { "Backup metadata is missing" }
+            val payload = JSONObject(data.readText(Charsets.UTF_8))
+            require(payload.optInt("format") == FORMAT_VERSION) { "Unsupported backup version" }
+            val stored = payload.getJSONObject("tables")
+            tables.forEach { require(stored.has(it)) { "Backup is missing required library data" } }
+            validateFiles(stored, extracted)
+            val importedExclusions = payload.optJSONObject("resurfacingExclusions")?.let(::decodeResurfacingExclusions)
+            val legacyHiddenDays = readHiddenDays(stored)
+            var restoredIds = emptyMap<String, String>()
+          PrivateMediaStore.mediaWriteLock.withLock {
+            extracted.filter { it.path.contains(File.separator + "media" + File.separator) }.forEach { source ->
+                val relative = source.relativeTo(File(unpack, "media")).invariantSeparatorsPath
+                val target = media.file(relative)
+                if (!target.exists()) { target.parentFile?.mkdirs(); source.copyTo(target); createdFiles += target }
+                else require(PrivateMediaStore.sha256(target) == PrivateMediaStore.sha256(source)) { "A media file conflicts with current library data" }
+            }
+            extracted.filter { it.path.contains(File.separator + "staging" + File.separator) }.forEach { source ->
+                val id = source.name.removeSuffix(".part")
+                val target = media.stagedFile(id)
+                if (!target.exists()) { media.restoreStage(id, source); createdFiles += target }
+            }
+            db.withTransaction {
+                val sqlite = db.openHelper.writableDatabase
+                if (mode == RestoreMode.REPLACE_LIBRARY) deleteOrder.forEach { sqlite.execSQL("DELETE FROM $it") }
+                val idMap = if (mode == RestoreMode.ADDITIVE) buildAdditiveIdMap(sqlite, stored) else emptyMap()
+                restoredIds = idMap
+                insertOrder.forEach { table ->
+                    val rows = stored.getJSONArray(table)
+                    for (i in 0 until rows.length()) {
+                        val row = JSONObject(rows.getJSONObject(i).toString())
+                        if (mode == RestoreMode.ADDITIVE) remapRow(table, row, idMap)
+                        val result = sqlite.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, row.toContentValues())
+                        if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
+                    }
+                }
+                val fk = sqlite.query("PRAGMA foreign_key_check")
+                try { check(!fk.moveToFirst()) { "Backup contains inconsistent library relationships" } } finally { fk.close() }
+            }
+          }
+            mergeResurfacingExclusions(importedExclusions, restoredIds, mode, legacyHiddenDays)
+        } catch (e: AEADBadTagException) {
+            throw IllegalArgumentException("The recovery password is incorrect or the backup was damaged", e)
+        } catch (e: Exception) {
+            createdFiles.forEach(File::delete)
+            throw e
+        } finally { recoveryPassword.fill('\u0000'); unpack.deleteRecursively() }
+    }
+
+    private fun readTable(db: SupportSQLiteDatabase, table: String): JSONArray {
+        val out = JSONArray()
+        db.query("SELECT * FROM $table").use { cursor -> while (cursor.moveToNext()) out.put(cursor.toJson()) }
+        return out
+    }
+
+    private fun readResurfacingExclusions(db: SupportSQLiteDatabase): JSONObject {
+        val current = ResurfacingExclusionStore(context).current()
+        val hiddenDays = current.days.toMutableSet()
+        db.query("SELECT value FROM settings WHERE `key`='keepsakes_v1'").use { cursor ->
+            if (cursor.moveToFirst()) {
+                runCatching {
+                    val days = JSONObject(cursor.getString(0)).optJSONArray("hiddenDays") ?: JSONArray()
+                    for (i in 0 until days.length()) runCatching { hiddenDays += MonthDay.parse(days.getString(i)) }
+                }
+            }
+        }
+        return JSONObject()
+            .put("memoryIds", JSONArray(current.memoryIds.sorted()))
+            .put("personIds", JSONArray(current.personIds.sorted()))
+            .put("days", JSONArray(hiddenDays.map { it.toString() }.sorted()))
+    }
+
+    private fun decodeResurfacingExclusions(json: JSONObject) = ResurfacingExclusions(
+        memoryIds = json.optJSONArray("memoryIds").asStringSet(),
+        personIds = json.optJSONArray("personIds").asStringSet(),
+        days = json.optJSONArray("days").asStringSet().mapNotNull { runCatching { MonthDay.parse(it) }.getOrNull() }.toSet(),
+    )
+
+    private fun readHiddenDays(tables: JSONObject): Set<MonthDay> {
+        val rows = tables.optJSONArray("settings") ?: return emptySet()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optString("key") != "keepsakes_v1") continue
+            val value = row.optString("value").takeIf { it.isNotBlank() } ?: return emptySet()
+            return runCatching {
+                val hidden = JSONObject(value).optJSONArray("hiddenDays") ?: JSONArray()
+                (0 until hidden.length()).mapNotNull { index -> runCatching { MonthDay.parse(hidden.getString(index)) }.getOrNull() }.toSet()
+            }.getOrDefault(emptySet())
+        }
+        return emptySet()
+    }
+
+    private fun JSONArray?.asStringSet(): Set<String> {
+        if (this == null) return emptySet()
+        return (0 until length()).mapNotNull { index -> optString(index).takeIf { it.isNotBlank() && it != "null" } }.toSet()
+    }
+
+    private fun mergeResurfacingExclusions(
+        imported: ResurfacingExclusions?,
+        idMap: Map<String, String>,
+        mode: RestoreMode,
+        legacyHiddenDays: Set<MonthDay>,
+    ) {
+        val store = ResurfacingExclusionStore(context)
+        val current = store.current()
+        val mapped = imported?.let { exclusions ->
+            ResurfacingExclusions(
+                memoryIds = exclusions.memoryIds.map { idMap[it] ?: it }.toSet(),
+                personIds = exclusions.personIds.map { idMap[it] ?: it }.toSet(),
+                days = exclusions.days,
+            )
+        }
+        val combined = when {
+            mode == RestoreMode.ADDITIVE && mapped != null -> current.union(mapped)
+            mapped != null -> mapped
+            else -> current.copy(days = current.days + legacyHiddenDays)
+        }
+        val sqlite = db.openHelper.readableDatabase
+        val validMemories = sqlite.query("SELECT id FROM memories").use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        val validPeople = sqlite.query("SELECT id FROM people").use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+        store.update(combined.copy(memoryIds = combined.memoryIds intersect validMemories, personIds = combined.personIds intersect validPeople))
+    }
+    private fun Cursor.toJson(): JSONObject = JSONObject().also { row ->
+        for (i in 0 until columnCount) when (getType(i)) {
+            Cursor.FIELD_TYPE_NULL -> row.put(getColumnName(i), JSONObject.NULL)
+            Cursor.FIELD_TYPE_INTEGER -> row.put(getColumnName(i), getLong(i))
+            Cursor.FIELD_TYPE_FLOAT -> row.put(getColumnName(i), getDouble(i))
+            Cursor.FIELD_TYPE_BLOB -> row.put(getColumnName(i), JSONObject().put(BLOB_MARKER, Base64.getEncoder().encodeToString(getBlob(i))))
+            else -> row.put(getColumnName(i), getString(i))
+        }
+    }
+    private fun JSONObject.toContentValues(): ContentValues = ContentValues().also { values ->
+        keys().forEach { key -> when (val v = get(key)) {
+            JSONObject.NULL -> values.putNull(key)
+            is Boolean -> values.put(key, if (v) 1 else 0)
+            is Int -> values.put(key, v)
+            is Long -> values.put(key, v)
+            is Double -> values.put(key, v)
+            is String -> values.put(key, v)
+            is JSONObject -> if (v.has(BLOB_MARKER)) values.put(key, Base64.getDecoder().decode(v.getString(BLOB_MARKER))) else error("Unsupported backup object")
+            else -> error("Unsupported backup value")
+        } }
+    }
+
+    private fun validateFiles(tables: JSONObject, extracted: List<File>) {
+        val files = extracted.associateBy { it.invariantSeparatorsPath.substringAfter("/media/") }
+        val assets = tables.getJSONArray("assets")
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            val path = asset.getString("relativePath")
+            val source = files[path] ?: error("Backup is missing media for asset $path")
+            require(source.length() == asset.getLong("byteCount") && PrivateMediaStore.sha256(source) == asset.getString("sha256")) { "Backup media failed integrity validation" }
+        }
+    }
+
+    private fun buildAdditiveIdMap(sqlite: SupportSQLiteDatabase, tables: JSONObject): Map<String, String> {
+        val ids = mutableMapOf<String, String>()
+        fun rememberId(table: String, idColumn: String, uniqueColumn: String? = null) {
+            val rows = tables.getJSONArray(table)
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i); val old = row.getString(idColumn)
+                val unique = uniqueColumn?.let { row.getString(it) }
+                val found = if (unique == null) null else sqlite.query("SELECT $idColumn FROM $table WHERE $uniqueColumn=? COLLATE NOCASE", arrayOf(unique)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                val idTaken = sqlite.query("SELECT 1 FROM $table WHERE $idColumn=?", arrayOf(old)).use { it.moveToFirst() }
+                ids[old] = found ?: if (idTaken) newId() else old
+            }
+        }
+        rememberId("buckets", "id", "name"); rememberId("people", "id", "name"); rememberId("tags", "id", "name")
+        rememberId("assets", "id", "sha256")
+        val memoryRows = tables.getJSONArray("memories")
+        for (i in 0 until memoryRows.length()) {
+            val row = memoryRows.getJSONObject(i); val old = row.getString("id")
+            val existing = sqlite.query("SELECT title,body,eventDate FROM memories WHERE id=?", arrayOf(old)).use { c ->
+                if (!c.moveToFirst()) null else Triple(if (c.isNull(0)) null else c.getString(0), if (c.isNull(1)) null else c.getString(1), c.getLong(2))
+            }
+            val same = existing != null && existing.first == nullableString(row, "title") && existing.second == nullableString(row, "body") && existing.third == row.getLong("eventDate")
+            ids[old] = if (existing == null || same) old else newId()
+        }
+        listOf("drafts" to "id", "import_batches" to "id").forEach { (table, col) ->
+            val rows = tables.getJSONArray(table)
+            for (i in 0 until rows.length()) {
+                val old = rows.getJSONObject(i).getString(col)
+                val exists = sqlite.query("SELECT 1 FROM $table WHERE $col=?", arrayOf(old)).use { it.moveToFirst() }
+                ids[old] = if (exists) newId() else old
+            }
+        }
+        return ids
+    }
+
+    private fun remapRow(table: String, row: JSONObject, ids: Map<String, String>) {
+        fun remap(column: String) { if (!row.isNull(column)) row.put(column, ids[row.getString(column)] ?: row.getString(column)) }
+        when (table) {
+            "buckets", "people", "tags", "assets", "memories", "drafts", "import_batches" -> remap("id")
+        }
+        when (table) {
+            "buckets" -> remap("coverAssetId")
+            "memory_assets" -> { remap("memoryId"); remap("assetId") }
+            "memory_buckets" -> { remap("memoryId"); remap("bucketId") }
+            "memory_people" -> { remap("memoryId"); remap("personId") }
+            "memory_tags" -> { remap("memoryId"); remap("tagId") }
+            "draft_assets" -> remap("draftId")
+            "save_receipts" -> remap("memoryId")
+            "import_items" -> remap("batchId")
+        }
+    }
+    private fun nullableString(row: JSONObject, key: String): String? = if (row.isNull(key)) null else row.getString(key)
+
+    private fun encrypt(source: File, destination: File, password: CharArray) {
+        val random = SecureRandom(); val salt = ByteArray(16).also(random::nextBytes); val nonce = ByteArray(12).also(random::nextBytes)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce)) }
+        FileOutputStream(destination).use { raw ->
+            raw.write(MAGIC); raw.write(salt); raw.write(nonce)
+            CipherOutputStream(BufferedOutputStream(raw), cipher).use { encrypted -> FileInputStream(source).use { it.copyTo(encrypted) } }
+        }
+    }
+    private fun decrypt(source: File, destination: File, password: CharArray) {
+        FileInputStream(source).use { raw ->
+            val magic = ByteArray(MAGIC.size); require(raw.read(magic) == magic.size && magic.contentEquals(MAGIC)) { "Not a Rosit backup" }
+            val salt = ByteArray(16); val nonce = ByteArray(12)
+            require(raw.read(salt) == salt.size && raw.read(nonce) == nonce.size) { "Backup header is incomplete" }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce)) }
+            CipherInputStream(BufferedInputStream(raw), cipher).use { input -> FileOutputStream(destination).use { out -> input.copyTo(out) } }
+        }
+    }
+    private fun derive(password: CharArray, salt: ByteArray): SecretKeySpec {
+        val spec = PBEKeySpec(password, salt, PBKDF2_ITERATIONS, 256)
+        return try { SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES") } finally { spec.clearPassword() }
+    }
+
+    companion object {
+        const val MIN_PASSWORD_CHARS = 10
+        private const val FORMAT_VERSION = 1
+        private const val PBKDF2_ITERATIONS = 310_000
+        private const val MAX_RESTORE_BYTES = 2L * 1024 * 1024 * 1024
+        private const val BLOB_MARKER = "__rosit_blob__"
+        private val MAGIC = byteArrayOf('R'.code.toByte(), 'O'.code.toByte(), 'S'.code.toByte(), 'I'.code.toByte(), 'T'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte(), 1)
+    }
+}

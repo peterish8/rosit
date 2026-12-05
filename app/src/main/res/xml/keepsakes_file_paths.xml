@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only rendered keepsake exports are shareable, never originals or the database. -->
+<paths>
+    <cache-path name="keepsake_exports" path="keepsake_exports/" />
+</paths>

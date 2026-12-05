@@ -1,0 +1,379 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.peterish8.rosit.ui
+
+import android.app.Application
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.peterish8.rosit.data.RositPreferences
+import com.peterish8.rosit.design.LocalReducedMotion
+import com.peterish8.rosit.design.RositDestination
+import com.peterish8.rosit.design.RositErrorState
+import com.peterish8.rosit.design.RositIcons
+import com.peterish8.rosit.design.RositNavigationBar
+import com.peterish8.rosit.design.RositPrimaryButton
+import com.peterish8.rosit.design.RositSecondaryButton
+import com.peterish8.rosit.design.RositSheet
+import com.peterish8.rosit.design.RositTheme
+import com.peterish8.rosit.design.rememberSystemReducedMotion
+import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
+import com.peterish8.rosit.features.intelligence.ContextualHomePrompt
+import com.peterish8.rosit.features.intelligence.WhatRositKnows
+import com.peterish8.rosit.features.keepsakes.KEEPSAKES_ROUTE
+import com.peterish8.rosit.features.keepsakes.KeepsakeResurfacingControl
+import com.peterish8.rosit.features.keepsakes.KeepsakesScreen
+import com.peterish8.rosit.features.keepsakes.KeepsakesSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** Preferences, onboarding progress and a pending external route. */
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val services = Services(application)
+
+    /** Null until loaded, so nothing private is composed before the lock choice is known. */
+    val preferences = services.preferences.preferences
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null as RositPreferences?)
+
+    private val readyState = MutableStateFlow(false)
+    val ready = readyState.asStateFlow()
+    private val routeState = MutableStateFlow<String?>(null)
+    val pendingRoute = routeState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            runCatching {
+                val step = services.preferences.current().onboardingStep
+                // Interrupted between the durable save and the receipt: show the existing receipt.
+                if (step == OnboardingStep.WELCOME || step == OnboardingStep.CAPTURE) {
+                    services.repo.recoverFirstSaveReceipt(services.preferences)
+                }
+                if (services.setting(SettingKeys.WELCOME_AT) == null) {
+                    services.setSetting(SettingKeys.WELCOME_AT, System.currentTimeMillis().toString())
+                }
+            }
+            readyState.value = true
+        }
+    }
+
+    fun setStep(step: String) {
+        viewModelScope.launch { services.preferences.update { it.copy(onboardingStep = step) } }
+    }
+
+    /** Wall-clock time from first Welcome to first durable save, kept locally for measurement. */
+    fun recordFirstSave() {
+        viewModelScope.launch {
+            val start = services.setting(SettingKeys.WELCOME_AT)?.toLongOrNull() ?: return@launch
+            if (services.setting(SettingKeys.FIRST_SAVE_MS) == null) {
+                services.setSetting(SettingKeys.FIRST_SAVE_MS, (System.currentTimeMillis() - start).toString())
+            }
+        }
+    }
+
+    fun offerRoute(route: String?) {
+        if (route != null) routeState.value = route
+    }
+
+    fun consumeRoute() {
+        routeState.value = null
+    }
+}
+
+/** Theme from the user's choice plus the lock gate. Every private entry point renders through this. */
+@Composable
+fun RositGate(
+    app: AppViewModel = viewModel(),
+    library: LibraryViewModel = viewModel(),
+    content: @Composable () -> Unit,
+) {
+    val preferences by app.preferences.collectAsStateWithLifecycle()
+    val state by library.state.collectAsStateWithLifecycle()
+    val dark = when (state.theme) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+    }
+    val reduced = preferences?.reducedMotionOverride == true || rememberSystemReducedMotion()
+    RositTheme(darkTheme = dark, reducedMotion = reduced) {
+        Surface(Modifier.fillMaxSize(), color = RositTheme.colors.canvas, contentColor = RositTheme.colors.ink) {
+            LockGate(preferences?.appLockEnabled, content)
+        }
+    }
+}
+
+@Composable
+fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { RositSlots() }) {
+    CompositionLocalProvider(LocalRositSlots provides slots) {
+        RositGate(app) {
+            val loaded by app.preferences.collectAsStateWithLifecycle()
+            val ready by app.ready.collectAsStateWithLifecycle()
+            val preferences = loaded
+            if (preferences == null || !ready) return@RositGate
+            val lock = preferences.appLockEnabled
+            when (preferences.onboardingStep) {
+                OnboardingStep.WELCOME -> WelcomeScreen(
+                    lock,
+                    onStart = { app.setStep(OnboardingStep.CAPTURE) },
+                    onSkip = { app.setStep(OnboardingStep.HOME) },
+                )
+                OnboardingStep.CAPTURE -> {
+                    val library: LibraryViewModel = viewModel()
+                    val state by library.state.collectAsStateWithLifecycle()
+                    if (!state.loading) {
+                        val hasDraft = rememberSaveable { state.drafts.any { !it.draft.id.startsWith(EDIT_DRAFT_PREFIX) } }
+                        FirstCaptureScreen(
+                            lock,
+                            hasDraft,
+                            onBack = { app.setStep(OnboardingStep.WELCOME) },
+                            onSkip = { app.setStep(OnboardingStep.HOME) },
+                            // saveFirstMemory already persisted the receipt and step.
+                            onSaved = { app.recordFirstSave() },
+                        )
+                    }
+                }
+                OnboardingStep.FIRST_SAVE -> ReceiptScreen(preferences.firstSaveReceiptId) {
+                    app.setStep(OnboardingStep.PERSONALIZE)
+                }
+                OnboardingStep.PERSONALIZE -> PersonalizeScreen { app.setStep(OnboardingStep.HOME) }
+                else -> MainShell(app, preferences)
+            }
+        }
+    }
+}
+
+private fun NavHostController.openTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+private fun editorRoute(
+    mode: CaptureMode? = null,
+    memory: String = "",
+    draft: String = "",
+    bucket: String = "",
+    details: Boolean = false,
+) = "editor?mode=${mode?.name?.lowercase().orEmpty()}&memory=$memory&draft=$draft&bucket=$bucket&details=${if (details) "1" else ""}"
+
+@Composable
+private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
+    val library: LibraryViewModel = viewModel()
+    val state by library.state.collectAsStateWithLifecycle()
+    val navigation = rememberNavController()
+    val entry by navigation.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val tab = RositDestination.entries.firstOrNull { it.route == route }
+    val pending by app.pendingRoute.collectAsStateWithLifecycle()
+    var capture by rememberSaveable { mutableStateOf(false) }
+    var captureBucket by rememberSaveable { mutableStateOf("") }
+    val snackbar = remember { SnackbarHostState() }
+    val slots = LocalRositSlots.current
+    val reduced = LocalReducedMotion.current
+    val context = LocalContext.current
+    val contextStore = remember { ContextPreferenceStore(context) }
+    var storyFor by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Feature modules plug in here; anything a caller already provided wins.
+    val featureSlots = RositSlots(
+        homePrompt = slots.homePrompt ?: { memories ->
+            ContextualHomePrompt(memories, contextStore) { id ->
+                navigation.navigate(editorRoute(memory = id, details = true))
+            }
+        },
+        memoryExtras = { memory ->
+            slots.memoryExtras?.invoke(memory)
+            KeepsakeResurfacingControl(memory)
+        },
+        photoViewer = slots.photoViewer,
+        captureActions = slots.captureActions,
+        settingsExtras = {
+            slots.settingsExtras?.invoke()
+            WhatRositKnows(state.memories, contextStore)
+            KeepsakesSettings { navigation.navigate(KEEPSAKES_ROUTE) }
+        },
+    )
+
+    fun openCapture(bucket: String = "") {
+        captureBucket = bucket
+        capture = true
+    }
+
+    LaunchedEffect(pending, entry != null) {
+        val target = pending ?: return@LaunchedEffect
+        if (entry == null) return@LaunchedEffect
+        app.consumeRoute()
+        if (RositDestination.entries.any { it.route == target }) navigation.openTab(target) else navigation.navigate(target)
+    }
+    LaunchedEffect(state.message) {
+        state.message?.let { snackbar.showSnackbar(it); library.dismissMessage() }
+    }
+
+    CompositionLocalProvider(LocalRositSlots provides featureSlots) {
+    Scaffold(
+        containerColor = RositTheme.colors.canvas,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (tab != null) RositNavigationBar(tab, { navigation.openTab(it.route) })
+        },
+        floatingActionButton = {
+            if (tab != null && tab != RositDestination.Home) {
+                FloatingActionButton({ openCapture() }) { Icon(painterResource(RositIcons.Add), "Capture") }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            if (state.loadFailed) {
+                RositErrorState("Your library couldn’t be opened.", "Nothing has been removed.", library::reload, Modifier.fillMaxWidth())
+                return@Box
+            }
+            val back: () -> Unit = { navigation.popBackStack() }
+            val memory: (String) -> Unit = { navigation.navigate("memory/$it") }
+            val bucket: (String) -> Unit = { navigation.navigate("bucket/$it") }
+            NavHost(
+                navigation,
+                startDestination = RositDestination.Home.route,
+                enterTransition = { if (reduced) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn() },
+                exitTransition = { if (reduced) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut() },
+            ) {
+                composable("home") {
+                    HomeScreen(
+                        state, { openCapture() }, memory, bucket, library::setFavorite,
+                        onSearch = { navigation.navigate("search") },
+                        onSettings = { navigation.navigate("settings") },
+                        onImports = { navigation.navigate("imports") },
+                        onKeepsakes = { navigation.navigate(KEEPSAKES_ROUTE) },
+                    )
+                }
+                composable(KEEPSAKES_ROUTE) { KeepsakesScreen(back, memory) }
+                composable("buckets") { BucketsScreen(state, library, bucket) }
+                composable("timeline") { TimelineScreen(state, memory, library::setFavorite) { openCapture() } }
+                composable("notes") {
+                    NotesScreen(
+                        state,
+                        onWrite = { navigation.navigate(editorRoute(CaptureMode.Note)) },
+                        onDraft = { id ->
+                            val edited = if (id.startsWith(EDIT_DRAFT_PREFIX)) id.removePrefix(EDIT_DRAFT_PREFIX) else ""
+                            navigation.navigate(editorRoute(CaptureMode.Note, memory = edited, draft = id))
+                        },
+                        onMemory = memory,
+                        onFavorite = library::setFavorite,
+                    )
+                }
+                composable("bucket/{id}") {
+                    val id = it.arguments?.getString("id").orEmpty()
+                    BucketDetailScreen(state, library, id, back, memory) { openCapture(id) }
+                }
+                composable("memory/{id}") {
+                    val id = it.arguments?.getString("id").orEmpty()
+                    MemoryDetailScreen(
+                        state, library, id, back,
+                        onEdit = { target -> navigation.navigate(editorRoute(memory = target)) },
+                        askStory = storyFor == id,
+                        onStoryDone = { storyFor = null },
+                    )
+                }
+                composable(
+                    "editor?mode={mode}&memory={memory}&draft={draft}&bucket={bucket}&details={details}",
+                    arguments = listOf("mode", "memory", "draft", "bucket", "details").map { name ->
+                        navArgument(name) { type = NavType.StringType; defaultValue = "" }
+                    },
+                ) {
+                    val args = it.arguments
+                    val editor: EditorViewModel = viewModel()
+                    val mode = CaptureMode.entries.firstOrNull { m -> m.name.equals(args?.getString("mode"), true) }
+                    LaunchedEffect(editor) {
+                        editor.open(args?.getString("memory"), args?.getString("draft"), args?.getString("bucket"))
+                    }
+                    EditorScreen(
+                        editor,
+                        mode,
+                        back,
+                        onSaved = { receipt ->
+                            val wasEdit = editor.isEdit
+                            // Ask about a new photo only after it is durably saved, and only if suggestions are on.
+                            if (!wasEdit && editor.state.media.any { m -> m.mimeType.startsWith("image/") } &&
+                                contextStore.current().enabled
+                            ) {
+                                storyFor = receipt.memoryId
+                            }
+                            navigation.popBackStack()
+                            if (!wasEdit) navigation.navigate("memory/${receipt.memoryId}")
+                        },
+                        showDetails = args?.getString("details") == "1",
+                    )
+                }
+                composable("search") { SearchScreen(state, library, back, memory) }
+                composable("settings") {
+                    SettingsScreen(
+                        state, preferences, library, back,
+                        onTrash = { navigation.navigate("trash") },
+                        onBackup = { navigation.navigate("backup") },
+                        onImports = { navigation.navigate("imports") },
+                    )
+                }
+                composable("trash") { TrashScreen(state, library, back) }
+                composable("backup") { BackupScreen(back) }
+                composable("imports") { ImportScreen(viewModel(), "Close", back) }
+            }
+        }
+    }
+
+    }
+
+    if (capture) {
+        fun start(mode: CaptureMode) {
+            capture = false
+            navigation.navigate(editorRoute(mode, bucket = captureBucket))
+        }
+        RositSheet("Keep a little moment", { capture = false }) {
+            RositPrimaryButton("Add photo", { start(CaptureMode.Photo) }, Modifier.fillMaxWidth(), icon = RositIcons.Photo)
+            RositSecondaryButton("Write a note", { start(CaptureMode.Note) }, Modifier.fillMaxWidth(), icon = RositIcons.Notes)
+            RositSecondaryButton("Record audio", { start(CaptureMode.Audio) }, Modifier.fillMaxWidth(), icon = RositIcons.Microphone)
+            if (hasCamera(context)) {
+                RositSecondaryButton("Take photo", { start(CaptureMode.Camera) }, Modifier.fillMaxWidth(), icon = RositIcons.Camera)
+            }
+            slots.captureActions.forEach { action ->
+                RositSecondaryButton(action.label, { capture = false; action.onSelect() }, Modifier.fillMaxWidth(), icon = action.icon)
+            }
+            if (!preferences.appLockEnabled) AppLockEntry(false)
+        }
+    }
+}

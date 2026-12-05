@@ -1,0 +1,63 @@
+package com.peterish8.rosit.data
+
+import androidx.room.Database
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class], version = 6, exportSchema = true)
+abstract class RositDatabase : RoomDatabase() {
+    abstract fun memoryDao(): MemoryDao
+    abstract fun settingsDao(): SettingsDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS people (id TEXT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_people_name ON people(name)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS tags (id TEXT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_tags_name ON tags(name)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS memory_people (memoryId TEXT NOT NULL, personId TEXT NOT NULL, PRIMARY KEY(memoryId, personId), FOREIGN KEY(memoryId) REFERENCES memories(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(personId) REFERENCES people(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_memory_people_personId ON memory_people(personId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS memory_tags (memoryId TEXT NOT NULL, tagId TEXT NOT NULL, PRIMARY KEY(memoryId, tagId), FOREIGN KEY(memoryId) REFERENCES memories(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(tagId) REFERENCES tags(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_memory_tags_tagId ON memory_tags(tagId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS drafts (id TEXT NOT NULL, clientSaveId TEXT NOT NULL, title TEXT, body TEXT, eventDate INTEGER NOT NULL, favorite INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_drafts_updatedAt ON drafts(updatedAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS draft_assets (draftId TEXT NOT NULL, stagingId TEXT NOT NULL, mimeType TEXT NOT NULL, byteCount INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(draftId, stagingId), FOREIGN KEY(draftId) REFERENCES drafts(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            }
+        }
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS save_receipts (clientSaveId TEXT NOT NULL, memoryId TEXT NOT NULL, savedAt INTEGER NOT NULL, PRIMARY KEY(clientSaveId))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_save_receipts_clientSaveId ON save_receipts(clientSaveId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS import_batches (id TEXT NOT NULL, createdAt INTEGER NOT NULL, completedAt INTEGER, PRIMARY KEY(id))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS import_items (batchId TEXT NOT NULL, ordinal INTEGER NOT NULL, stagingId TEXT, sourceLabel TEXT NOT NULL, state TEXT NOT NULL, failure TEXT, PRIMARY KEY(batchId, ordinal), FOREIGN KEY(batchId) REFERENCES import_batches(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS settings (key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(key))")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_settings_key ON settings(key)")
+            }
+        }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE import_items ADD COLUMN mimeType TEXT")
+                db.execSQL("ALTER TABLE import_items ADD COLUMN byteCount INTEGER")
+                db.execSQL("ALTER TABLE import_items ADD COLUMN sha256 TEXT")
+            }
+        }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE memories ADD COLUMN story TEXT")
+                db.execSQL("ALTER TABLE memories ADD COLUMN transcript TEXT")
+                db.execSQL("ALTER TABLE drafts ADD COLUMN story TEXT")
+                db.execSQL("ALTER TABLE drafts ADD COLUMN transcript TEXT")
+            }
+        }
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE drafts ADD COLUMN peopleIdsCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE drafts ADD COLUMN tagIdsCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE drafts ADD COLUMN bucketIdsCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE draft_assets ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
+}

@@ -1,0 +1,195 @@
+package com.peterish8.rosit.design
+
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** Selectable row/chip. Selection shows a check mark and a heavier border, not just colour. */
+@Composable
+fun RositSelectionCard(
+    text: String,
+    selected: Boolean,
+    onSelectedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    singleChoice: Boolean = false,
+) {
+    val colors = RositTheme.colors
+    val container by animateColorAsState(
+        if (selected) colors.softSurface else colors.surface,
+        RositMotion.spec(RositMotion.SELECTION, LocalReducedMotion.current),
+        label = "selection",
+    )
+    val interaction = if (singleChoice) {
+        Modifier.selectable(selected, enabled, Role.RadioButton) { onSelectedChange(true) }
+    } else {
+        Modifier.toggleable(selected, enabled, Role.Checkbox, onValueChange = onSelectedChange)
+    }
+    Surface(
+        shape = RositShape.memoryCard,
+        color = container,
+        contentColor = when {
+            !enabled -> colors.mutedInk
+            selected -> colors.onSoftSurface
+            else -> colors.ink
+        },
+        border = BorderStroke(
+            if (selected) 2.dp else 1.dp,
+            if (selected) colors.accent else colors.outline,
+        ),
+        modifier = modifier,
+    ) {
+        Row(
+            interaction.heightIn(min = RositSize.minTarget).padding(horizontal = RositSpace.m, vertical = RositSpace.s),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RositSpace.xs),
+        ) {
+            if (selected) {
+                Icon(painterResource(RositIcons.Check), contentDescription = null, Modifier.size(20.dp))
+            }
+            Text(withTamilFallback(text))
+        }
+    }
+}
+
+/**
+ * Memory list card. [leading] holds a photo (Coil AsyncImage, ContentScale.Crop) or null to show
+ * [leadingIcon]. [typeLabel] ("Photo", "Note", "Voice note") is shown and announced as metadata.
+ */
+@Composable
+fun MemoryCard(
+    title: String,
+    metadata: String,
+    typeLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    excerpt: String? = null,
+    @DrawableRes leadingIcon: Int = RositIcons.Notes,
+    favorite: Boolean = false,
+    onFavoriteChange: ((Boolean) -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    val colors = RositTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = RositShape.memoryCard,
+        color = colors.surface,
+        contentColor = colors.ink,
+        border = BorderStroke(1.dp, colors.divider),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(RositSpace.s),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
+        ) {
+            Box(
+                Modifier.size(72.dp).clip(RositShape.photo).background(colors.softSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (leading != null) {
+                    leading()
+                } else {
+                    Icon(painterResource(leadingIcon), contentDescription = null, tint = colors.onSoftSurface)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
+                Text(
+                    withTamilFallback(title),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!excerpt.isNullOrBlank()) {
+                    Text(withTamilFallback(excerpt), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text("$typeLabel · $metadata", style = RositTheme.type.metadata, color = colors.mutedInk)
+            }
+            if (onFavoriteChange != null) {
+                RositIconButton(
+                    icon = if (favorite) RositIcons.HeartFill else RositIcons.Heart,
+                    label = if (favorite) "Remove from favourites" else "Add to favourites",
+                    onClick = { onFavoriteChange(!favorite) },
+                )
+            }
+        }
+    }
+}
+
+/** Bucket card with a user [cover] or a coloured folder silhouette and a real count. */
+@Composable
+fun BucketCard(
+    title: String,
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    folderColor: Color = RositTheme.colors.rosewater,
+    cover: (@Composable () -> Unit)? = null,
+) {
+    val colors = RositTheme.colors
+    Surface(
+        onClick = onClick,
+        shape = RositShape.bucketCard,
+        color = colors.surface,
+        contentColor = colors.ink,
+        border = BorderStroke(1.dp, colors.divider),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(RositSpace.s), verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RositShape.photo)) {
+                if (cover != null) cover() else FolderSilhouette(folderColor)
+            }
+            Text(
+                withTamilFallback(title),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (count == 1) "1 memory" else "$count memories",
+                style = RositTheme.type.metadata,
+                color = colors.mutedInk,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FolderSilhouette(color: Color) {
+    Canvas(Modifier.fillMaxSize().padding(RositSpace.xs)) {
+        val radius = CornerRadius(size.minDimension * 0.08f)
+        drawRoundRect(color, Offset(0f, size.height * 0.08f), Size(size.width * 0.46f, size.height * 0.3f), radius)
+        drawRoundRect(color, Offset(0f, size.height * 0.2f), Size(size.width, size.height * 0.8f), radius)
+    }
+}

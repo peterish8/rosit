@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Rosit" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/rosit_canvas</item>
+        <item name="android:colorBackground">@color/rosit_canvas</item>
+    </style>
+</resources>

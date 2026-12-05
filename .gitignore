@@ -1,2 +1,25 @@
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Android / Gradle
+.gradle/
+build/
+.kotlin/
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Signing material and release artifacts stay outside source control
+*.jks
+*.keystore
+*.p12
+*.pk8
+*.pem
+keystore.properties
+signing.properties
+*.apk
+*.aab
+*.idsig
