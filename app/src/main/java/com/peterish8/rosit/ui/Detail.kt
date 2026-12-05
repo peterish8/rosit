@@ -39,9 +39,10 @@ import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.design.withTamilFallback
+import com.peterish8.rosit.features.craft.PhotoTuckReceipt
+import com.peterish8.rosit.features.craft.RositPhotoViewer
 import com.peterish8.rosit.features.intelligence.MemoryWhisper
 import com.peterish8.rosit.features.intelligence.StoryBehindPhoto
-import com.peterish8.rosit.features.craft.PhotoTuckReceipt
 import java.util.Locale
 
 @Composable
