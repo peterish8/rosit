@@ -9,6 +9,7 @@ import com.peterish8.rosit.data.SettingEntity
 import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
 import java.time.LocalDate
 import java.time.MonthDay
+import java.time.YearMonth
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -86,6 +87,9 @@ internal object KeepsakeCodec {
             JSONObject().put("id", it.id).put("template", it.template.name).put("message", it.message)
                 .put("memory", it.memoryId).put("at", it.updatedAt)
         })
+        .put("recaps", array(data.recaps) {
+            JSONObject().put("month", it.month.toString()).put("selected", JSONArray(it.selectedIds)).put("template", it.template.name)
+        })
         .put("birthdays", JSONObject().also { json -> data.birthdays.forEach { (id, day) -> json.put(id, day.toString()) } })
         .put("hiddenDays", JSONArray(data.hiddenDays.map { it.toString() }.sorted()))
         .toString()
@@ -103,6 +107,10 @@ internal object KeepsakeCodec {
             },
             postcards = list(root, "postcards") {
                 PostcardDraft(it.getString("id"), KeepsakeTemplate.valueOf(it.getString("template")), it.getString("message"), it.text("memory"), it.getLong("at"))
+            },
+            recaps = list(root, "recaps") {
+                val selected = it.getJSONArray("selected")
+                RecapDraft(YearMonth.parse(it.getString("month")), (0 until selected.length()).map(selected::getString), KeepsakeTemplate.valueOf(it.getString("template")))
             },
             birthdays = birthdays.keys().asSequence().associateWith { MonthDay.parse(birthdays.getString(it)) },
             hiddenDays = (0 until hidden.length()).map { MonthDay.parse(hidden.getString(it)) }.toSet(),

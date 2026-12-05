@@ -60,6 +60,25 @@ class KeepsakeRulesTest {
         assertTrue(KeepsakeRules.lifeLately(emptyList(), today, zone).isEmpty())
     }
 
+    @Test fun recapDraftsAreCreatedOnceAndKeepTheUsersSelection() {
+        val february = (1..6).map { memory("m$it", "2026-02-0$it") }
+        val qualifying = KeepsakeRules.lifeLately(february, today, zone)
+        val first = KeepsakeRules.withRecapDrafts(emptyList(), qualifying, 4)
+        assertEquals(listOf("m1", "m2", "m3", "m4"), first.single().selectedIds)
+        val edited = listOf(first.single().copy(selectedIds = listOf("m6"), template = KeepsakeTemplate.Letter))
+        assertEquals(edited, KeepsakeRules.withRecapDrafts(edited, qualifying, 4))
+        // A month that stops qualifying keeps its saved draft for later.
+        assertEquals(edited, KeepsakeRules.withRecapDrafts(edited, emptyList(), 4))
+    }
+
+    @Test fun hiddenRecapSelectionsAreKeptAndDoNotUseUpTheLimit() {
+        val selected = listOf("hidden", "a")
+        val visible = setOf("a", "b", "c")
+        assertEquals(listOf("hidden", "a", "b"), KeepsakeRules.toggleRecap(selected, "b", true, visible, 2))
+        assertEquals(listOf("hidden", "a", "b"), KeepsakeRules.toggleRecap(listOf("hidden", "a", "b"), "c", true, visible, 2))
+        assertEquals(listOf("hidden"), KeepsakeRules.toggleRecap(selected, "a", false, visible, 2))
+    }
+
     @Test fun surpriseAvoidsAnImmediateRepeatAndHandlesSmallLibraries() {
         val all = listOf(memory("a", "2025-01-01"), memory("b", "2025-01-02"))
         assertEquals("b", KeepsakeRules.surprise(all, "a") { 0 }?.id)

@@ -17,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.design.withTamilFallback
 import com.peterish8.rosit.features.intelligence.MemoryWhisper
 import com.peterish8.rosit.features.intelligence.StoryBehindPhoto
+import com.peterish8.rosit.features.craft.PhotoTuckReceipt
 import java.util.Locale
 
 @Composable
@@ -51,6 +53,11 @@ fun MemoryDetailScreen(
     onEdit: (String) -> Unit,
     askStory: Boolean = false,
     onStoryDone: () -> Unit = {},
+    showPhotoTuck: Boolean = false,
+    photoTuckBucketId: String? = null,
+    onPhotoTuckPresented: () -> Unit = {},
+    onPhotoTuckDone: () -> Unit = {},
+    onOpenPhotoTuckBucket: (String) -> Unit = {},
 ) {
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     var bucketSheet by rememberSaveable { mutableStateOf(false) }
@@ -63,6 +70,17 @@ fun MemoryDetailScreen(
     }
     val memory = state.memories.firstOrNull { it.id == memoryId }
     val slots = LocalRositSlots.current
+    LaunchedEffect(showPhotoTuck, memory?.id) {
+        if (showPhotoTuck && memory?.assets?.any { it.mimeType.startsWith("image/") } == true) {
+            onPhotoTuckPresented()
+        }
+    }
+    val photoEntries = memory?.assets
+        ?.filter { it.mimeType.startsWith("image/") }
+        ?.map { asset -> asset.id to rememberAssetFile(asset.id) }
+        ?.filter { it.second != null }
+        ?.map { it.first to it.second!! }
+        .orEmpty()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
@@ -110,6 +128,16 @@ fun MemoryDetailScreen(
         val names = state.buckets.filter { it.id in memory.buckets }
         if (names.isNotEmpty()) Text("In: " + names.joinToString { it.name })
         slots.memoryExtras?.invoke(memory)
+        val tuckBucket = photoTuckBucketId
+            ?.takeIf { it in memory.buckets }
+            ?.let { id -> state.buckets.firstOrNull { it.id == id } }
+        if (showPhotoTuck && memory.assets.any { it.mimeType.startsWith("image/") }) {
+            PhotoTuckReceipt(
+                bucketName = tuckBucket?.name,
+                onOpenBucket = tuckBucket?.let { bucket -> { onOpenPhotoTuckBucket(bucket.id) } },
+                onDismiss = onPhotoTuckDone,
+            )
+        }
         if (askStory && memory.kind == MemoryKind.Photo && memory.story.isNullOrBlank()) {
             StoryBehindPhoto("", { viewModel.saveStory(memory, it); onStoryDone() }, onStoryDone)
         }
@@ -137,7 +165,17 @@ fun MemoryDetailScreen(
     if (viewed != null && viewing != null) {
         val close = { viewing = null }
         val custom = slots.photoViewer
-        if (custom != null) custom(viewed, close) else PhotoViewer(viewed, close)
+        if (custom != null) custom(viewed, close) else {
+            val index = photoEntries.indexOfFirst { it.first == viewing }
+            val position = (index + 1).takeIf { index >= 0 && photoEntries.size > 1 }?.let { it to photoEntries.size }
+            RositPhotoViewer(
+                viewed,
+                close,
+                albumPosition = position,
+                onPrevious = photoEntries.getOrNull(index - 1)?.let { previous -> { viewing = previous.first } },
+                onNext = photoEntries.getOrNull(index + 1)?.let { next -> { viewing = next.first } },
+            )
+        }
     }
     if (bucketSheet && memory != null) {
         RositSheet("Buckets", { bucketSheet = false }) {

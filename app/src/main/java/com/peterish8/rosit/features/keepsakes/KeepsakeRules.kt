@@ -41,6 +41,9 @@ data class PostcardDraft(
     val updatedAt: Long,
 )
 
+/** The saved Life Lately draft for an ended month. Holds IDs only; content is re-read each time. */
+data class RecapDraft(val month: YearMonth, val selectedIds: List<String>, val template: KeepsakeTemplate = KeepsakeTemplate.Scrapbook)
+
 /** User-authored Phase 05 content. */
 data class KeepsakeData(
     val quotes: List<Quote> = emptyList(),
@@ -48,6 +51,7 @@ data class KeepsakeData(
     val postcards: List<PostcardDraft> = emptyList(),
     val birthdays: Map<String, MonthDay> = emptyMap(),
     val hiddenDays: Set<MonthDay> = emptySet(),
+    val recaps: List<RecapDraft> = emptyList(),
 )
 
 /** Memory and person exclusions come from the Phase 03 store; hidden days are Phase 05. */
@@ -117,6 +121,31 @@ object KeepsakeRules {
             }
             .map { (month, items) -> LifeLately(month, items.sortedBy { it.eventDate }) }
             .sortedByDescending { it.month }
+    }
+
+    /**
+     * Adds a draft for each qualifying month that has none. Existing drafts are never rewritten,
+     * so running this again keeps the user's choices. Favourites and photos are preselected.
+     */
+    fun withRecapDrafts(existing: List<RecapDraft>, qualifying: List<LifeLately>, maxSelected: Int): List<RecapDraft> {
+        val saved = existing.map { it.month }.toSet()
+        return existing + qualifying.filter { it.month !in saved }.map { recap ->
+            val picks = recap.memories.sortedWith(
+                compareByDescending<MemoryRecord> { it.favorite }
+                    .thenByDescending { memory -> memory.assets.any { it.mimeType.startsWith("image/") } },
+            ).take(maxSelected).map { it.id }.toSet()
+            RecapDraft(recap.month, recap.memories.filter { it.id in picks }.map { it.id })
+        }
+    }
+
+    /**
+     * [visible] is what may be shown now. Hidden selections are kept for when they are unhidden and
+     * do not count towards [maxSelected].
+     */
+    fun toggleRecap(selected: List<String>, id: String, on: Boolean, visible: Set<String>, maxSelected: Int): List<String> = when {
+        !on -> selected - id
+        id in selected || selected.count { it in visible } >= maxSelected -> selected
+        else -> selected + id
     }
 
     /** Quotes by a hidden person are hidden with them. */

@@ -1,6 +1,7 @@
 package com.peterish8.rosit.features.keepsakes
 
 import androidx.room.Room
+import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.data.RositDatabase
 import com.peterish8.rosit.data.ResurfacingExclusionStore
 import com.peterish8.rosit.data.ResurfacingExclusions
@@ -8,6 +9,8 @@ import com.peterish8.rosit.data.SettingEntity
 import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
 import java.time.LocalDate
 import java.time.MonthDay
+import java.time.YearMonth
+import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,6 +29,7 @@ class KeepsakeStoreTest {
         postcards = listOf(PostcardDraft("p", KeepsakeTemplate.Scrapbook, "Hi\nthere", null, 3)),
         birthdays = mapOf("person" to MonthDay.of(2, 29)),
         hiddenDays = setOf(MonthDay.of(5, 5)),
+        recaps = listOf(RecapDraft(YearMonth.of(2026, 2), listOf("a", "b"), KeepsakeTemplate.Polaroid)),
     )
 
     @Test fun draftsAndCapsulesSurviveReopeningTheDatabase() = runBlocking {
@@ -37,6 +41,20 @@ class KeepsakeStoreTest {
         val second = open()
         assertEquals(data, KeepsakeStore(second).load())
         second.close()
+    }
+
+    @Test fun preparingRecapsTwiceSavesOneDraftPerEndedMonth() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RositDatabase::class.java).allowMainThreadQueries().build()
+        val memories = listOf("2026-02-01", "2026-02-02", "2026-02-03").map { date ->
+            val at = LocalDate.parse(date).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+            MemoryRecord(date, null, "note", at, at, at, false, null)
+        }
+        suspend fun prepare() = KeepsakeRecaps.prepare(KeepsakeStore(db), memories, LocalDate.of(2026, 3, 1), ZoneOffset.UTC) { Exclusions() }
+        val first = prepare()
+        assertEquals(listOf(YearMonth.of(2026, 2)), first.recaps.map { it.month })
+        assertEquals(first, prepare())
+        assertEquals(first.recaps, KeepsakeStore(db).load().recaps)
+        db.close()
     }
 
     @Test fun unreadableDataIsNeverOverwritten() = runBlocking {

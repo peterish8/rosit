@@ -9,9 +9,9 @@ This record distinguishes source review, automated checks, emulator runs, physic
 | Build, lint, unit tests, release assembly | GitHub Actions `Android checks` | Pending first hosted run |
 | Instrumentation, API 26 x86_64 | GitHub Actions `Android checks` | Pending first hosted run |
 | Instrumentation, API 35 x86_64 | GitHub Actions `Android checks` | Pending first hosted run |
-| Room migration coverage | Instrumentation test and Room schema history | Pending test implementation and run |
-| 25-point UX review | `.planning/docs/UX_QUALITY_CHECKLIST.md` | Pending review of integrated routes |
-| Accessibility on running build | Emulator/device evidence | Pending |
+| Room migration coverage | Instrumentation test and Room schema history | Room 5→6 passed on the candidate API 35 emulator. Earlier migration paths still need validation. |
+| 25-point UX review | `.planning/docs/UX_QUALITY_CHECKLIST.md` | Partial candidate review below |
+| Accessibility on running build | Emulator/device evidence | Home at 150% text and dark mode passed on the candidate API 35 emulator. Full TalkBack and mixed-language traversal are open. |
 | Performance budget | Device, dataset, build, sample count, latency/frame timing | Pending measurement |
 | Signed APK, signer, checksum, install smoke | Release artifact | Not verified; CI assembly is unsigned |
 | Physical device | Device and OS details | Not run |
@@ -22,7 +22,11 @@ For each run, record the commit, exact command or workflow URL, outcome, and any
 
 | Date | Commit | Environment | Command / workflow | Outcome and notes |
 | --- | --- | --- | --- | --- |
-| _Not run_ | | | | |
+| 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | Windows, JDK 21, Android SDK 36 | `gradlew.bat --console=plain --max-workers=2 lint test assembleDebug assembleDebugAndroidTest assembleRelease` | Passed. 38 debug and 38 release unit-test executions. Debug, test, and unsigned minified release APKs assembled. |
+| 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | API 35 emulator, x86_64 | `adb shell am instrument -w -r com.peterish8.rosit.test/androidx.test.runner.AndroidJUnitRunner` | 5 passed. Covers Room 5→6, playground theme switch, onboarding skip, first written memory and receipt after restart, and resolving a stored photo. |
+| 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | API 35 emulator, debug APK with disposable data | ADB UI actions and screenshot review | Note save, receipt recovery, Home reopen, Trash restore, and Home at 150% text with dark mode passed. Home showed one primary capture control. |
+| 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | API 26 emulator, x86_64 | `adb shell am instrument -w -r com.peterish8.rosit.test/androidx.test.runner.AndroidJUnitRunner` | The same 5 tests passed. |
+| 2026-12-05 | `1ec176fffe8d27090954e64702cbd26880c47a48` | API 26 emulator, temporary device credential | Android credential UI via ADB | Cancelling kept Welcome and Home gated. The valid OS credential unlocked the app. Temporary credential and app data were cleared afterward. |
 
 ## UX and accessibility review
 
@@ -30,12 +34,12 @@ Use one row per major flow and attach evidence. Score the 25 applicable checklis
 
 | Flow | Build and device | Passed / applicable | Findings and evidence gaps |
 | --- | --- | --- | --- |
-| Dear You to durable save | | | |
-| Skip to usable Home | | | |
-| Capture/import and retry | | | |
-| Notes, search, and revisit | | | |
-| Lock, backup, and restore | | | |
-| Keepsakes and reminders | | | |
+| Dear You to durable save | Candidate debug, API 35 emulator | 6 / 25, 0 inapplicable | Observed passes 1, 2, 3, 4, 15, 20. Permission, error, assistive, locale, and hardware paths still need evidence. |
+| Skip to usable Home | Candidate debug, API 35 emulator | 5 / 25, 0 inapplicable | Observed passes 1, 2, 3, 7, 12. Instrumentation found all four destinations and the empty Home capture action. |
+| Capture/import and retry | Candidate debug, API 35 emulator | 2 / 25, 0 inapplicable | Automated passes 15 and 20 for a note and stored photo. Real cross-app shares, partial retries, and picker denial need an independent runtime pass. |
+| Notes, search, and revisit | Candidate debug, API 35 emulator | 6 / 25, 0 inapplicable | Observed passes 1, 2, 3, 4, 15, 24. The note reopened after two restarts. Trash confirmed the action and provided recovery. Search coverage is at the repository level. |
+| Lock, backup, and restore | Candidate debug and JVM tests | 2 / 25, 0 inapplicable | Automated passes 15 and 22 for encrypted backup round trip and invalid credentials. Native unlock, idle relock, and the complete UI restore route await device execution. |
+| Keepsakes and reminders | Candidate source and JVM tests | 0 / 25, 0 inapplicable | Eligibility and exclusions have automated coverage. Export sharing, notification permission and taps, widget, and background recap behavior await runtime evidence. |
 
 ## Performance record
 
@@ -43,7 +47,7 @@ Measure on a named device with build type, OS, dataset/library size, cold or war
 
 | Interaction | Device / OS / build | Dataset and state | Samples | Measurement | Target | Result |
 | --- | --- | --- | --- | --- | --- | --- |
-| First durable save | | | | | <30 seconds shortest path | Pending |
+| First durable save | API 35 x86_64 emulator, candidate debug | Clean app data, one typed note | 1 | 24.7 s from Welcome screenshot to durable receipt screenshot, including ADB and UI dump time | <30 seconds shortest path | Scripted sample only. Human activation and persistence latency are unmeasured. |
 | Cached bucket open | | | | | <200 ms | Pending |
 | Typical note save | | | | | <150 ms | Pending |
 | Local search | | | | | <200 ms | Pending |

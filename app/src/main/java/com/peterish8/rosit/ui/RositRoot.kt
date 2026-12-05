@@ -200,6 +200,7 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
     val navigation = rememberNavController()
     val entry by navigation.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    val currentMemoryId = if (route == "memory/{id}") entry?.arguments?.getString("id") else null
     val tab = RositDestination.entries.firstOrNull { it.route == route }
     val pending by app.pendingRoute.collectAsStateWithLifecycle()
     var capture by rememberSaveable { mutableStateOf(false) }
@@ -210,6 +211,9 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
     val context = LocalContext.current
     val contextStore = remember { ContextPreferenceStore(context) }
     var storyFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoTuckFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoTuckBucket by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoTuckPresented by rememberSaveable { mutableStateOf(false) }
 
     // Feature modules plug in here; anything a caller already provided wins.
     val featureSlots = RositSlots(
@@ -241,6 +245,13 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
         if (entry == null) return@LaunchedEffect
         app.consumeRoute()
         if (RositDestination.entries.any { it.route == target }) navigation.openTab(target) else navigation.navigate(target)
+    }
+    LaunchedEffect(currentMemoryId, photoTuckFor, photoTuckPresented) {
+        if (photoTuckPresented && photoTuckFor != null && currentMemoryId != photoTuckFor) {
+            photoTuckFor = null
+            photoTuckBucket = null
+            photoTuckPresented = false
+        }
     }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); library.dismissMessage() }
@@ -308,6 +319,14 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         onEdit = { target -> navigation.navigate(editorRoute(memory = target)) },
                         askStory = storyFor == id,
                         onStoryDone = { storyFor = null },
+                        showPhotoTuck = photoTuckFor == id,
+                        photoTuckBucketId = photoTuckBucket,
+                        onPhotoTuckPresented = { photoTuckPresented = true },
+                        onPhotoTuckDone = { photoTuckFor = null; photoTuckBucket = null; photoTuckPresented = false },
+                        onOpenPhotoTuckBucket = { target ->
+                            photoTuckFor = null; photoTuckBucket = null; photoTuckPresented = false
+                            navigation.navigate("bucket/$target")
+                        },
                     )
                 }
                 composable(
@@ -328,10 +347,15 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         back,
                         onSaved = { receipt ->
                             val wasEdit = editor.isEdit
+                            val savedPhoto = !wasEdit && editor.state.media.any { m -> m.mimeType.startsWith("image/") }
+                            if (savedPhoto) {
+                                photoTuckFor = receipt.memoryId
+                                photoTuckPresented = false
+                                photoTuckBucket = args?.getString("bucket")?.takeIf(String::isNotBlank)
+                                    ?: editor.state.bucketIds.singleOrNull()
+                            }
                             // Ask about a new photo only after it is durably saved, and only if suggestions are on.
-                            if (!wasEdit && editor.state.media.any { m -> m.mimeType.startsWith("image/") } &&
-                                contextStore.current().enabled
-                            ) {
+                            if (savedPhoto && contextStore.current().enabled) {
                                 storyFor = receipt.memoryId
                             }
                             navigation.popBackStack()
