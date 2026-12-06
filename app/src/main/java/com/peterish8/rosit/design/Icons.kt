@@ -11,7 +11,7 @@ object RositIcons {
     val Home = R.drawable.ph_house
     val Buckets = R.drawable.ph_folders
     val Diary = R.drawable.ph_book_open
-    val Keepsakes = R.drawable.ph_gift
+    val Keepsakes = R.drawable.ph_stack_simple
     val Settings = R.drawable.ph_gear
     val Search = R.drawable.ph_magnifying_glass
 

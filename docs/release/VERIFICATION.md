@@ -75,3 +75,21 @@ Fill these fields only after testing the artifact built from the selected source
 - Install/upgrade and save/reopen smoke: clean install passed. No earlier release exists, so upgrade is untested.
 - Downloaded asset matches tested APK: yes. After the repository was made public, anonymous requests to the versioned and latest links returned the APK with the same SHA-256.
 - Open limitations: no physical device; TalkBack, performance budgets and the 25-point UX review are incomplete; notifications, widget, background recaps, export sharing, cross-app drop and pre-v5 Room migrations are unverified.
+
+## 2026-12-06 local 1.2.0 candidate
+
+- Source: uncommitted working tree on `d5d6021`, versionName `1.2.0`, versionCode 3. Firebase project `rosit-shared-memories` and Android registration exist; Firebase services and shared buckets are not integrated.
+- `gradlew.bat --console=plain --max-workers=2 lint test assembleDebug assembleDebugAndroidTest assembleRelease` passed for the first candidate; the greeting and instrumentation-label changes were made during that run. A subsequent `assembleDebug assembleDebugAndroidTest` passed with those changes. The release APK and initial lint/unit result have not been rerun against the final greeting edit.
+- API 26 emulator: same-signer `adb install -r` succeeded over the existing 1.1.0 debug install, version 1.2.0 (3) displayed in package metadata, and existing Home memory content remained visible. This is not a signed production upgrade test.
+- First-run instrumentation is not run against this emulator because its setup clears the app database. Full flow, dark theme, TalkBack, physical-device, performance, signed release and update delivery remain unverified.
+
+## 2026-12-06 onboarding and component follow-up
+
+- Rebuilt the welcome reel as a 3.5-second photo-and-envelope illustration with solid surfaces; exported light/dark H.264 and still posters. Reduced motion uses the poster, and playback is muted, lifecycle-aware and non-looping. Reviewed exported still frames in both themes; actual physical-device video performance and complete frame-by-frame playback remain unverified.
+- On API 26, `WelcomeMotionSmokeTest` passed two targeted tests covering the welcome action with motion enabled and the visible actions with reduced motion. The test did not clear the app library. Full onboarding, TalkBack, small screens and other API levels are still open.
+- After the owner chose a unified cherry component palette with sage as the secondary accent, `:app:assembleDebug :app:testDebugUnitTest` passed. The API 26 emulator showed the updated Keepsakes grid and retained the existing library after same-signer upgrade. No physical-device or exhaustive 25-point review has been performed.
+- Version remains the unreleased 1.2.0 (3) candidate. Firebase and shared bucket features are not integrated; no production update has been published.
+
+- Follow-up after overlapping onboarding edits: corrected the Android player aspect ratio and accessibility description to match the 720 × 800 photo-and-envelope video currently selected by the Remotion composition. `:app:assembleDebug :app:testDebugUnitTest` passed, and both targeted API 26 welcome-motion smoke tests passed on the rebuilt app. Lint was not rerun after this two-line correction.
+
+Correction: the selected Android resources are the 720 × 1280 art-directed clips and posters, not the separate photo-and-envelope exports. Playback aspect and description were aligned with the selected assets before commit; the last two-line correction requires fresh runtime verification.

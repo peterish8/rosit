@@ -121,8 +121,6 @@ fun MemoryDetailScreen(
         ScreenTopBar(onBack, onMore = { menu = true })
         if (photos.isNotEmpty()) {
             PhotoPager(photos) { viewer = it }
-        } else if (memory.assets.none { it.mimeType.startsWith("audio/") }) {
-            PaperNote(memory)
         }
         memory.assets.filter { it.mimeType.startsWith("audio/") }.forEach { asset ->
             val file = rememberAssetFile(asset.id)
@@ -136,7 +134,10 @@ fun MemoryDetailScreen(
                 modifier = Modifier.semantics { heading() },
             )
         }
-        memory.body?.takeIf { it.isNotBlank() }?.let { Text(withTamilFallback(it), style = MaterialTheme.typography.bodyLarge) }
+        val hasMedia = photos.isNotEmpty() || memory.assets.any { it.mimeType.startsWith("audio/") }
+        val noteBody = memory.body?.takeIf { it.isNotBlank() }
+        if (!hasMedia && noteBody != null) PaperNote(noteBody)
+        else noteBody?.let { Text(withTamilFallback(it), style = MaterialTheme.typography.bodyLarge) }
         memory.story?.takeIf { it.isNotBlank() }?.let {
             SectionTitle("Story")
             Text(withTamilFallback(it))
@@ -290,16 +291,15 @@ private fun PageDot(selected: Boolean) {
     )
 }
 
-/** A text-only note shows a paper card instead of a photo frame. */
+/** A text-only note keeps the paper surface while using the clear reading face for its full text. */
 @Composable
-private fun PaperNote(memory: MemoryRecord) {
-    val words = memory.body?.takeIf { it.isNotBlank() } ?: memory.title?.takeIf { it.isNotBlank() } ?: return
+private fun PaperNote(words: String) {
     Box(
         Modifier.fillMaxWidth().background(RositTint.Diary.container, RositShape.photo).padding(RositSpace.l),
     ) {
         Text(
-            withTamilFallback(words.take(600)),
-            style = RositTheme.type.handwritten,
+            withTamilFallback(words),
+            style = MaterialTheme.typography.bodyLarge,
             color = RositTint.Diary.content,
         )
     }

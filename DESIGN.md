@@ -87,8 +87,7 @@ Returning launches go to Home or the native unlock gate when enabled. Photo and 
 | --- | --- |
 | Home | Lead with a greeting and one meaningful memory or capture invitation. Follow with a compact bucket section and recent entries. On a populated Home, include at most one contextual question. On an empty Home, show one usable next action. |
 | Buckets | Use a two-column folder and cover grid when labels fit, with a single-column fallback. Open an album with its title, a concise action row, and a stable collection grid. A memory can be in several buckets. Distinguish **Remove from bucket**, **Move to trash**, and **Delete permanently**. |
-| Timeline | Group by memory event date. Provide a calendar and a chronological list, with date and type filters. Preserve filter and scroll position when opening an entry or switching tabs. |
-| Notes | Open a quiet editor with a body, optional title, and **Save note**. Group date, attachments, people, tags, and buckets under **More details**. Automatically recover drafts. Use ruled paper only when it preserves writing legibility. |
+| Diary | Combine the calendar and chronological list with date and type filters. Keep unfinished drafts at the top and offer a direct note entry point without competing with the global Add action. Preserve filter and scroll position when opening an entry or switching tabs. |
 | Capture and Smart Drop | Open a compact native sheet with camera, photo picker, note, and voice as available. For incoming photos, show the selection and a quick-save inbox. Include pinned and recent buckets without requiring a choice. For partial imports, say which items saved and which can be retried. |
 | Memory detail | Open the title or date, media, caption and story, then management actions. Expand photos into a focused viewer with zoom, dismiss, and an explicit back action. Restore the source scroll position. Use stable imagery and a fallback transition if the source disappears. |
 | Search and favourites | Search openable memories by text, transcript, person, tag, and available metadata. Give search a useful empty state and expose favourites without changing the user's buckets. |
@@ -127,3 +126,7 @@ Animation timings are starting points for device review. Screen readers need a c
 Use the [25-point review](.planning/docs/UX_QUALITY_CHECKLIST.md), with screenshots or recordings of the running app where available. Record which checks ran on an emulator or physical device, and keep findings visible. The [HTML prototype](rosit-preview.html) reflects the earlier questionnaire flow. The value-first journey above guides Android implementation.
 
 See the [product brief](.planning/PROJECT.md), [requirements index](.planning/REQUIREMENTS.md), and [phased roadmap](.planning/ROADMAP.md) for scope and acceptance criteria.
+
+## 2026-12-06 component colour direction
+
+The owner requested one main colour with multiple shades and at most one additional accent for UI components. Cherry is the main colour family; restrained sage is the secondary utility accent. Use warm neutral surfaces, with accessible contrast and non-colour state cues in both themes. This direction supersedes the per-destination pastel navigation rule in `.planning/docs/REDESIGN.md`. Preserve user-selected bucket colours and postcard artwork as content choices; they do not define the navigation/component palette. Review all component states on device before treating this as verified.

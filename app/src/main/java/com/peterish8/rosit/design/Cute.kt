@@ -10,11 +10,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -66,13 +68,13 @@ import kotlin.math.sin
 @Immutable
 data class RositTintColors(val container: Color, val content: Color)
 
-/** One pastel per place. [Utility] is Dusty Blue, for Search and Settings. */
+/** Cherry shades unify the interface; sage is reserved for secondary utility accents. */
 enum class RositTint(private val light: RositTintColors, private val dark: RositTintColors) {
     Home(RositTintColors(Color(0xFFF5DCE3), Color(0xFF6E1E31)), RositTintColors(Color(0xFF502936), Color(0xFFFFD3DE))),
-    Buckets(RositTintColors(Color(0xFFF7E8BB), Color(0xFF5C4708)), RositTintColors(Color(0xFF4A401F), Color(0xFFF7E8BB))),
-    Diary(RositTintColors(Color(0xFFD9E5D2), Color(0xFF2F4A29)), RositTintColors(Color(0xFF34422F), Color(0xFFD9E5D2))),
-    Keepsakes(RositTintColors(Color(0xFFE7DDF2), Color(0xFF46356B)), RositTintColors(Color(0xFF3C3150), Color(0xFFE7DDF2))),
-    Utility(RositTintColors(Color(0xFFD9E4EF), Color(0xFF24425F)), RositTintColors(Color(0xFF2A3A4A), Color(0xFFD9E4EF)));
+    Buckets(RositTintColors(Color(0xFFF1CFD9), Color(0xFF6E1E31)), RositTintColors(Color(0xFF5B303E), Color(0xFFFFD3DE))),
+    Diary(RositTintColors(Color(0xFFFAE9ED), Color(0xFF6E1E31)), RositTintColors(Color(0xFF43242F), Color(0xFFFFD3DE))),
+    Keepsakes(RositTintColors(Color(0xFFF3D8DF), Color(0xFF6E1E31)), RositTintColors(Color(0xFF562C3A), Color(0xFFFFD3DE))),
+    Utility(RositTintColors(Color(0xFFD9E5D2), Color(0xFF2F4A29)), RositTintColors(Color(0xFF34422F), Color(0xFFD9E5D2)));
 
     fun colors(isDark: Boolean): RositTintColors = if (isDark) dark else light
 
@@ -209,26 +211,29 @@ fun RositHeader(
     titleColor: Color = RositTheme.colors.ink,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val stacked = LocalDensity.current.fontScale >= 1.5f
     val trailing: @Composable RowScope.() -> Unit = {
         if (info != null) RositInfoButton(info)
         actions()
     }
-    Column(modifier.fillMaxWidth().padding(vertical = RositSpace.xs)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = RositSize.minTarget), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) RositIconButton(RositIcons.Back, "Back", onBack)
-            RositSticker(icon, tint)
-            Text(
-                withTamilFallback(title),
-                style = MaterialTheme.typography.headlineMedium,
-                color = titleColor,
-                modifier = Modifier.weight(1f).padding(horizontal = RositSpace.s).semantics { heading() },
-            )
-            if (!stacked) trailing()
-        }
-        if (stacked) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                trailing()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // Actions get their own row on compact windows as well as at large text scales.
+        val stacked = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.5f
+        Column(Modifier.fillMaxWidth().padding(vertical = RositSpace.xs)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = RositSize.minTarget), verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) RositIconButton(RositIcons.Back, "Back", onBack)
+                RositSticker(icon, tint)
+                Text(
+                    withTamilFallback(title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = titleColor,
+                    modifier = Modifier.weight(1f).padding(horizontal = RositSpace.s).semantics { heading() },
+                )
+                if (!stacked) trailing()
+            }
+            if (stacked) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    trailing()
+                }
             }
         }
     }
@@ -305,7 +310,8 @@ fun RositFeatureTile(
     Column(
         modifier
             .squishClickable(onClick, RositShape.bucketCard)
-            .background(tint.container)
+            .background(tint.container, RositShape.bucketCard)
+            .border(1.dp, tint.content.copy(alpha = 0.12f), RositShape.bucketCard)
             .heightIn(min = 112.dp)
             .padding(RositSpace.m),
         verticalArrangement = Arrangement.spacedBy(RositSpace.xxs),

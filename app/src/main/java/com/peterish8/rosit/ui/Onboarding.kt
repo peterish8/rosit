@@ -2,14 +2,23 @@
 
 package com.peterish8.rosit.ui
 
+import android.net.Uri
+import android.widget.VideoView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -18,40 +27,53 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.peterish8.rosit.data.MemoryRecord
-import com.peterish8.rosit.design.RositEnvelope
+import com.peterish8.rosit.R
+import com.peterish8.rosit.design.RositFeatureTile
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositTint
+import com.peterish8.rosit.design.RositTheme
+import com.peterish8.rosit.design.LocalReducedMotion
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
 import com.peterish8.rosit.design.RositWordmark
 import com.peterish8.rosit.design.withTamilFallback
 import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
@@ -92,12 +114,12 @@ private fun OnboardingColumn(content: @Composable () -> Unit) {
 
 /** Optional OS app lock, offered before anything private is captured. Never blocks the flow. */
 @Composable
-fun AppLockEntry(enabled: Boolean) {
+fun AppLockEntry(enabled: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     if (enabled) {
-        Text("App lock is on.")
+        Text("App lock is on.", modifier)
         return
     }
     RositTextButton("Set up App lock", {
@@ -106,26 +128,104 @@ fun AppLockEntry(enabled: Boolean) {
             LockSession.shared.unlock()
             scope.launch { Services(context).preferences.update { it.copy(appLockEnabled = true) } }
         }, { message = "$it You can continue without App lock." })
-    })
-    message?.let { Text(it, textAlign = TextAlign.Center) }
+    }, modifier)
+    message?.let { Text(it, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
 }
 
 @Composable
 fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(300); open = true }
-    OnboardingColumn {
-        RositWordmark()
-        RositEnvelope(open, Modifier.widthIn(max = 260.dp).fillMaxWidth())
-        Text(
-            "Some moments deserve to stay.",
-            style = MaterialTheme.typography.headlineLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
-        )
-        RositPrimaryButton("Get started", onStart, Modifier.fillMaxWidth())
-        RositSecondaryButton("Skip for now", onSkip, Modifier.fillMaxWidth())
-        AppLockEntry(lockEnabled)
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val videoHeight = (maxHeight * 0.40f).coerceIn(200.dp, 340.dp)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(RositSpace.s),
+        ) {
+            WelcomeMotionGraphic(
+                Modifier.height(videoHeight).aspectRatio(9f / 16f).widthIn(max = 340.dp),
+            )
+            Text(
+                "Some moments deserve to stay.",
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                "A private scrapbook for the little moments you’ll want to find again.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = RositTheme.colors.mutedInk,
+                textAlign = TextAlign.Center,
+            )
+            RositPrimaryButton("Get started", onStart, Modifier.fillMaxWidth())
+            androidx.compose.foundation.layout.Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AppLockEntry(lockEnabled, Modifier.weight(1f))
+                RositTextButton("Skip for now", onSkip)
+            }
+        }
+    }
+}
+
+/** Bundled, muted onboarding reel. The still poster replaces motion when reduced motion is active. */
+@Composable
+private fun WelcomeMotionGraphic(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val dark = RositTheme.colors.isDark
+    val reducedMotion = LocalReducedMotion.current
+    val currentReducedMotion by rememberUpdatedState(reducedMotion)
+    val prepared = remember(context, dark) { androidx.compose.runtime.mutableStateOf(false) }
+    val finished = remember(context, dark) { androidx.compose.runtime.mutableStateOf(false) }
+    val video = remember(context, dark) {
+        VideoView(context).apply {
+            val resource = if (dark) R.raw.rosit_welcome_art_dark else R.raw.rosit_welcome_art
+            setVideoURI(Uri.parse("android.resource://${context.packageName}/$resource"))
+            setOnPreparedListener { mediaPlayer ->
+                mediaPlayer.isLooping = false
+                mediaPlayer.setVolume(0f, 0f)
+                prepared.value = true
+                if (!currentReducedMotion && !finished.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) start()
+            }
+            setOnCompletionListener { finished.value = true }
+        }
+    }
+    DisposableEffect(video, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> if (prepared.value && !finished.value && !currentReducedMotion) video.start()
+                Lifecycle.Event.ON_PAUSE -> video.pause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            video.stopPlayback()
+        }
+    }
+    LaunchedEffect(reducedMotion, prepared.value, finished.value) {
+        if (reducedMotion || finished.value) video.pause()
+        else if (prepared.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) video.start()
+    }
+
+    val poster = if (dark) R.drawable.rosit_welcome_art_poster_dark else R.drawable.rosit_welcome_art_poster
+    Box(
+        modifier
+            .clip(RositShape.bucketCard)
+            .background(RositTheme.colors.softSurface)
+            .border(1.dp, RositTheme.colors.divider, RositShape.bucketCard)
+            .semantics { contentDescription = "Rosit’s flower appears above the words A place for the little things, photos, notes and voice." },
+    ) {
+        Image(painterResource(poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (!reducedMotion) {
+            AndroidView(
+                factory = { video.apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO } },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -143,13 +243,29 @@ fun FirstCaptureScreen(lockEnabled: Boolean, hasDraft: Boolean, onBack: () -> Un
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() },
             )
-            RositPrimaryButton("Write a note", { mode = CaptureMode.Note }, Modifier.fillMaxWidth(), icon = RositIcons.Notes)
-            RositSecondaryButton("Add photo", { mode = CaptureMode.Photo }, Modifier.fillMaxWidth(), icon = RositIcons.Photo)
             val context = LocalContext.current
-            if (hasCamera(context)) {
-                RositSecondaryButton("Take photo", { mode = CaptureMode.Camera }, Modifier.fillMaxWidth(), icon = RositIcons.Camera)
+            val choices = buildList {
+                add(FirstCaptureChoice("Photo", "From your gallery", RositIcons.Photo, RositTint.Home, CaptureMode.Photo))
+                add(FirstCaptureChoice("Note", "Write a few words", RositIcons.Notes, RositTint.Diary, CaptureMode.Note))
+                add(FirstCaptureChoice("Voice", "Say it out loud", RositIcons.Microphone, RositTint.Keepsakes, CaptureMode.Audio))
+                if (hasCamera(context)) add(FirstCaptureChoice("Camera", "Take one now", RositIcons.Camera, RositTint.Buckets, CaptureMode.Camera))
             }
-            RositSecondaryButton("Record audio", { mode = CaptureMode.Audio }, Modifier.fillMaxWidth(), icon = RositIcons.Microphone)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val singleColumn = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.4f
+                Column(verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+                    choices.chunked(if (singleColumn) 1 else 2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+                            pair.forEach { choice ->
+                                RositFeatureTile(
+                                    choice.title, choice.subtitle, choice.icon, choice.tint,
+                                    { mode = choice.mode }, Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1 && !singleColumn) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
             RositTextButton("Skip for now", onSkip)
             AppLockEntry(lockEnabled)
         }
@@ -171,6 +287,14 @@ fun FirstCaptureScreen(lockEnabled: Boolean, hasDraft: Boolean, onBack: () -> Un
         )
     }
 }
+
+private data class FirstCaptureChoice(
+    val title: String,
+    val subtitle: String,
+    val icon: Int,
+    val tint: RositTint,
+    val mode: CaptureMode,
+)
 
 @Composable
 fun ReceiptScreen(memoryId: String?, onContinue: () -> Unit) {

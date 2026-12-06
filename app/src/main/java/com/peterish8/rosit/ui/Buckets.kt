@@ -41,7 +41,6 @@ import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositActionRow
 import com.peterish8.rosit.design.RositEmptyState
-import com.peterish8.rosit.design.RositFeatureTile
 import com.peterish8.rosit.design.RositHeader
 import com.peterish8.rosit.design.RositIconButton
 import com.peterish8.rosit.design.RositIcons
@@ -52,7 +51,7 @@ import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
 import com.peterish8.rosit.design.RositTint
-import com.peterish8.rosit.design.popIn
+import com.peterish8.rosit.design.CreateBucketCard
 import com.peterish8.rosit.design.squishClickable
 import com.peterish8.rosit.design.RositShape
 
@@ -97,14 +96,7 @@ fun BucketsScreen(state: LibraryState, viewModel: LibraryViewModel, onBucket: (S
         }
         if (state.buckets.isNotEmpty()) {
             item {
-                RositFeatureTile(
-                    "New bucket",
-                    "A cosy folder for moments",
-                    RositIcons.BucketAdd,
-                    RositTint.Buckets,
-                    { creating = true },
-                    Modifier.fillMaxWidth().popIn(state.buckets.size),
-                )
+                CreateBucketCard({ creating = true }, Modifier.fillMaxWidth())
             }
         }
     }

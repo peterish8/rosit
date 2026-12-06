@@ -65,7 +65,7 @@ class FirstRunFlowTest {
     fun firstNoteSurvivesRelaunchThenPersonalizationLeavesItUnfiled() {
         ActivityScenario.launch(MainActivity::class.java).use {
             click("Get started")
-            click("Write a note")
+            click("Note")
             await("Save note")
             compose.onNodeWithText("Save note").assertIsNotEnabled()
             compose.onNode(hasSetTextAction() and hasText("Note")).performTextInput("Tea on the balcony")

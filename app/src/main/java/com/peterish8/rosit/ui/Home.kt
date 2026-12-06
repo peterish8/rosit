@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -104,7 +105,7 @@ fun HomeScreen(
     val featured = state.memories.firstOrNull()
     // Monthly recaps are prepared once there is something to recap.
     LaunchedEffect(featured != null) { if (featured != null) KeepsakeRecaps.schedule(context) }
-    val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
+    val columns = if (LocalDensity.current.fontScale >= 1.3f || LocalConfiguration.current.screenWidthDp <= 360) 1 else 2
     val selection = LocalSelection.current
     val greeting = if (state.name.isBlank()) "Hello again." else "Hello, ${state.name}."
     LazyColumn(
@@ -127,7 +128,7 @@ fun HomeScreen(
                         RositIconButton(RositIcons.Search, "Search", onSearch)
                         RositIconButton(RositIcons.Settings, "Settings", onSettings)
                     }
-                    Text(withTamilFallback(greeting), style = MaterialTheme.typography.titleMedium)
+                    Text(withTamilFallback(greeting), style = RositTheme.type.handwritten)
                 }
             }
         }
@@ -197,16 +198,16 @@ fun HomeScreen(
 @Composable
 private fun HoldHint(onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(RositTint.Utility.container, RositShape.memoryCard).padding(RositSpace.s),
+        Modifier.fillMaxWidth().background(RositTheme.colors.softSurface, RositShape.memoryCard).padding(horizontal = RositSpace.xs, vertical = RositSpace.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
-        RositSticker(RositIcons.Bucket, RositTint.Utility, size = 36)
+        RositSticker(RositIcons.Bucket, RositTint.Utility, size = 30)
         Text(
             withTamilFallback("Hold a memory to sort it into buckets"),
             Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium,
-            color = RositTint.Utility.content,
+            style = MaterialTheme.typography.bodySmall,
+            color = RositTheme.colors.mutedInk,
         )
         RositIconButton(RositIcons.Close, "Dismiss hint", onDismiss)
     }

@@ -16,8 +16,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -49,6 +56,9 @@ import com.peterish8.rosit.data.PersonEntity
 import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositErrorState
+import com.peterish8.rosit.design.RositEmptyState
+import com.peterish8.rosit.design.RositActionRow
+import com.peterish8.rosit.design.RositFeatureTile
 import com.peterish8.rosit.design.RositHeader
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositLoadingState
@@ -323,17 +333,53 @@ private fun ColumnScope.Hub(host: Host) {
             host.go("postcards:${draft.id}")
         })
     }
-    RositPrimaryButton("Surprise me", { host.go("surprise") }, Modifier.fillMaxWidth())
-    listOf(
-        "day" to "On This Day",
-        "lately" to "Life Lately",
-        "stories" to "Friendship stories",
-        "quotes" to "Things They Said",
-        "capsules" to "Time capsules",
-        "postcards" to "Postcards",
-        "hidden" to "Hidden from resurfacing",
-        "reminders" to "Reminders",
-    ).forEach { (route, label) -> RositSecondaryButton(label, { host.go(route) }, Modifier.fillMaxWidth()) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val oneColumn = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.4f
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RositSpace.m)) {
+            RositFeatureTile(
+                "Surprise me",
+                if (s.eligible.isEmpty()) "No memories are ready to revisit yet" else "A little memory, picked just for now",
+                RositIcons.Surprise,
+                RositTint.Keepsakes,
+                { host.go("surprise") },
+                Modifier.fillMaxWidth(),
+            )
+            KeepsakeGroup("Make", oneColumn, listOf(
+                Feature("Postcards", "postcards", "Turn a moment into a card", RositIcons.Postcard),
+                Feature("Time capsules", "capsules", "Leave a note for later", RositIcons.Capsule),
+                Feature("Life Lately", "lately", "A page from this month", RositIcons.LifeLately),
+            ), host)
+            KeepsakeGroup("Revisit", oneColumn, listOf(
+                Feature("On This Day", "day", "Look back at this date", RositIcons.OnThisDay),
+                Feature("Friendship stories", "stories", "Moments with your people", RositIcons.Friends),
+                Feature("Things They Said", "quotes", "Keep a line they said", RositIcons.Quote),
+            ), host)
+            Column(verticalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+                RositActionRow("Hidden from resurfacing", RositIcons.Hide, { host.go("hidden") }, tint = RositTint.Utility)
+                RositActionRow("Reminders", RositIcons.Reminder, { host.go("reminders") }, tint = RositTint.Utility)
+            }
+        }
+    }
+}
+
+private data class Feature(val title: String, val route: String, val description: String, val icon: Int)
+
+@Composable
+private fun KeepsakeGroup(title: String, oneColumn: Boolean, features: List<Feature>, host: Host) {
+    Column(verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+        Text(title, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+        features.chunked(if (oneColumn) 1 else 2).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+                row.forEach { feature ->
+                    RositFeatureTile(
+                        feature.title, feature.description, feature.icon, RositTint.Keepsakes,
+                        { host.go(feature.route) }, Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
+                if (row.size == 1 && !oneColumn) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 @Composable
@@ -614,12 +660,16 @@ private fun ColumnScope.PostcardsPage(host: Host, draftId: String, back: () -> U
         return
     }
     ScreenHeader("Postcards", back)
-    RositPrimaryButton("New postcard", {
+    val createPostcard = {
         val next = PostcardDraft(UUID.randomUUID().toString(), KeepsakeTemplate.Letter, "", null, System.currentTimeMillis())
         host.save { it.copy(postcards = it.postcards + next) }
         host.go("postcards:${next.id}")
-    }, Modifier.fillMaxWidth())
-    if (s.data.postcards.isEmpty()) Text("Your postcard drafts will wait here.")
+    }
+    if (s.data.postcards.isEmpty()) {
+        RositEmptyState("Make a little postcard", "Choose a memory and make it yours.", "New postcard", createPostcard, Modifier.fillMaxWidth())
+    } else {
+        RositPrimaryButton("New postcard", createPostcard, Modifier.fillMaxWidth())
+    }
     s.data.postcards.sortedByDescending { it.updatedAt }.forEach {
         RositSecondaryButton(it.message.lineSequence().first().take(40).ifBlank { "Untitled postcard" }, { host.go("postcards:${it.id}") }, Modifier.fillMaxWidth())
     }

@@ -37,7 +37,6 @@ import com.peterish8.rosit.design.MemoryCard
 import com.peterish8.rosit.design.RositEmptyState
 import com.peterish8.rosit.design.RositHeader
 import com.peterish8.rosit.design.RositIcons
-import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
@@ -115,13 +114,12 @@ fun TimelineScreen(
                 Modifier.fillMaxWidth().padding(bottom = RositSpace.s),
                 horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
             ) {
-                RositSecondaryButton(
+                RositTextButton(
                     if (calendar) "List" else "Calendar",
                     { calendar = !calendar; day = null },
                     Modifier.weight(1f),
-                    icon = if (calendar) RositIcons.ListView else RositIcons.Calendar,
                 )
-                RositSecondaryButton("Write a note", onWrite, Modifier.weight(1f), icon = RositIcons.Edit)
+                RositTextButton("Write a note", onWrite, Modifier.weight(1f))
             }
             // One scrolling line of filter chips, so the diary never grows a wall of buttons.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {

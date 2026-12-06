@@ -62,7 +62,6 @@ import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
 import com.peterish8.rosit.features.intelligence.ContextualHomePrompt
 import com.peterish8.rosit.features.intelligence.WhatRositKnows
 import com.peterish8.rosit.features.keepsakes.KEEPSAKES_ROUTE
-import com.peterish8.rosit.features.keepsakes.KeepsakeResurfacingControl
 import com.peterish8.rosit.features.keepsakes.KeepsakesScreen
 import com.peterish8.rosit.features.keepsakes.KeepsakesSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -242,7 +241,6 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
         },
         memoryExtras = { memory ->
             slots.memoryExtras?.invoke(memory)
-            KeepsakeResurfacingControl(memory)
         },
         photoViewer = slots.photoViewer,
         captureActions = slots.captureActions,

@@ -192,6 +192,31 @@ fun BucketCard(
     }
 }
 
+/** Create tile that shares the folder card's photo window, radius and text alignment. */
+@Composable
+fun CreateBucketCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = RositTheme.colors
+    Surface(
+        shape = RositShape.bucketCard,
+        color = colors.surface,
+        contentColor = colors.ink,
+        border = BorderStroke(1.dp, colors.divider),
+        modifier = modifier.squishClickable(onClick, RositShape.bucketCard),
+    ) {
+        Column(Modifier.padding(RositSpace.s), verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RositShape.photo)
+                    .background(RositTint.Buckets.container),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(RositIcons.BucketAdd), null, Modifier.size(36.dp), tint = RositTint.Buckets.content)
+            }
+            Text("New bucket", style = MaterialTheme.typography.titleMedium)
+            Text("A cosy folder for moments", style = RositTheme.type.metadata, color = colors.mutedInk)
+        }
+    }
+}
+
 @Composable
 private fun FolderSilhouette(color: Color) {
     Canvas(Modifier.fillMaxSize().padding(RositSpace.xs)) {

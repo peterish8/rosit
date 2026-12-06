@@ -12,7 +12,7 @@ rosit is a private Android scrapbook for photographs, notes, voice memories, and
 - **Dear You** opens like a personal letter and takes the user straight to real capture. After the first durable save, optional interests shape starter buckets. Learn greetings and capture preferences progressively.
 - **Little Keepsakes** is the original illustration family, anchored by a six-petal flower.
 - **Soft Physics** connects visible feedback to actions. Motion is interruptible, respects reduced motion, and confirms saves only after persistence succeeds.
-- The four primary destinations are Home, Buckets, Timeline, and Notes. Quick capture is available for camera, photo import, voice, and notes as those capabilities ship.
+- The four primary destinations are Home, Buckets, Diary, and Keepsakes. The centre Add action opens quick capture for camera, photo import, voice, and notes as those capabilities ship.
 
 ## Product constraints
 
