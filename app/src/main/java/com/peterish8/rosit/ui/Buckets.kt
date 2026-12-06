@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.peterish8.rosit.features.sharing.SharedAccountDialog
 import com.peterish8.rosit.data.BucketEntity
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.design.InfoTopic
@@ -57,6 +58,7 @@ import com.peterish8.rosit.design.RositShape
 
 @Composable
 fun BucketsScreen(state: LibraryState, viewModel: LibraryViewModel, onBucket: (String) -> Unit) {
+    var sharedAccount by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by rememberSaveable { mutableStateOf<String?>(null) }
@@ -81,6 +83,9 @@ fun BucketsScreen(state: LibraryState, viewModel: LibraryViewModel, onBucket: (S
                 RositHeader("Buckets", RositTint.Buckets, RositIcons.Buckets, info = InfoTopic.Buckets)
             }
         }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            RositTextButton("Shared account", { sharedAccount = true })
+        }
         if (state.buckets.isEmpty() && !state.loading) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 RositEmptyState("No buckets yet", "Gather memories that belong together.", "New bucket", { creating = true })
@@ -100,6 +105,7 @@ fun BucketsScreen(state: LibraryState, viewModel: LibraryViewModel, onBucket: (S
             }
         }
     }
+    if (sharedAccount) SharedAccountDialog { sharedAccount = false }
     if (creating) {
         BucketDialog(null, { creating = false }) { name, color, pinned -> viewModel.createBucket(name, color, pinned) }
     }

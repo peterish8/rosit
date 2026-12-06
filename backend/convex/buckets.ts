@@ -1,0 +1,39 @@
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+import { paginationOptsValidator } from "convex/server";
+
+export const create = mutation({
+  args: { name: v.string() }, returns: v.id("buckets"),
+  handler: async (ctx, { name }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Sign in required");
+    const clean = name.trim();
+    if (!clean || clean.length > 80) throw new Error("Invalid bucket name");
+    const bucketId = await ctx.db.insert("buckets", { name: clean, owner: identity.tokenIdentifier, createdAt: Date.now() });
+    await ctx.db.insert("members", { bucketId, subject: identity.tokenIdentifier, displayName: identity.name?.slice(0, 100), role: "owner" });
+    return bucketId;
+  },
+});
+
+export const listMine = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Sign in required");
+    const memberships = await ctx.db.query("members").withIndex("by_subject", q => q.eq("subject", identity.tokenIdentifier)).paginate(paginationOpts);
+    const page = await Promise.all(memberships.page.map(async m => ({ role: m.role, bucket: await ctx.db.get(m.bucketId) })));
+    return { ...memberships, page };
+  },
+});
+
+export const listMembers = query({
+  args: { bucketId: v.id("buckets"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { bucketId, paginationOpts }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Sign in required");
+    const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", identity.tokenIdentifier)).unique();
+    if (!member) throw new Error("Access denied");
+    const result = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId)).paginate(paginationOpts);
+    return { ...result, page: result.page.map(m => ({ subject: m.subject, displayName: m.displayName ?? "Member", role: m.role })) };
+  },
+});

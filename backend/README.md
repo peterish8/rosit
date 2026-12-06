@@ -1,0 +1,9 @@
+# Shared bucket backend (work in progress)
+
+The existing personal library remains local. This backend is not ready for public use: Android shared-bucket flows, App Check enforcement, deletion and orphan cleanup, rate limits, account recovery, and live end-to-end security testing remain to be implemented.
+
+The Convex functions were deployed to the `rosit` development deployment on 2026-12-06. An anonymous bucket-creation request was rejected there. This does not verify Firebase sign-in, the media Worker, or an app upload; those still need to be configured and tested end to end.
+
+Convex stores bucket membership, one-use invitation hashes and contribution metadata. Firebase ID tokens identify callers. The Worker passes each bearer token to Convex to check current membership before accessing a private Backblaze B2 object; no public object URL is issued. `media:prepare` reserves a MIME type, size and SHA-256 digest before upload. The Worker verifies that digest and stores the object under a content-addressed key, so B2 retries cannot replace the object with different bytes. After storage succeeds, the Worker marks the upload complete using a shared gateway secret. `contributions:addMedia` accepts completed uploads only. Orphan cleanup is not yet implemented. Do not deploy this as a completed sharing feature.
+
+Run from `backend`: `npm ci`, `npm run typecheck`, `npm test`, and `npm audit --omit=dev`. The Worker can be bundled without deploying with `npx wrangler deploy --dry-run --outdir <temporary-directory>` from `backend/worker`. Configure `CONVEX_URL`, `B2_ENDPOINT`, `B2_BUCKET`, and `B2_REGION` per environment. Set `B2_KEY_ID`, `B2_APPLICATION_KEY`, and `MEDIA_GATEWAY_SECRET` as Worker secrets, and set the same gateway secret in Convex. Never commit secrets or use a public bucket. Existing development upload records must be migrated or removed before deploying the required digest schema.

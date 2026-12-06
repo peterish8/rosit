@@ -1,0 +1,7 @@
+name = "rosit-private-media"
+main = "index.ts"
+compatibility_date = "2026-01-01"
+
+# Set CONVEX_URL, B2_ENDPOINT, B2_BUCKET and B2_REGION for each environment.
+# Store B2_KEY_ID, B2_APPLICATION_KEY and MEDIA_GATEWAY_SECRET as Worker secrets.
+# Set the same MEDIA_GATEWAY_SECRET in the corresponding Convex deployment.
