@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -16,6 +17,24 @@ interface SharedTransport {
 }
 
 class SharedRequestException(val reason: String) : Exception(reason)
+
+/** Safe, actionable copy for known service failures; raw server details stay out of the UI. */
+internal fun sharedErrorMessage(reason: String): String = when (reason) {
+    "not_configured" -> "Shared buckets aren’t enabled in this build. Install the latest app update and try again."
+    "authentication" -> "Your sign-in expired. Sign in again, then retry."
+    "access" -> "You no longer have access to this bucket. Ask a member for a new invitation."
+    "invitation" -> "That invitation is invalid, expired, or already used. Ask for a new code."
+    "quota" -> "The daily shared upload limit has been reached. Try again after midnight UTC."
+    "expired" -> "This upload reservation expired. Start it again from the saved file on this device."
+    "invalid" -> "This item could not be accepted. Check the selected file or note and try again."
+    "conflict" -> "This action conflicts with a newer change. Refresh the bucket and try again."
+    "file_unavailable" -> "The saved file is missing. Choose it again to restart the upload."
+    "file_too_large" -> "This file is larger than 20 MiB. Choose a smaller file."
+    "network" -> "Couldn’t reach shared buckets. Check your internet connection and retry."
+    "storage" -> "Shared storage is temporarily unavailable. Your local copy is safe; retry shortly."
+    "not_found" -> "That shared item is no longer available. Refresh the bucket."
+    else -> "Shared buckets couldn’t complete that request. Your saved local copy is safe; retry shortly."
+}
 
 class SharedBackend(
     convexUrl: String,
@@ -80,8 +99,10 @@ class SharedBackend(
             val reason = when {
                 "Daily shared upload limit reached" in message -> "quota"
                 "Upload expired" in message -> "expired"
+                "Invitation unavailable" in message || "Invalid invitation" in message || "Invite already exists" in message -> "invitation"
+                "Operation ID conflict" in message -> "conflict"
                 "Access denied" in message || "Sign in required" in message -> "access"
-                "Invalid media" in message || "Operation ID conflict" in message -> "invalid"
+                "Invalid" in message || "Upload incomplete" in message || "Cannot remove owner" in message || "Owner cannot leave" in message -> "invalid"
                 else -> "service"
             }
             throw SharedRequestException(reason)
@@ -102,8 +123,21 @@ class SharedBackend(
             connection.setFixedLengthStreamingMode(body.size)
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
-            if (status !in 200..299) throw SharedRequestException(if (status == 401 || status == 403 || status == 404) "access" else "service")
+            if (status !in 200..299) throw SharedRequestException(when (status) {
+                401 -> "authentication"
+                403 -> "access"
+                404 -> "not_found"
+                408, 429 -> "network"
+                413 -> "file_too_large"
+                in 400..499 -> "invalid"
+                in 500..599 -> "storage"
+                else -> "service"
+            })
             connection.inputStream.use { it.readBytes() }
+        } catch (e: SharedRequestException) {
+            throw e
+        } catch (_: IOException) {
+            throw SharedRequestException("network")
         } finally {
             connection.disconnect()
         }

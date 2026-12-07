@@ -2,9 +2,18 @@ package com.peterish8.rosit.features.sharing
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SharedBackendTest {
+    @Test fun mapsServiceFailuresToActionableSafeMessages() {
+        assertTrue(sharedErrorMessage("quota").contains("midnight UTC"))
+        assertTrue(sharedErrorMessage("authentication").contains("Sign in again"))
+        assertTrue(sharedErrorMessage("network").contains("internet connection"))
+        assertTrue(sharedErrorMessage("storage").contains("local copy is safe"))
+        assertTrue(sharedErrorMessage("not_found").contains("Refresh the bucket"))
+    }
+
     @Test fun rejectsInsecureAndCredentialBearingOrigins() {
         assertThrows(IllegalArgumentException::class.java) { SharedBackend("http://example.com", "https://example.com") { "token" } }
         assertThrows(IllegalArgumentException::class.java) { SharedBackend("https://user@example.com", "https://example.com") { "token" } }

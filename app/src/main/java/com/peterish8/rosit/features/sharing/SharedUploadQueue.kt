@@ -233,8 +233,11 @@ class SharedNoteWorker(context: Context, parameters: WorkerParameters) : Corouti
             Result.success(workDataOf("contributionId" to id))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: SharedRequestException) {
-            if (e.reason in setOf("access", "invalid", "account_changed")) Result.failure(workDataOf("reason" to e.reason)) else Result.retry()
-        } catch (_: Exception) { Result.retry() }
+            if (e.reason in terminalUploadErrors) Result.failure(workDataOf("reason" to e.reason))
+            else if (runAttemptCount >= MAX_UPLOAD_RETRIES) Result.failure(workDataOf("reason" to "service")) else Result.retry()
+        } catch (_: Exception) {
+            if (runAttemptCount >= MAX_UPLOAD_RETRIES) Result.failure(workDataOf("reason" to "service")) else Result.retry()
+        }
     }
 }
 
@@ -262,13 +265,17 @@ class SharedUploadWorker(context: Context, parameters: WorkerParameters) : Corou
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: SharedRequestException) {
-            if (e.reason in setOf("access", "quota", "invalid", "expired", "account_changed")) Result.failure(workDataOf("reason" to e.reason)) else Result.retry()
+            if (e.reason in terminalUploadErrors) Result.failure(workDataOf("reason" to e.reason))
+            else if (runAttemptCount >= MAX_UPLOAD_RETRIES) Result.failure(workDataOf("reason" to "service")) else Result.retry()
         } catch (_: Exception) {
             // Keep the private copy and operation ID for a duplicate-safe retry.
-            Result.retry()
+            if (runAttemptCount >= MAX_UPLOAD_RETRIES) Result.failure(workDataOf("reason" to "service")) else Result.retry()
         }
     }
 }
+
+private val terminalUploadErrors = setOf("access", "authentication", "quota", "invalid", "conflict", "expired", "account_changed", "not_configured", "file_unavailable", "file_too_large", "invitation", "not_found")
+private const val MAX_UPLOAD_RETRIES = 5
 
 /** Runs only after WorkManager has durably recorded a successful upload. */
 class SharedUploadCleanupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {

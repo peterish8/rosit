@@ -138,7 +138,10 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
         if (busy) return
         scope.launch {
             busy = true; error = null
-            try { action() } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "Couldn’t complete that. Check your connection and try again." }
+            try { action() } catch (e: CancellationException) { throw e } catch (e: SharedRequestException) { error = sharedErrorMessage(e.reason) }
+            catch (e: IllegalArgumentException) { error = sharedErrorMessage("invalid") }
+            catch (e: java.io.IOException) { error = sharedErrorMessage("network") }
+            catch (_: Exception) { error = sharedErrorMessage("service") }
             finally { busy = false }
         }
     }
@@ -228,11 +231,8 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                             item.state == WorkInfo.State.RUNNING -> "Uploading…"
                             item.state != WorkInfo.State.FAILED && "kind:note" in item.tags -> "Note waiting to sync"
                             item.state != WorkInfo.State.FAILED -> "Waiting to upload"
-                            item.outputData.getString("reason") == "quota" -> "Daily upload limit reached. Try again after midnight UTC."
-                            item.outputData.getString("reason") == "access" -> "You no longer have access to upload here."
-                            item.outputData.getString("reason") == "expired" -> "This upload expired. Start it again using your saved local copy."
                             item.outputData.getString("reason") == "account_changed" -> "Sign in with the account that selected this file."
-                            else -> "Upload needs attention. Your selected file is still on this device."
+                            else -> sharedErrorMessage(item.outputData.getString("reason") ?: "service") + " Your selected file is still on this device."
                         })
                         val operation = item.tags.firstOrNull { it.startsWith("operation:") }?.removePrefix("operation:")
                         if (item.state == WorkInfo.State.FAILED && operation != null) RositTextButton(if (item.outputData.getString("reason") == "expired") "Start upload again" else "Retry upload", { perform {
