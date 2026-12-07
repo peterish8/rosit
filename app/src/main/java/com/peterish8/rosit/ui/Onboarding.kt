@@ -147,15 +147,18 @@ fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit,
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
             0f to Color.Transparent, 0.32f to Color.Transparent, 0.55f to Color(0xE61E181C), 1f to Color(0xF21E181C),
         )))
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val compact = maxHeight < 700.dp || maxWidth < 360.dp
+        val sideBySide = maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.25f
         Column(
-            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = RositSpace.gutter, vertical = RositSpace.s),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = RositSpace.gutter, vertical = RositSpace.xs),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Bottom,
         ) {
             Text(
                 "A place for the little things.",
-                style = MaterialTheme.typography.headlineMedium,
+                style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
@@ -167,14 +170,23 @@ fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(bottom = 12.dp),
             )
-            RositPrimaryButton("Get started", onStart, Modifier.fillMaxWidth().widthIn(max = 280.dp))
+            RositPrimaryButton("Get started", onStart, Modifier.widthIn(max = 280.dp).fillMaxWidth())
             MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color(0xFFF0A9BC), onSurface = Color.White)) {
-            RositTextButton("Skip for now", onSkip)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                RositTextButton("Restore library", onRestore)
-                AppLockEntry(lockEnabled)
+                RositTextButton("Skip for now", onSkip)
+                if (sideBySide) {
+                    Row(Modifier.fillMaxWidth().widthIn(max = 360.dp), horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RositTextButton("Restore library", onRestore, Modifier.weight(1f))
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            AppLockEntry(lockEnabled)
+                        }
+                    }
+                } else {
+                    RositTextButton("Restore library", onRestore)
+                    AppLockEntry(lockEnabled)
+                }
             }
-            }
+        }
         }
     }
 }
@@ -233,7 +245,7 @@ private fun WelcomeMotionGraphic(modifier: Modifier = Modifier) {
     Box(
         modifier
             .background(RositTheme.colors.softSurface)
-            .semantics { contentDescription = "Rosit’s flower appears above the words A place for the little things, photos, notes and voice." },
+            .semantics { contentDescription = "A flower illustration" },
     ) {
         Image(painterResource(poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (!reducedMotion) {

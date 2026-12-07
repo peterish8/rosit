@@ -11,7 +11,7 @@ rosit is a private scrapbook for the photographs, voice notes, conversations, an
 
 This section is the current direction for the next frontend revision. It supersedes conflicting visual examples below; it is a target, not a claim that the current app has been verified. See [the frontend audit and correction plan](docs/ui/FRONTEND-AUDIT-2026-12-07.md) for evidence, priorities and open questions.
 
-**Dreamy, calm, useful.** Give each screen a quiet paper foundation, one clear purpose and one visual focal point. Let a person's own memories provide most of the richness. Use cherry as the main accent, sage sparingly, and illustration as a meaningful accent rather than a repeated decoration. Avoid decorative glow, ornamental cards or animation that makes routine work slower.
+**Dreamy, calm, useful.** Give each screen a soft pink paper foundation, one clear purpose and one visual focal point. Carry the welcome's warm atmosphere into the app with a gentle, static rose wash and fine paper grain in light and dark themes. Keep it low contrast behind text and controls; let photos and writing remain clear. Let a person's own memories provide most of the richness. Use cherry as the main accent, sage sparingly, and illustration as a meaningful accent rather than a repeated decoration. Avoid ornamental cards or animation that makes routine work slower.
 
 ### Hierarchy and composition
 
@@ -74,7 +74,7 @@ The screenshots and photographs above are design references. Product illustratio
 
 - Apply semantic colours through the theme. Reserve the strongest cherry fill for the primary action or selected navigation control. On tinted light cards, use Cocoa Ink where Muted Mauve falls below the text contrast target.
 - Use thin, quiet dividers decoratively. Essential outlines, focus indicators, errors, and selections need their own high-contrast tokens and a non-colour cue. Design goal is at least 4.5:1 for normal text and 3:1 for large text or essential UI boundaries.
-- Use grain sparingly on the welcome illustration, recap cover, and export layouts. Keep grain away from body text, recording controls, and dense lists. Use an occasional low shadow where one paper layer sits over another.
+- Use a quiet paper grain and rose wash on the app background and keep the treatment subordinate to body text, recording controls, and dense lists. Use an occasional low shadow where one paper layer sits over another.
 - Preserve photography's colour and original aspect ratio in the viewer. Cropping is a thumbnail or export decision. Make the export crop visible in its preview.
 
 ## Type, spacing, and components

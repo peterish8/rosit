@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.AndroidViewModel
@@ -61,6 +62,7 @@ import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.design.RositTint
 import com.peterish8.rosit.design.popIn
 import com.peterish8.rosit.design.rememberSystemReducedMotion
+import com.peterish8.rosit.design.rositPaper
 import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
 import com.peterish8.rosit.features.intelligence.ContextualHomePrompt
 import com.peterish8.rosit.features.intelligence.WhatRositKnows
@@ -142,7 +144,9 @@ fun RositGate(
     val reduced = preferences?.reducedMotionOverride == true || rememberSystemReducedMotion()
     RositTheme(darkTheme = dark, reducedMotion = reduced) {
         Surface(Modifier.fillMaxSize(), color = RositTheme.colors.canvas, contentColor = RositTheme.colors.ink) {
-            LockGate(preferences?.appLockEnabled, content)
+            Box(Modifier.fillMaxSize().rositPaper(RositTheme.colors)) {
+                LockGate(preferences?.appLockEnabled, content)
+            }
         }
     }
 }
@@ -309,7 +313,7 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
 
     CompositionLocalProvider(LocalRositSlots provides featureSlots, LocalSelection provides selection) {
     Scaffold(
-        containerColor = RositTheme.colors.canvas,
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             val picked = state.memories.filter { it.id in selection.ids }

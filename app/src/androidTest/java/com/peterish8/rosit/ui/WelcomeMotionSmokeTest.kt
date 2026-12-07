@@ -4,6 +4,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.design.RositTheme
 import org.junit.Rule
 import org.junit.Test
@@ -32,5 +40,34 @@ class WelcomeMotionSmokeTest {
         }
         compose.onNodeWithText("Get started").performClick()
         compose.runOnIdle { assertTrue(continued) }
+    }
+
+    @Test fun compactWelcomeKeepsAllActionsVisible() {
+        compose.setContent {
+            RositTheme(darkTheme = false, reducedMotion = true) {
+                Box(Modifier.size(320.dp, 568.dp)) {
+                    WelcomeScreen(lockEnabled = false, onStart = {}, onSkip = {}, onRestore = {})
+                }
+            }
+        }
+        listOf("Get started", "Skip for now", "Restore library", "Set up App lock").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+        }
+    }
+
+    @Test fun largeTextKeepsAllActionsReachable() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                RositTheme(darkTheme = true, reducedMotion = true) {
+                    Box(Modifier.size(320.dp, 568.dp)) {
+                        WelcomeScreen(lockEnabled = false, onStart = {}, onSkip = {}, onRestore = {})
+                    }
+                }
+            }
+        }
+        listOf("Get started", "Skip for now", "Restore library", "Set up App lock").forEach {
+            compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
+        }
     }
 }
