@@ -1,0 +1,125 @@
+name: Publish Android update
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish signed update
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - name: Validate release configuration
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SHARED_CONVEX_URL: ${{ vars.SHARED_CONVEX_URL }}
+          SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
+        run: |
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS SHARED_CONVEX_URL SHARED_WORKER_URL; do
+            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Release is not configured. Add GitHub secrets/variables: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Choose the next version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          gradle = Path("app/build.gradle.kts").read_text()
+          source_code = int(re.search(r"versionCode\s*=\s*(\d+)", gradle).group(1))
+          source_name = re.search(r'versionName\s*=\s*"([0-9]+(?:\.[0-9]+)+)"', gradle).group(1)
+          latest = json.loads(subprocess.check_output([
+              "gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/latest"
+          ], text=True))
+          latest_name = latest.get("name") or latest["tag_name"]
+          latest_version_match = re.search(r"\d+(?:\.\d+)+", latest_name) or re.search(r"\d+(?:\.\d+)+", latest["tag_name"])
+          latest_version = latest_version_match.group(0)
+          latest_code_match = re.search(r"\(\s*(\d+)\s*\)", latest_name)
+          latest_code = int(latest_code_match.group(1)) if latest_code_match else 0
+
+          def parts(value): return tuple(int(piece) for piece in value.split('.'))
+          if source_code > latest_code and parts(source_name) > parts(latest_version):
+              version, code = source_name, source_code
+          else:
+              numbers = list(parts(latest_version))
+              while len(numbers) < 3: numbers.append(0)
+              numbers[-1] += 1
+              version, code = ".".join(map(str, numbers)), max(source_code, latest_code) + 1
+          print(f"version={version}")
+          print(f"code={code}")
+          print(f"tag=v{version}")
+          PY
+
+      - name: Decode the Android signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/rosit-release.jks"
+
+      - name: Test and build signed release APK
+        env:
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SHARED_CONVEX_URL: ${{ vars.SHARED_CONVEX_URL }}
+          SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease \
+            -PappVersionName='${{ steps.version.outputs.version }}' \
+            -PappVersionCode='${{ steps.version.outputs.code }}' \
+            -PreleaseStoreFile="$RUNNER_TEMP/rosit-release.jks"
+
+      - name: Prepare updater assets
+        id: assets
+        run: |
+          mkdir -p "$RUNNER_TEMP/rosit-release"
+          apk=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unsigned*' -print -quit)
+          test -n "$apk" || { echo '::error::Gradle did not produce a signed APK'; exit 1; }
+          cp "$apk" "$RUNNER_TEMP/rosit-release/rosit.apk"
+          cd "$RUNNER_TEMP/rosit-release"
+          sha256sum rosit.apk > rosit.apk.sha256
+          echo "directory=$RUNNER_TEMP/rosit-release" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '${{ steps.version.outputs.tag }}' \
+            '${{ steps.assets.outputs.directory }}/rosit.apk#rosit.apk' \
+            '${{ steps.assets.outputs.directory }}/rosit.apk.sha256#rosit.apk.sha256' \
+            --title 'rosit ${{ steps.version.outputs.version }} (${{ steps.version.outputs.code }})' \
+            --target main \
+            --notes 'Shared buckets update. Install from Settings → App updates. Changes: https://github.com/${{ github.repository }}/commit/${{ github.sha }}'

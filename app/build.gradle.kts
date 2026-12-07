@@ -7,16 +7,37 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("3").get().toInt()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("1.2.0").get()
+val sharedConvexUrl = providers.gradleProperty("sharedConvexUrl").orElse(providers.environmentVariable("SHARED_CONVEX_URL")).orElse("").get()
+val sharedWorkerUrl = providers.gradleProperty("sharedWorkerUrl").orElse(providers.environmentVariable("SHARED_WORKER_URL")).orElse("").get()
+val releaseStoreFile = providers.gradleProperty("releaseStoreFile").orNull
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val releaseStorePassword = providers.environmentVariable("ANDROID_STORE_PASSWORD").orNull
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+val canSignRelease = releaseStoreFile != null && releaseKeyAlias != null && releaseStorePassword != null && releaseKeyPassword != null
+
 android {
     namespace = "com.peterish8.rosit"
     compileSdk = 36
+
+    signingConfigs {
+        if (canSignRelease) {
+            create("automation") {
+                storeFile = file(checkNotNull(releaseStoreFile))
+                keyAlias = checkNotNull(releaseKeyAlias)
+                storePassword = checkNotNull(releaseStorePassword)
+                keyPassword = checkNotNull(releaseKeyPassword)
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.peterish8.rosit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -28,9 +49,9 @@ android {
         // No signingConfig on purpose: assembleRelease emits an unsigned APK that is
         // zipaligned and signed outside the repository with apksigner.
         release {
-            // Production endpoints must be explicitly supplied before enabling sharing in a release.
-            buildConfigField("String", "SHARED_CONVEX_URL", "\"\"")
-            buildConfigField("String", "SHARED_WORKER_URL", "\"\"")
+            buildConfigField("String", "SHARED_CONVEX_URL", "\"$sharedConvexUrl\"")
+            buildConfigField("String", "SHARED_WORKER_URL", "\"$sharedWorkerUrl\"")
+            if (canSignRelease) signingConfig = signingConfigs.getByName("automation")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
