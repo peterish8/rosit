@@ -1,6 +1,6 @@
 # Android update releases
 
-Pushes to `main` run Android validation. The signed-release workflow is manual only because the new Rosit keystore could not be unlocked with the saved password. For the current test line, local debug builds are published to GitHub Releases with a checksum. Keep using the same Windows Android debug keystore for each test update; never copy another app's key or commit signing material.
+Pushes to `main` run Android validation. Run **Publish Android update** manually from `main` to build and inspect a production candidate. Enable **Publish the verified production APK to GitHub Releases** after checking the candidate on a device and verifying the production backend.
 
 Build a test APK from PowerShell at the repository root:
 
@@ -9,10 +9,10 @@ Build a test APK from PowerShell at the repository root:
 Get-FileHash app/build/outputs/apk/debug/app-debug.apk -Algorithm SHA256
 ```
 
-The APK is signed by the local Android debug key at `$env:USERPROFILE\.android\debug.keystore`. Android accepts an update only when its signer matches the installed app. The local debug key is not a production release key and only matches builds signed by this same workstation key. A production release requires a dedicated Rosit key that is known to unlock, has a protected backup, and is used for every production APK.
+The test APK is signed by the local Android debug key at `$env:USERPROFILE\.android\debug.keystore`. GitHub releases 1.1.0 through 1.3.0 use that test certificate. The original production key signs v1.0.0 and the production update line. Android requires the installed version and its update to share a signer.
 
-The latest test configuration targets the development Convex deployment and development media Worker. It is not a production service configuration. The client-facing service origins are embedded in the APK; B2 credentials stay only in the backend Worker. Do not publish B2 keys or Google client secrets.
+The test build targets development Convex and media Worker deployments. The build embeds the public origins. Keep the B2 application key in the Worker and configure a dedicated private bucket for production.
 
-The app checks the latest GitHub Release from **Settings → App updates** and validates the APK checksum before handing it to Android. Before replacing v1.1 with the new signer, export an encrypted library archive from **Settings → Backup and restore**, save the `.rosit` file and recovery password, install the new test APK fresh, and restore the archive.
+The app checks the latest GitHub Release from **Settings → App updates**, verifies the published checksum if advertised, and checks the APK signer before opening Android’s installer. To move from the 1.1–1.3 test line to the production signer, export an encrypted library archive from **Settings → Backup and restore**. Keep the `.rosit` file and recovery password, and verify that the archive restores on a spare device before uninstalling the test build.
 
-`.github/workflows/release.yml` remains available for `workflow_dispatch` after a valid dedicated signing key is configured in GitHub Actions secrets. Configure `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS`; configure `SHARED_CONVEX_URL` and `SHARED_WORKER_URL` as repository variables only for a release intended to use those origins.
+`.github/workflows/release.yml` reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS` from Actions secrets. It verifies the resulting APK against the `ANDROID_SIGNER_SHA256` repository variable. Set `SHARED_CONVEX_URL` and `SHARED_WORKER_URL` to the production origins, and register the production certificate SHA-1 for the Android OAuth client in the same Google project as the configured web client. Before publication, check sign-in, membership changes, photo and voice playback, the storage cleanup schedule, and an install or upgrade from the resulting APK.

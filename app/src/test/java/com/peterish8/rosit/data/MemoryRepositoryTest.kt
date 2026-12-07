@@ -78,6 +78,26 @@ class MemoryRepositoryTest {
         assets.forEach { asset -> assertNotNull(repo.assetFile(asset.id)) }
     }
 
+    @Test fun rejectedSaveRetainsDraftPhotoThroughReconciliationAndRetry() = runBlocking {
+        val source = File(context.cacheDir, "retry.png").apply { writeBytes(byteArrayOf(2, 6, 9)) }
+        val store = PrivateMediaStore(context)
+        val photo = store.stage(context.contentResolver, Uri.fromFile(source), "image/png")
+        val draft = MemoryDraft(title = "Photo to keep", media = listOf(photo), bucketIds = setOf("removed-bucket"))
+        repo.saveDraft(draft)
+
+        val rejected = runCatching { repo.save(draft) }
+
+        assertTrue(rejected.isFailure)
+        assertTrue(repo.timeline().isEmpty())
+        repo.reconcileMedia()
+        val recovered = repo.recoveredDraftsWithMedia().single().draft
+        assertArrayEquals(source.readBytes(), store.stagedFile(photo.stagingId).readBytes())
+        val receipt = repo.save(recovered.copy(bucketIds = emptySet()))
+        val asset = repo.memory(receipt.memoryId)!!.assets.single()
+        assertArrayEquals(source.readBytes(), repo.assetFile(asset.id)!!.readBytes())
+        assertFalse(store.stagedFile(photo.stagingId).exists())
+    }
+
     @Test fun filingSeveralMemoriesIntoTwoBucketsLandsTogether() = runBlocking {
         val trip = repo.createBucket("Trip")
         val family = repo.createBucket("Family")
@@ -172,6 +192,33 @@ class MemoryRepositoryTest {
         assertEquals(setOf(receipt.memoryId, imported.id), restored.excludedMemoryIds)
         assertEquals(setOf(person.id, importedPerson.id), restored.excludedPersonIds)
         assertEquals(setOf("local topic"), restored.preferredTopics)
+    }
+
+    @Test fun additiveRestoreLeavesBothPhotoDraftsWithIndependentStagingAndSaveIdentity() = runBlocking {
+        val source = File(context.cacheDir, "backup-draft.png").apply { writeBytes(byteArrayOf(7, 4, 11)) }
+        val store = PrivateMediaStore(context)
+        val photo = store.stage(context.contentResolver, Uri.fromFile(source), "image/png")
+        val person = repo.createPerson("Mina")
+        val original = MemoryDraft(title = "Imported draft", media = listOf(photo), personIds = setOf(person.id))
+        repo.saveDraft(original)
+        val backup = File(context.cacheDir, "draft-additive.rositbackup")
+        EncryptedBackup(context, db).export(backup, "a long recovery phrase".toCharArray())
+        repo.saveDraft(original.copy(title = "Local draft"))
+        db.openHelper.writableDatabase.execSQL("UPDATE people SET name='Local person' WHERE id=?", arrayOf(person.id))
+
+        EncryptedBackup(context, db).restore(backup, "a long recovery phrase".toCharArray(), RestoreMode.ADDITIVE)
+
+        val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.associateBy { it.title }
+        val local = drafts.getValue("Local draft")
+        val imported = drafts.getValue("Imported draft")
+        val importedStage = imported.media.single().stagingId
+        assertNotEquals(local.clientSaveId, imported.clientSaveId)
+        assertNotEquals(photo.stagingId, importedStage)
+        assertEquals(setOf(repo.people().single { it.name == "Mina" }.id), imported.personIds)
+        repo.save(local)
+        assertArrayEquals(source.readBytes(), store.stagedFile(importedStage).readBytes())
+        repo.save(imported)
+        assertEquals(setOf("Local draft", "Imported draft"), repo.timeline().map { it.title }.toSet())
     }
 
     @Test fun draftsRecoverTheirStagedMediaAndAutosaveUpdatesExistingDraft() = runBlocking {

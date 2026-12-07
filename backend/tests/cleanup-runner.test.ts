@@ -5,7 +5,7 @@ const candidate = (id: string) => ({ mediaId: id, sha256: "a".repeat(64), sweepA
 
 test("records only complete purges, isolates failures, and bounds work", async () => {
   const items = Array.from({ length: 12 }, (_, i) => candidate(`abcdefghijklmnop${i.toString().padStart(2, "0")}`));
-  const record = vi.fn(async (_item: { mediaId: string; sha256: string; sweepAt: number }) => true);
+  const record = vi.fn(async (_item: { mediaId: string; sha256: string; sweepAt: number }, _complete: boolean) => true);
   const purge = vi.fn(async (key: string) => {
     if (key.includes("abcdefghijklmnop00")) return { deleted: 2, complete: false };
     if (key.includes("abcdefghijklmnop01")) throw new Error("storage unavailable");
@@ -13,8 +13,10 @@ test("records only complete purges, isolates failures, and bounds work", async (
   });
   expect(await runCleanup({ retire: async () => 3, due: async () => items, purge, record })).toEqual({ retired: 3, swept: 8, incomplete: 1, failed: 1 });
   expect(purge).toHaveBeenCalledTimes(10);
-  expect(record).toHaveBeenCalledTimes(8);
-  expect(record.mock.calls.every(([item]) => item.mediaId !== items[0].mediaId && item.mediaId !== items[1].mediaId)).toBe(true);
+  expect(record).toHaveBeenCalledTimes(10);
+  expect(record).toHaveBeenCalledWith(items[0], false);
+  expect(record).toHaveBeenCalledWith(items[1], false);
+  expect(record).toHaveBeenCalledWith(items[2], true);
 });
 
 test("malformed candidates cannot reach object deletion", async () => {

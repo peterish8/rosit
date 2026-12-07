@@ -27,7 +27,9 @@ import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositTextButton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LibraryFolderScreen(restore: Boolean, onDone: () -> Unit, onBack: () -> Unit) {
@@ -41,12 +43,24 @@ fun LibraryFolderScreen(restore: Boolean, onDone: () -> Unit, onBack: () -> Unit
     var info by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                folder = uri
-                error = null
-                info = if (LibraryFolderBackup.containsRecoveryCopy(context, uri)) "An encrypted rosit recovery copy is in this folder." else "No rosit recovery copy was found in this folder."
-            } catch (_: Exception) { error = "Android couldn’t grant access to that folder. Choose another folder." }
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    val hasCopy = withContext(Dispatchers.IO) {
+                        context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        LibraryFolderBackup.containsRecoveryCopy(context, uri)
+                    }
+                    folder = uri
+                    info = if (hasCopy) "An encrypted rosit recovery copy is in this folder." else "No rosit recovery copy was found in this folder."
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error = "Android couldn’t open that folder. Choose another folder."
+                } finally {
+                    busy = false
+                }
+            }
         }
     }
 

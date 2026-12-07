@@ -2,6 +2,17 @@
 
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
+## Production audit 2026-12-07
+
+| Gate | Evidence | Result |
+| --- | --- | --- |
+| Original signing key | Certificates from downloaded APKs and a locally signed 1.3.1 candidate | The candidate uses the original v1.0.0 key. v1.1.0 and v1.3.0 use the workstation test key. |
+| Signed upgrade | API 35 emulator, local 1.3.1 candidate over the published v1.0.0 release | Android accepted the in-place upgrade and the test note remained visible. The test used synthetic app data. |
+| Backup and restore | Release-variant repository and archive tests, API 35 document picker | Tests cover staged-media retry, restored drafts and archive compatibility. The API 35 candidate wrote its encrypted recovery copy to the selected Documents folder. |
+| Production metadata | Convex deployment and live anonymous request | Deployment succeeded and rejected anonymous bucket access with the expected application error. |
+| Backend validation | `npm run typecheck`, `npm test`, `npm audit --omit=dev`, Worker dry run | Passed. Backend tests cover retirement, incomplete retry and membership checks. |
+| Media, sign-in and publication | Live production review | Pending a private production B2 bucket and scoped key, production Worker deployment, and a signed two-account test. |
+
 ## Current status 2026-12-07
 
 | Gate | Evidence | Result |

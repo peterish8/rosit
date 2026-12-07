@@ -5,6 +5,7 @@ import { mutation, query } from "./_generated/server";
 // access; the separate grace period is for requests already in flight.
 const retention = 7 * 86400000;
 const grace = 86400000;
+const retryDelay = 3600000;
 const batch = 50;
 function requireGateway(secret: string) {
   const expected = process.env.MEDIA_GATEWAY_SECRET;
@@ -55,16 +56,20 @@ export const due = query({
   },
 });
 
-/** Record one completed sweep, retaining a tombstone for later audits. */
+/** Rotate unfinished sweeps behind the other due work and retain completed tombstones. */
 export const recordSweep = mutation({
-  args: { gatewaySecret: v.string(), mediaId: v.id("mediaUploads"), sweepAt: v.number() }, returns: v.boolean(),
-  handler: async (ctx, { gatewaySecret, mediaId, sweepAt }) => {
+  args: { gatewaySecret: v.string(), mediaId: v.id("mediaUploads"), sweepAt: v.number(), complete: v.optional(v.boolean()) }, returns: v.boolean(),
+  handler: async (ctx, { gatewaySecret, mediaId, sweepAt, complete = true }) => {
     requireGateway(gatewaySecret);
     const media = await ctx.db.get(mediaId);
     const now = Date.now();
     if (!media || media.retiredAt === undefined || media.retiredAt > now - grace || media.nextSweepAt !== sweepAt || sweepAt > now || media.attached) return false;
     const reference = await ctx.db.query("contributions").withIndex("by_media", q => q.eq("mediaKey", mediaId)).first();
     if (reference) return false;
+    if (!complete) {
+      await ctx.db.patch(mediaId, { nextSweepAt: now + retryDelay });
+      return true;
+    }
     const count = (media.sweepCount ?? 0) + 1;
     await ctx.db.patch(mediaId, { sweepCount: count, nextSweepAt: count >= 7 ? undefined : now + grace });
     return true;

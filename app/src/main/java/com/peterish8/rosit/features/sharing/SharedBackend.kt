@@ -121,13 +121,14 @@ class SharedBackend(
         val payload = JSONObject().put("path", path).put("args", args).put("format", "json").toString().toByteArray(Charsets.UTF_8)
         val response = JSONObject(request("$convex/api/$kind", "POST", token(), "application/json", payload).toString(Charsets.UTF_8))
         if (response.optString("status") != "success") {
-            val message = response.optString("errorMessage")
+            val message = response.optString("errorData").ifBlank { response.optString("errorMessage") }
             val reason = when {
                 "Daily shared upload limit reached" in message -> "quota"
                 "Upload expired" in message -> "expired"
                 "Invitation unavailable" in message || "Invalid invitation" in message || "Invite already exists" in message -> "invitation"
                 "Operation ID conflict" in message -> "conflict"
-                "Access denied" in message || "Sign in required" in message -> "access"
+                "Sign in required" in message -> "authentication"
+                "Access denied" in message -> "access"
                 "Invalid" in message || "Upload incomplete" in message || "Cannot remove owner" in message || "Owner cannot leave" in message -> "invalid"
                 else -> "service"
             }

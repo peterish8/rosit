@@ -7,6 +7,9 @@ import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.time.MonthDay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -16,19 +19,11 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.security.SecureRandom
 import java.util.Base64
-import javax.crypto.CipherInputStream
-import javax.crypto.CipherOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.crypto.AEADBadTagException
-import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 
 enum class RestoreMode { ADDITIVE, REPLACE_LIBRARY }
 
@@ -45,39 +40,65 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
 
     suspend fun export(destination: File, recoveryPassword: CharArray): Unit = withContext(Dispatchers.IO) {
         require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Use at least $MIN_PASSWORD_CHARS characters for the recovery password" }
-        val sqlite = db.openHelper.readableDatabase
-        val json = JSONObject().put("format", FORMAT_VERSION).put("tables", JSONObject().also { all ->
-            tables.forEach { table -> all.put(table, readTable(sqlite, table)) }
-        }).put("resurfacingExclusions", readResurfacingExclusions(sqlite))
         val temp = File(context.cacheDir, "rosit-backup-${newId()}.zip")
         try {
-          PrivateMediaStore.mediaWriteLock.withLock {
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zip ->
-                zip.putNextEntry(ZipEntry("data.json")); zip.write(json.toString().toByteArray(Charsets.UTF_8)); zip.closeEntry()
-                val referenced = sqlite.query("SELECT relativePath FROM assets").use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-                referenced.forEach { relative ->
-                    val file = media.file(relative)
-                    require(file.isFile) { "A library file is missing; repair media before creating a backup" }
-                    zip.putNextEntry(ZipEntry("media/$relative")); FileInputStream(file).use { it.copyTo(zip) }; zip.closeEntry()
+            PrivateMediaStore.mediaWriteLock.withLock {
+                val payload = db.withTransaction {
+                    val sqlite = db.openHelper.readableDatabase
+                    val snapshot = JSONObject()
+                    tables.forEach { table -> snapshot.put(table, readTable(sqlite, table)) }
+                    JSONObject().put("format", FORMAT_VERSION)
+                        .put("tables", snapshot)
+                        .put("resurfacingExclusions", readResurfacingExclusions(sqlite))
                 }
-                val stages = sqlite.query("SELECT stagingId FROM draft_assets UNION SELECT stagingId FROM import_items WHERE stagingId IS NOT NULL").use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }.distinct()
-                stages.forEach { id ->
-                    val file = media.stagedFile(id)
-                    if (file.isFile) { zip.putNextEntry(ZipEntry("staging/$id.part")); FileInputStream(file).use { it.copyTo(zip) }; zip.closeEntry() }
+                val snapshot = payload.getJSONObject("tables")
+                val metadata = payload.toString().toByteArray(Charsets.UTF_8)
+                var archiveBytes = metadata.size.toLong()
+                require(archiveBytes <= MAX_RESTORE_BYTES) { "Backup is too large" }
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zip ->
+                    fun addFile(path: String, file: File) {
+                        archiveBytes += file.length()
+                        require(archiveBytes <= MAX_RESTORE_BYTES) { "Backup is too large" }
+                        zip.putNextEntry(ZipEntry(path))
+                        FileInputStream(file).use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                    zip.putNextEntry(ZipEntry("data.json"))
+                    zip.write(metadata)
+                    zip.closeEntry()
+                    snapshot.columnValues("assets", "relativePath").forEach { relative ->
+                        val file = media.file(relative)
+                        require(file.isFile) { "A library file is missing; repair media before creating a backup" }
+                        addFile("media/$relative", file)
+                    }
+                    val stages = snapshot.columnValues("draft_assets", "stagingId") +
+                        snapshot.columnValues("import_items", "stagingId")
+                    stages.forEach { id ->
+                        val file = media.stagedFile(id)
+                        if (file.isFile) addFile("staging/$id.part", file)
+                    }
                 }
             }
-            encrypt(temp, destination, recoveryPassword)
-          }
+            BackupArchive.encrypt(temp, destination, recoveryPassword)
         } finally { temp.delete(); recoveryPassword.fill('\u0000') }
+    }
+
+    private fun JSONObject.columnValues(table: String, column: String): Set<String> {
+        val rows = getJSONArray(table)
+        return buildSet {
+            for (index in 0 until rows.length()) {
+                val row = rows.getJSONObject(index)
+                if (!row.isNull(column)) add(row.getString(column))
+            }
+        }
     }
 
     suspend fun restore(backup: File, recoveryPassword: CharArray, mode: RestoreMode): Unit = withContext(Dispatchers.IO) {
         require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Recovery password is too short" }
         val unpack = File(context.cacheDir, "rosit-restore-${newId()}").apply { mkdirs() }
-        val createdFiles = mutableListOf<File>()
         try {
             val archive = File(unpack, "archive.zip")
-            decrypt(backup, archive, recoveryPassword)
+            BackupArchive.decrypt(backup, archive, recoveryPassword)
             val data = File(unpack, "data.json")
             val extracted = mutableListOf<File>()
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
@@ -109,45 +130,74 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             validateFiles(stored, extracted)
             val importedExclusions = payload.optJSONObject("resurfacingExclusions")?.let(::decodeResurfacingExclusions)
             val legacyHiddenDays = readHiddenDays(stored)
-            var restoredIds = emptyMap<String, String>()
-          PrivateMediaStore.mediaWriteLock.withLock {
-            extracted.filter { it.path.contains(File.separator + "media" + File.separator) }.forEach { source ->
-                val relative = source.relativeTo(File(unpack, "media")).invariantSeparatorsPath
-                val target = media.file(relative)
-                if (!target.exists()) { target.parentFile?.mkdirs(); source.copyTo(target); createdFiles += target }
-                else require(PrivateMediaStore.sha256(target) == PrivateMediaStore.sha256(source)) { "A media file conflicts with current library data" }
-            }
-            extracted.filter { it.path.contains(File.separator + "staging" + File.separator) }.forEach { source ->
-                val id = source.name.removeSuffix(".part")
-                val target = media.stagedFile(id)
-                if (!target.exists()) { media.restoreStage(id, source); createdFiles += target }
-            }
-            db.withTransaction {
-                val sqlite = db.openHelper.writableDatabase
-                if (mode == RestoreMode.REPLACE_LIBRARY) deleteOrder.forEach { sqlite.execSQL("DELETE FROM $it") }
-                val idMap = if (mode == RestoreMode.ADDITIVE) buildAdditiveIdMap(sqlite, stored) else emptyMap()
-                restoredIds = idMap
-                val ownKeepsakes = keepsakesValue(sqlite)
-                insertOrder.forEach { table ->
-                    val rows = stored.getJSONArray(table)
-                    for (i in 0 until rows.length()) {
-                        val row = JSONObject(rows.getJSONObject(i).toString())
-                        if (mode == RestoreMode.ADDITIVE) remapRow(table, row, idMap)
-                        val result = sqlite.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, row.toContentValues())
-                        if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
+            val stageIds = if (mode == RestoreMode.ADDITIVE) {
+                (stored.columnValues("draft_assets", "stagingId") + stored.columnValues("import_items", "stagingId"))
+                    .associateWith { newId() }
+            } else emptyMap()
+            val mediaRoot = File(unpack, "media")
+            val stageRoot = File(unpack, "staging")
+            val restoreContext = currentCoroutineContext()
+            PrivateMediaStore.mediaWriteLock.withLock {
+                // Observe an unambiguous Room commit before deciding which files can be discarded.
+                withContext(NonCancellable) {
+                    val createdFiles = mutableListOf<File>()
+                    val exclusions = try {
+                        extracted.filter { it.toPath().startsWith(mediaRoot.toPath()) }.forEach { source ->
+                            restoreContext.ensureActive()
+                            val target = media.file(source.relativeTo(mediaRoot).invariantSeparatorsPath)
+                            if (!target.exists()) {
+                                media.publishCopy(source, target)
+                                createdFiles += target
+                            } else {
+                                require(PrivateMediaStore.sha256(target) == PrivateMediaStore.sha256(source)) {
+                                    "A media file conflicts with current library data"
+                                }
+                            }
+                        }
+                        extracted.filter { it.toPath().startsWith(stageRoot.toPath()) }.forEach { source ->
+                            restoreContext.ensureActive()
+                            val originalId = source.name.removeSuffix(".part")
+                            val id = stageIds[originalId] ?: originalId
+                            val target = media.stagedFile(id)
+                            if (!target.exists()) {
+                                media.restoreStage(id, source)
+                                createdFiles += target
+                            } else {
+                                require(PrivateMediaStore.sha256(target) == PrivateMediaStore.sha256(source)) {
+                                    "A staged file conflicts with current library data"
+                                }
+                            }
+                        }
+                        restoreContext.ensureActive()
+                        db.withTransaction {
+                            val sqlite = db.openHelper.writableDatabase
+                            if (mode == RestoreMode.REPLACE_LIBRARY) deleteOrder.forEach { sqlite.execSQL("DELETE FROM $it") }
+                            val idMap = if (mode == RestoreMode.ADDITIVE) buildAdditiveIdMap(sqlite, stored) else emptyMap()
+                            val ownKeepsakes = keepsakesValue(sqlite)
+                            insertOrder.forEach { table ->
+                                val rows = stored.getJSONArray(table)
+                                for (i in 0 until rows.length()) {
+                                    val row = rows.getJSONObject(i)
+                                    if (mode == RestoreMode.ADDITIVE) remapRow(table, row, idMap, stageIds)
+                                    val result = sqlite.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, row.toContentValues())
+                                    if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
+                                }
+                            }
+                            if (mode == RestoreMode.ADDITIVE) mergePostcards(sqlite, stored, ownKeepsakes, idMap)
+                            sqlite.query("PRAGMA foreign_key_check").use {
+                                check(!it.moveToFirst()) { "Backup contains inconsistent library relationships" }
+                            }
+                            restoredExclusions(sqlite, importedExclusions, idMap, mode, legacyHiddenDays)
+                        }
+                    } catch (e: Exception) {
+                        createdFiles.forEach(File::delete)
+                        throw e
                     }
+                    ResurfacingExclusionStore(context).update(exclusions)
                 }
-                if (mode == RestoreMode.ADDITIVE) mergePostcards(sqlite, stored, ownKeepsakes, idMap)
-                val fk = sqlite.query("PRAGMA foreign_key_check")
-                try { check(!fk.moveToFirst()) { "Backup contains inconsistent library relationships" } } finally { fk.close() }
             }
-          }
-            mergeResurfacingExclusions(importedExclusions, restoredIds, mode, legacyHiddenDays)
         } catch (e: AEADBadTagException) {
             throw IllegalArgumentException("The recovery password is incorrect or the backup was damaged", e)
-        } catch (e: Exception) {
-            createdFiles.forEach(File::delete)
-            throw e
         } finally { recoveryPassword.fill('\u0000'); unpack.deleteRecursively() }
     }
 
@@ -225,12 +275,13 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         return (0 until length()).mapNotNull { index -> optString(index).takeIf { it.isNotBlank() && it != "null" } }.toSet()
     }
 
-    private fun mergeResurfacingExclusions(
+    private fun restoredExclusions(
+        sqlite: SupportSQLiteDatabase,
         imported: ResurfacingExclusions?,
         idMap: Map<String, String>,
         mode: RestoreMode,
         legacyHiddenDays: Set<MonthDay>,
-    ) {
+    ): ResurfacingExclusions {
         val store = ResurfacingExclusionStore(context)
         val current = store.current()
         val mapped = imported?.let { exclusions ->
@@ -245,10 +296,9 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             mapped != null -> mapped
             else -> current.copy(days = current.days + legacyHiddenDays)
         }
-        val sqlite = db.openHelper.readableDatabase
         val validMemories = sqlite.query("SELECT id FROM memories").use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
         val validPeople = sqlite.query("SELECT id FROM people").use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
-        store.update(combined.copy(memoryIds = combined.memoryIds intersect validMemories, personIds = combined.personIds intersect validPeople))
+        return combined.copy(memoryIds = combined.memoryIds intersect validMemories, personIds = combined.personIds intersect validPeople)
     }
     private fun Cursor.toJson(): JSONObject = JSONObject().also { row ->
         for (i in 0 until columnCount) when (getType(i)) {
@@ -317,8 +367,15 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         return ids
     }
 
-    private fun remapRow(table: String, row: JSONObject, ids: Map<String, String>) {
+    private fun remapRow(table: String, row: JSONObject, ids: Map<String, String>, stageIds: Map<String, String>) {
         fun remap(column: String) { if (!row.isNull(column)) row.put(column, ids[row.getString(column)] ?: row.getString(column)) }
+        fun remapStagingId() {
+            if (!row.isNull("stagingId")) {
+                val id = row.getString("stagingId")
+                row.put("stagingId", stageIds[id] ?: id)
+            }
+        }
+        val previousDraftId = if (table == "drafts") row.getString("id") else null
         when (table) {
             "buckets", "people", "tags", "assets", "memories", "drafts", "import_batches" -> remap("id")
         }
@@ -328,41 +385,25 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             "memory_buckets" -> { remap("memoryId"); remap("bucketId") }
             "memory_people" -> { remap("memoryId"); remap("personId") }
             "memory_tags" -> { remap("memoryId"); remap("tagId") }
-            "draft_assets" -> remap("draftId")
+            "drafts" -> {
+                if (previousDraftId != row.getString("id")) row.put("clientSaveId", newId())
+                listOf("bucketIdsCsv", "peopleIdsCsv", "tagIdsCsv").forEach { column ->
+                    val remapped = row.optString(column).split(',').filter(String::isNotBlank)
+                        .joinToString(",") { ids[it] ?: it }
+                    row.put(column, remapped)
+                }
+            }
+            "draft_assets" -> { remap("draftId"); remapStagingId() }
             "save_receipts" -> remap("memoryId")
-            "import_items" -> remap("batchId")
+            "import_items" -> { remap("batchId"); remapStagingId() }
         }
     }
     private fun nullableString(row: JSONObject, key: String): String? = if (row.isNull(key)) null else row.getString(key)
 
-    private fun encrypt(source: File, destination: File, password: CharArray) {
-        val random = SecureRandom(); val salt = ByteArray(16).also(random::nextBytes); val nonce = ByteArray(12).also(random::nextBytes)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce)) }
-        FileOutputStream(destination).use { raw ->
-            raw.write(MAGIC); raw.write(salt); raw.write(nonce)
-            CipherOutputStream(BufferedOutputStream(raw), cipher).use { encrypted -> FileInputStream(source).use { it.copyTo(encrypted) } }
-        }
-    }
-    private fun decrypt(source: File, destination: File, password: CharArray) {
-        FileInputStream(source).use { raw ->
-            val magic = ByteArray(MAGIC.size); require(raw.read(magic) == magic.size && magic.contentEquals(MAGIC)) { "Not a Rosit backup" }
-            val salt = ByteArray(16); val nonce = ByteArray(12)
-            require(raw.read(salt) == salt.size && raw.read(nonce) == nonce.size) { "Backup header is incomplete" }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, derive(password, salt), GCMParameterSpec(128, nonce)) }
-            CipherInputStream(BufferedInputStream(raw), cipher).use { input -> FileOutputStream(destination).use { out -> input.copyTo(out) } }
-        }
-    }
-    private fun derive(password: CharArray, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(password, salt, PBKDF2_ITERATIONS, 256)
-        return try { SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES") } finally { spec.clearPassword() }
-    }
-
     companion object {
         const val MIN_PASSWORD_CHARS = 10
         private const val FORMAT_VERSION = 1
-        private const val PBKDF2_ITERATIONS = 310_000
         private const val MAX_RESTORE_BYTES = 2L * 1024 * 1024 * 1024
         private const val BLOB_MARKER = "__rosit_blob__"
-        private val MAGIC = byteArrayOf('R'.code.toByte(), 'O'.code.toByte(), 'S'.code.toByte(), 'I'.code.toByte(), 'T'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte(), 1)
     }
 }

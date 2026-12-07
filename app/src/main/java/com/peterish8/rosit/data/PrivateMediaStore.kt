@@ -54,21 +54,11 @@ class PrivateMediaStore(context: Context) {
         val destination = File(media, "${item.sha256}.${extension(item.mimeType)}")
         if (destination.exists()) {
             require(destination.length() == item.byteCount && sha256(destination) == item.sha256) { "Existing media file is corrupt" }
-            source.delete(); destination
-        }
-        else {
+        } else {
             require(source.isFile && source.length() == item.byteCount && sha256(source) == item.sha256) { "Staged media is missing or corrupt" }
-            if (!source.renameTo(destination)) {
-                val temporary = File(media, ".${item.sha256}.${newId()}.tmp")
-                try {
-                    FileInputStream(source).use { input -> FileOutputStream(temporary).use { output -> input.copyTo(output); output.fd.sync() } }
-                    require(temporary.length() == item.byteCount && sha256(temporary) == item.sha256) { "Staged media copy failed integrity validation" }
-                    check(temporary.renameTo(destination)) { "Could not finalize media file" }
-                    source.delete()
-                } finally { temporary.delete() }
-            }
-            destination
+            publishCopy(source, destination)
         }
+        destination
     }
 
     fun file(relativePath: String): File {
@@ -80,9 +70,28 @@ class PrivateMediaStore(context: Context) {
     fun relativePath(file: File): String = root.toPath().relativize(file.canonicalFile.toPath()).toString().replace('\\', '/')
     fun discardStage(id: String) { File(staging, "$id.part").delete() }
     fun stagedFile(id: String): File = File(staging, "$id.part")
-    suspend fun restoreStage(id: String, source: File): Unit = withContext(Dispatchers.IO) {
+    internal fun restoreStage(id: String, source: File) {
         require(id.matches(Regex("[0-9a-fA-F-]{36}"))) { "Invalid staging identifier" }
-        source.copyTo(stagedFile(id), overwrite = true)
+        publishCopy(source, stagedFile(id))
+    }
+
+    /** Publishes a complete file while leaving its source available to the caller. */
+    internal fun publishCopy(source: File, destination: File) {
+        val directory = checkNotNull(destination.parentFile)
+        directory.mkdirs()
+        val temporary = File(directory, ".${newId()}.tmp")
+        try {
+            FileInputStream(source).use { input ->
+                FileOutputStream(temporary).use { output ->
+                    input.copyTo(output)
+                    output.fd.sync()
+                }
+            }
+            check(temporary.length() == source.length()) { "Media copy is incomplete" }
+            check(temporary.renameTo(destination)) { "Could not finalize media file" }
+        } finally {
+            temporary.delete()
+        }
     }
 
     suspend fun reconcile(referencedPaths: Set<String>, retainedStageIds: Set<String>): Unit = withContext(Dispatchers.IO) {

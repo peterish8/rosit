@@ -225,8 +225,7 @@ class SharedNoteWorker(context: Context, parameters: WorkerParameters) : Corouti
             val note = withContext(Dispatchers.IO) { file.readText(Charsets.UTF_8) }
             if (note.isBlank() || note.length > 10000) return Result.failure(workDataOf("reason" to "invalid"))
             val service = SharedService(SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) {
-                if (account.currentUser?.uid != uid) throw SharedRequestException("account_changed")
-                account.idToken()
+                account.idToken(uid)
             })
             val id = service.addNote(bucket, note, operation)
             Result.success(workDataOf("contributionId" to id))
@@ -256,8 +255,7 @@ class SharedUploadWorker(context: Context, parameters: WorkerParameters) : Corou
         return try {
             val bytes = withContext(Dispatchers.IO) { file.readBytes() }
             val client = SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) {
-                if (account.currentUser?.uid != uid) throw SharedRequestException("account_changed")
-                account.idToken()
+                account.idToken(uid)
             }
             val contributionId = client.upload(bucket, mime, bytes, operation)
             Result.success(workDataOf("contributionId" to contributionId))

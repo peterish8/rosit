@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import schema from "../convex/schema";
 import { api } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
 import { purgeVersionBatch } from "../worker/b2-cleanup";
 import { runCleanup } from "../worker/cleanup-runner";
 
@@ -11,7 +12,7 @@ const modules = import.meta.glob("../convex/**/*.ts");
 const retire = makeFunctionReference<"mutation", any, number>("cleanup:retireExpired");
 const due = makeFunctionReference<"query", any, Array<{ mediaId: string; sha256: string; sweepAt: number }>>("cleanup:due");
 const record = makeFunctionReference<"mutation", any, boolean>("cleanup:recordSweep");
-const prepare = makeFunctionReference<"mutation", any, any>("media:prepare");
+const prepare = makeFunctionReference<"mutation", any, Id<"mediaUploads">>("media:prepare");
 
 test("cleanup resumes bounded version batches and only records a finished sweep", async () => {
   const t = convexTest(schema, modules);
@@ -37,10 +38,16 @@ test("cleanup resumes bounded version batches and only records a finished sweep"
       retire: () => t.mutation(retire, { gatewaySecret: "test-secret" }),
       due: async () => (await t.query(due, { gatewaySecret: "test-secret" })).map(item => ({ ...item, mediaId: wireId })),
       purge: (target: string) => purgeVersionBatch(post, "1234567890abcdef12345678", target),
-      record: (item: { sweepAt: number }) => t.mutation(record, { gatewaySecret: "test-secret", mediaId, sweepAt: item.sweepAt }),
+      record: (item: { sweepAt: number }, complete: boolean) => t.mutation(record, { gatewaySecret: "test-secret", mediaId, sweepAt: item.sweepAt, complete }),
     };
     expect(await runCleanup(ops)).toMatchObject({ incomplete: 1, swept: 0, failed: 0 });
     expect(versions).toEqual(["v3"]);
+    expect(await t.query(due, { gatewaySecret: "test-secret" })).toEqual([]);
+    const deferred = await t.run(ctx => ctx.db.get(mediaId));
+    expect(deferred?.nextSweepAt).toBeGreaterThan(Date.now());
+    expect(deferred?.sweepCount).toBeUndefined();
+    expect(await t.mutation(record, { gatewaySecret: "test-secret", mediaId, sweepAt: previous, complete: false })).toBe(false);
+    await t.run(ctx => ctx.db.patch(mediaId, { nextSweepAt: Date.now() - 1 }));
     expect(await runCleanup(ops)).toMatchObject({ incomplete: 0, swept: 1, failed: 0 });
     expect(versions).toEqual([]);
     expect(await t.query(due, { gatewaySecret: "test-secret" })).toEqual([]);

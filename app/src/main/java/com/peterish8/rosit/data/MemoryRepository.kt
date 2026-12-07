@@ -20,11 +20,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         }
         val promoted = draft.media.map { it to files.promote(it) }
         val now = System.currentTimeMillis()
-        db.withTransaction {
-            dao.receipt(draft.clientSaveId)?.let {
-                draft.media.forEach { item -> files.discardStage(item.stagingId) }
-                return@withTransaction SaveReceipt(it.memoryId, it.savedAt)
-            }
+        val receipt = db.withTransaction {
             val existingMemory = dao.memoryEntity(draft.id)
             require(existingMemory == null) { "This memory ID is already in use" }
             dao.insertMemory(MemoryEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, story = draft.story, transcript = draft.transcript, eventDate = draft.eventDate, createdAt = now, updatedAt = now, favorite = draft.favorite))
@@ -40,6 +36,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             dao.deleteDraft(draft.id)
             SaveReceipt(draft.id, now)
         }
+        draft.media.forEach { files.discardStage(it.stagingId) }
+        receipt
       }
     }
 

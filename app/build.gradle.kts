@@ -47,8 +47,7 @@ android {
             buildConfigField("String", "SHARED_CONVEX_URL", "\"https://giant-gopher-153.convex.cloud\"")
             buildConfigField("String", "SHARED_WORKER_URL", "\"https://rosit-private-media-dev.fitsync-ojt.workers.dev\"")
         }
-        // No signingConfig on purpose: assembleRelease emits an unsigned APK that is
-        // zipaligned and signed outside the repository with apksigner.
+        // CI supplies the dedicated key. Local validation can assemble the unsigned release.
         release {
             buildConfigField("String", "SHARED_CONVEX_URL", "\"$sharedConvexUrl\"")
             buildConfigField("String", "SHARED_WORKER_URL", "\"$sharedWorkerUrl\"")

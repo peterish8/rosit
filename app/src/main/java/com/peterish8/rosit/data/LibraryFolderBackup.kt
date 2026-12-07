@@ -11,6 +11,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -47,13 +48,9 @@ object LibraryFolderBackup {
             require(tree.scheme == "content") { "Choose a supported device folder." }
             require(recoveryPassword.size >= EncryptedBackup.MIN_PASSWORD_CHARS) { "Use at least 10 characters for your recovery password." }
             require(canWrite(context, tree)) { "This folder can’t store backups. Choose another folder." }
-            prefs(context).edit().putString(TREE, tree.toString()).putString(SECRET, wrap(recoveryPassword)).remove(LAST_ERROR).apply()
-            try {
-                writeBackup(context, tree, recoveryPassword.copyOf())
-            } catch (e: Exception) {
-                prefs(context).edit().remove(TREE).remove(SECRET).apply()
-                throw e
-            }
+            val wrapped = wrap(recoveryPassword)
+            writeBackup(context, tree, recoveryPassword.copyOf())
+            prefs(context).edit().putString(TREE, tree.toString()).putString(SECRET, wrapped).remove(LAST_ERROR).apply()
             schedule(context)
         } finally {
             recoveryPassword.fill('\u0000')
@@ -62,14 +59,15 @@ object LibraryFolderBackup {
 
     /** Restores only after explicit folder selection and recovery-password entry. */
     suspend fun restore(context: Context, tree: Uri, recoveryPassword: CharArray) = withContext(Dispatchers.IO) {
-        val backupUri = backups(context, tree).firstOrNull()?.uri
-            ?: error("No rosit recovery copy was found in this folder.")
-        val temp = File(context.cacheDir, "rosit-folder-restore-${System.currentTimeMillis()}.enc")
+        val temp = File(context.cacheDir, "rosit-folder-restore-${newId()}.enc")
         try {
+            val backupUri = backups(context, tree).firstOrNull()?.uri
+                ?: error("No rosit recovery copy was found in this folder.")
+            val wrapped = wrap(recoveryPassword)
             context.contentResolver.openInputStream(backupUri)?.use { input -> temp.outputStream().use(input::copyTo) }
                 ?: error("Couldn’t read the recovery copy. Check the folder permission and try again.")
             EncryptedBackup(context, RositData.database(context)).restore(temp, recoveryPassword.copyOf(), RestoreMode.REPLACE_LIBRARY)
-            prefs(context).edit().putString(TREE, tree.toString()).putString(SECRET, wrap(recoveryPassword)).apply()
+            prefs(context).edit().putString(TREE, tree.toString()).putString(SECRET, wrapped).remove(LAST_ERROR).apply()
             schedule(context)
         } finally {
             temp.delete()
@@ -91,6 +89,8 @@ object LibraryFolderBackup {
             writeBackup(context, tree, password)
             prefs(context).edit().remove(LAST_ERROR).apply()
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             prefs(context).edit().putString(LAST_ERROR, "failed").apply()
             false
@@ -99,11 +99,12 @@ object LibraryFolderBackup {
     }
 
     private suspend fun writeBackup(context: Context, tree: Uri, password: CharArray) {
-        val temp = File(context.cacheDir, "rosit-folder-backup-${System.currentTimeMillis()}.enc")
+        val temp = File(context.cacheDir, "rosit-folder-backup-${newId()}.enc")
         try {
             EncryptedBackup(context, RositData.database(context)).export(temp, password)
             val name = "$BACKUP_PREFIX${System.currentTimeMillis()}$BACKUP_SUFFIX"
-            val output = DocumentsContract.createDocument(context.contentResolver, tree, "application/octet-stream", name)
+            val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val output = DocumentsContract.createDocument(context.contentResolver, root, "application/octet-stream", name)
                 ?: error("Couldn’t create a recovery copy in this folder.")
             try {
                 context.contentResolver.openOutputStream(output, "w")?.use { sink -> temp.inputStream().use { it.copyTo(sink) } }

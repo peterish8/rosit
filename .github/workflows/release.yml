@@ -2,6 +2,11 @@ name: Publish Android update
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified production APK to GitHub Releases
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -12,13 +17,14 @@ concurrency:
 
 jobs:
   release:
-    name: Build and publish signed update
+    name: Build production APK
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Check out main
+      - name: Check out the selected revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -37,15 +43,31 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SHARED_CONVEX_URL: ${{ vars.SHARED_CONVEX_URL }}
           SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
+          ANDROID_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
         run: |
           missing=()
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS SHARED_CONVEX_URL SHARED_WORKER_URL; do
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS SHARED_CONVEX_URL SHARED_WORKER_URL ANDROID_SIGNER_SHA256; do
             if [[ -z "${!name}" ]]; then missing+=("$name"); fi
           done
           if (( ${#missing[@]} )); then
             echo "::error::Release is not configured. Add GitHub secrets/variables: ${missing[*]}"
             exit 1
           fi
+          python3 - <<'PY'
+          import os
+          import re
+
+          convex = os.environ["SHARED_CONVEX_URL"]
+          worker = os.environ["SHARED_WORKER_URL"]
+          if not re.fullmatch(r"https://[a-z0-9-]+\.convex\.cloud", convex):
+              raise SystemExit("SHARED_CONVEX_URL must be the HTTPS Convex origin without a trailing slash.")
+          if not re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+", worker):
+              raise SystemExit("SHARED_WORKER_URL must be an HTTPS origin without a trailing slash.")
+          if convex == "https://giant-gopher-153.convex.cloud" or re.search(r"(^|[.-])dev([.-]|$)", worker.removeprefix("https://")):
+              raise SystemExit("Production releases require the production Convex deployment and media Worker.")
+          if not re.fullmatch(r"[A-Fa-f0-9]{64}", os.environ["ANDROID_SIGNER_SHA256"]):
+              raise SystemExit("ANDROID_SIGNER_SHA256 must be the 64-character certificate SHA-256 digest.")
+          PY
 
       - name: Choose the next version
         id: version
@@ -99,29 +121,66 @@ jobs:
           SHARED_CONVEX_URL: ${{ vars.SHARED_CONVEX_URL }}
           SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
         run: |
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease \
+          bash ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease \
             -PappVersionName='${{ steps.version.outputs.version }}' \
             -PappVersionCode='${{ steps.version.outputs.code }}' \
             -PreleaseStoreFile="$RUNNER_TEMP/rosit-release.jks"
 
       - name: Prepare updater assets
         id: assets
+        env:
+          EXPECTED_SIGNER: ${{ vars.ANDROID_SIGNER_SHA256 }}
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+          EXPECTED_CODE: ${{ steps.version.outputs.code }}
         run: |
           mkdir -p "$RUNNER_TEMP/rosit-release"
           apk=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unsigned*' -print -quit)
           test -n "$apk" || { echo '::error::Gradle did not produce a signed APK'; exit 1; }
+          build_tools=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          signing=$("$build_tools" verify --print-certs "$apk")
+          signer=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$signing")
+          [[ "${signer,,}" == "${EXPECTED_SIGNER,,}" ]] || { echo '::error::APK signer differs from the configured production certificate'; exit 1; }
+          if grep -Fq 'certificate DN: CN=Android Debug' <<< "$signing"; then
+            echo '::error::An Android debug key cannot sign a production release'
+            exit 1
+          fi
+          manifest=$("$(dirname "$build_tools")/aapt" dump badging "$apk")
+          package_line=$(sed -n '/^package: /p' <<< "$manifest")
+          [[ "$package_line" == *"name='com.peterish8.rosit'"* && "$package_line" == *"versionCode='$EXPECTED_CODE'"* && "$package_line" == *"versionName='$EXPECTED_VERSION'"* ]]
+          if grep -q '^application-debuggable' <<< "$manifest"; then
+            echo '::error::The production APK is debuggable'
+            exit 1
+          fi
           cp "$apk" "$RUNNER_TEMP/rosit-release/rosit.apk"
           cd "$RUNNER_TEMP/rosit-release"
           sha256sum rosit.apk > rosit.apk.sha256
           echo "directory=$RUNNER_TEMP/rosit-release" >> "$GITHUB_OUTPUT"
 
+      - name: Upload production candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rosit-production-${{ steps.version.outputs.tag }}
+          path: ${{ steps.assets.outputs.directory }}
+          if-no-files-found: error
+
       - name: Publish GitHub release
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
+          SHARED_CONVEX_URL: ${{ vars.SHARED_CONVEX_URL }}
+          SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
         run: |
+          convex_reply=$(curl --fail --silent --show-error --max-time 20 "$SHARED_CONVEX_URL/api/query" \
+            -H 'Content-Type: application/json' \
+            --data '{"path":"buckets:listMine","format":"json","args":{"paginationOpts":{"cursor":null,"numItems":1}}}')
+          jq -e '.status == "error" and .errorData == "Sign in required"' <<< "$convex_reply"
+          worker_headers=$(curl --silent --show-error --max-time 20 --dump-header - --output /dev/null "$SHARED_WORKER_URL/media/0000000000000000")
+          grep -Eq '^HTTP/[^ ]+ 401([[:space:]]|$)' <<< "$worker_headers"
+          grep -Eiq '^x-rosit-error: authentication_required[[:space:]]*$' <<< "$worker_headers"
+
           gh release create '${{ steps.version.outputs.tag }}' \
             '${{ steps.assets.outputs.directory }}/rosit.apk#rosit.apk' \
             '${{ steps.assets.outputs.directory }}/rosit.apk.sha256#rosit.apk.sha256' \
             --title 'rosit ${{ steps.version.outputs.version }} (${{ steps.version.outputs.code }})' \
-            --target main \
-            --notes 'Shared buckets update. Install from Settings → App updates. Changes: https://github.com/${{ github.repository }}/commit/${{ github.sha }}'
+            --target "${{ github.sha }}" \
+            --notes $'Production-signed rosit release.\n\nThe APK upgrades v1.0.0 installations signed with the original rosit key. For the v1.1–v1.3 test builds, export and verify an encrypted library backup before switching to this production signer.\n\nChanges: https://github.com/${{ github.repository }}/commit/${{ github.sha }}'

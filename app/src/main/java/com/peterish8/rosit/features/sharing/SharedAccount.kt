@@ -16,7 +16,7 @@ class SharedAccount(context: Context) {
 
     val currentUser: SharedGoogleUser? get() = store.user()
 
-    suspend fun signIn(activity: Context) {
+    suspend fun signIn(activity: Context, expectedUid: String? = null) {
         val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
         check(clientId.endsWith(".apps.googleusercontent.com")) { "Google sign-in is not configured for this build." }
         val option = GetGoogleIdOption.Builder()
@@ -28,10 +28,10 @@ class SharedAccount(context: Context) {
         require(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
             "Unsupported sign-in credential"
         }
-        store.save(GoogleIdTokenCredential.createFrom(credential.data).idToken)
+        store.save(GoogleIdTokenCredential.createFrom(credential.data).idToken, expectedUid)
     }
 
-    suspend fun idToken(): String = store.validToken()
+    fun idToken(expectedUid: String): String = store.validToken(expectedUid)
         ?: throw SharedRequestException("authentication")
 
     fun clearSession() = store.clear()

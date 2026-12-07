@@ -13,11 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peterish8.rosit.BuildConfig
@@ -40,6 +40,7 @@ import com.peterish8.rosit.features.updates.openInstaller
 import com.peterish8.rosit.features.updates.openReleasePage
 import com.peterish8.rosit.features.updates.releasedAgo
 import com.peterish8.rosit.features.updates.upgradeFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -68,7 +69,6 @@ class AppUpdatesViewModel(application: Application) : AndroidViewModel(applicati
         private set
     private var file: File? = null
     private var job: Job? = null
-    private var stopped = false
     private val installedCode = BuildConfig.VERSION_CODE.toLong()
 
     fun check() {
@@ -92,15 +92,13 @@ class AppUpdatesViewModel(application: Application) : AndroidViewModel(applicati
     fun download() {
         val available = state as? UpdateState.Available ?: return
         val destination = upgradeFile(getApplication())
-        stopped = false
         job = viewModelScope.launch {
             state = UpdateState.Downloading(available.upgrade, 0)
-            val outcome = runCatching {
+            try {
                 withContext(Dispatchers.IO) {
                     download(
                         upgrade = available.upgrade,
                         destination = destination,
-                        isCancelled = { stopped },
                         onProgress = { percent ->
                             withContext(Dispatchers.Main.immediate) {
                                 state = UpdateState.Downloading(available.upgrade, percent)
@@ -108,21 +106,19 @@ class AppUpdatesViewModel(application: Application) : AndroidViewModel(applicati
                         },
                     )
                 }
+                installWhenChecked(available.upgrade)
+            } catch (cancelled: CancellationException) {
+                destination.delete()
+                state = UpdateState.Stopped(UpgradeProblem.Cancelled)
+                throw cancelled
+            } catch (failure: Exception) {
+                state = UpdateState.Stopped(failure as? UpgradeProblem ?: UpgradeProblem.Unreadable)
             }
-            outcome.fold(
-                onSuccess = { installWhenChecked(available.upgrade) },
-                onFailure = { stop ->
-                    val problem = stop as? UpgradeProblem ?: UpgradeProblem.Unreadable
-                    state = UpdateState.Stopped(problem)
-                },
-            )
         }
     }
 
     fun cancel() {
-        stopped = true
         job?.cancel()
-        state = UpdateState.Stopped(UpgradeProblem.Cancelled)
     }
 
     /** Android's own installer gets the file; the app returns to the card while it asks. */

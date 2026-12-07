@@ -63,8 +63,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
     val activeUid = if (signedIn) account.currentUser?.uid else null
     val service = remember(configured, activeUid) {
         if (configured && activeUid != null) SharedService(SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) {
-            check(account.currentUser?.uid == activeUid) { "Account changed" }
-            account.idToken()
+            account.idToken(activeUid)
         }) else null
     }
     val queue = remember { SharedUploadQueue(context.applicationContext) }
@@ -94,7 +93,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<SharedContribution?>(null) }
 
     BackHandler(enabled = bucketId != null && dialog == null && viewing == null) {
-        bucketId = null; contributions = emptyList(); members = emptyList(); offlineCopy = false
+        bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false
     }
 
     fun openDialog(name: String) { value = ""; operationId = UUID.randomUUID().toString().replace("-", ""); dialog = name }
@@ -105,32 +104,47 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
         val api = checkNotNull(service)
         val uid = checkNotNull(account.currentUser?.uid)
         val selected = bucketId
+        fun requireCurrentSelection() {
+            if (bucketId != selected || account.currentUser?.uid != uid) throw CancellationException("Shared selection changed")
+        }
         try {
             if (selected == null) {
                 val page = api.buckets(cursor)
-                if (account.currentUser?.uid != uid) throw CancellationException("Account changed")
+                requireCurrentSelection()
                 buckets = if (cursor == null) page.items else buckets + page.items
                 next = page.nextCursor
                 saveSnapshot { cache.saveBuckets(uid, SharedPage(buckets, next)) }
             } else {
                 val page = api.contributions(selected, cursor)
-                if (account.currentUser?.uid != uid) throw CancellationException("Account changed")
+                requireCurrentSelection()
                 contributions = if (cursor == null) page.items else contributions + page.items
                 next = page.nextCursor
                 saveSnapshot { cache.saveContributions(uid, selected, SharedPage(contributions, next)) }
             }
+            requireCurrentSelection()
             offlineCopy = false
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            requireCurrentSelection()
             if (e is SharedRequestException && e.reason == "access") {
                 if (selected == null) { cache.removeBuckets(uid); buckets = emptyList() }
                 else { cache.removeBucket(uid, selected); contributions = emptyList() }
+                next = null
+                members = emptyList()
+                membersNext = null
                 offlineCopy = false
                 throw e
             }
             if (e is SharedRequestException && e.reason == "authentication") error = sharedErrorMessage("authentication")
             if (cursor != null) throw e
-            if (selected == null) buckets = cache.buckets(uid)?.items ?: throw e
-            else contributions = cache.contributions(uid, selected)?.items ?: throw e
+            if (selected == null) {
+                val items = cache.buckets(uid)?.items ?: throw e
+                requireCurrentSelection()
+                buckets = items
+            } else {
+                val items = cache.contributions(uid, selected)?.items ?: throw e
+                requireCurrentSelection()
+                contributions = items
+            }
             next = null
             offlineCopy = true
         }
@@ -139,7 +153,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
         if (busy) return
         scope.launch {
             busy = true; error = null
-            try { action() } catch (e: CancellationException) { throw e } catch (e: SharedRequestException) { error = sharedErrorMessage(e.reason) }
+            try { action() } catch (e: CancellationException) { throw e } catch (_: GetCredentialCancellationException) { /* The user dismissed the account chooser. */ } catch (e: SharedRequestException) { error = sharedErrorMessage(e.reason) }
             catch (e: IllegalArgumentException) { error = sharedErrorMessage("invalid") }
             catch (e: java.io.IOException) { error = sharedErrorMessage("network") }
             catch (_: Exception) { error = sharedErrorMessage("service") }
@@ -157,7 +171,8 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
             try {
                 refresh()
                 if (!offlineCopy) bucketId?.let { val page = service.members(it); members = page.items; membersNext = page.nextCursor }
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "Couldn’t load shared buckets. Check your connection and try again." }
+            } catch (e: CancellationException) { throw e } catch (e: SharedRequestException) { error = sharedErrorMessage(e.reason) }
+            catch (_: Exception) { error = "Couldn’t load shared buckets. Check your connection and try again." }
         }
     }
     LaunchedEffect(signedIn) {
@@ -172,7 +187,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
         item {
-            RositHeader(if (bucketId == null) "Shared buckets" else bucketName, RositTint.Buckets, RositIcons.Buckets, onBack = { if (bucketId == null) onBack() else { bucketId = null; contributions = emptyList(); members = emptyList(); offlineCopy = false } }) {
+            RositHeader(if (bucketId == null) "Shared buckets" else bucketName, RositTint.Buckets, RositIcons.Buckets, onBack = { if (bucketId == null) onBack() else { bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false } }) {
                 if (signedIn && configured) {
                     androidx.compose.foundation.layout.Box {
                         RositIconButton(RositIcons.More, "Shared bucket options", { menu = true }, enabled = !busy)
@@ -190,18 +205,16 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                 }
             }
         }
+        error?.let { message -> item { Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
         if (!configured) item { Text("Shared buckets are not configured for this build.") }
         else if (!signedIn) {
             item { Text("Share only the memories you choose. Members can see anything added to a shared bucket; your personal library stays on this device.") }
             item { RositPrimaryButton("Sign in with Google", { perform {
-                try {
-                    LockSession.shared.expectExternal()
-                    account.signIn(checkNotNull(context.findActivity()))
-                    signedIn = account.currentUser != null
-                } catch (_: GetCredentialCancellationException) { /* Closing the chooser is not an error. */ }
+                LockSession.shared.expectExternal()
+                account.signIn(checkNotNull(context.findActivity()))
+                signedIn = account.currentUser != null
             } }, Modifier.fillMaxWidth(), loading = busy) }
         } else {
-            error?.let { message -> item { Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) } }
             if (offlineCopy) item { Text("Showing up to 30 saved items. Membership and shared content may have changed since this offline copy was saved.") }
             if (bucketId == null) {
                 item { Text("Shared online with the people you invite. Personal buckets stay on this device.") }
@@ -239,7 +252,8 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                         if (item.state == WorkInfo.State.FAILED && operation != null) RositTextButton(when (item.outputData.getString("reason")) { "expired" -> "Start upload again"; "authentication" -> "Sign in and retry"; else -> "Retry upload" }, { perform {
                             if (item.outputData.getString("reason") == "authentication") {
                                 val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
-                                account.signIn(activity)
+                                LockSession.shared.expectExternal()
+                                account.signIn(activity, expectedUid = checkNotNull(activeUid))
                             }
                             if (item.outputData.getString("reason") == "expired") queue.restartExpired(operation) else queue.retry(operation)
                             pendingOperations = queue.pendingOperations()

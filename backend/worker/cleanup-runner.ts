@@ -3,12 +3,11 @@ type Operations = {
   retire(): Promise<number>;
   due(): Promise<Candidate[]>;
   purge(key: string): Promise<{ deleted: number; complete: boolean }>;
-  record(candidate: Candidate): Promise<boolean>;
+  record(candidate: Candidate, complete: boolean): Promise<boolean>;
   reportFailure?(reason: string): void;
 };
 
 const candidateFailureReasons = new Map([
-  ["Invalid cleanup candidate", "invalid_candidate"],
   ["Invalid cleanup target", "invalid_target"],
   ["Invalid cleanup configuration", "storage_configuration"],
   ["Storage authorization failed", "storage_authorization"],
@@ -26,7 +25,7 @@ function failureReason(error: unknown): string {
   return candidateFailureReasons.get(error instanceof Error ? error.message : "") ?? "unexpected_candidate_failure";
 }
 
-/** Bounded per-trigger work. A failed or incomplete purge stays due for retry. */
+/** Bounded per-trigger work. Failed and incomplete purges rejoin the queue after a delay. */
 export async function runCleanup(ops: Operations): Promise<{ retired: number; swept: number; incomplete: number; failed: number }> {
   const report = (reason: string) => ops.reportFailure?.(reason);
   let retired: number;
@@ -47,14 +46,25 @@ export async function runCleanup(ops: Operations): Promise<{ retired: number; sw
   }
   let swept = 0, incomplete = 0, failed = 0;
   for (const candidate of due.slice(0, 10)) {
+    if (!/^[A-Za-z0-9]{16,128}$/.test(candidate.mediaId) || !/^[a-f0-9]{64}$/.test(candidate.sha256) || !Number.isSafeInteger(candidate.sweepAt)) {
+      failed++;
+      report("invalid_candidate");
+      continue;
+    }
+    let complete = false;
     try {
-      if (!/^[A-Za-z0-9]{16,128}$/.test(candidate.mediaId) || !/^[a-f0-9]{64}$/.test(candidate.sha256) || !Number.isSafeInteger(candidate.sweepAt)) throw new Error("Invalid cleanup candidate");
       const result = await ops.purge(`media/${candidate.mediaId}/${candidate.sha256}`);
-      if (!result.complete) { incomplete++; continue; }
-      if (await ops.record(candidate)) swept++;
+      complete = result.complete;
+      if (!complete) incomplete++;
     } catch (error) {
       failed++;
       report(failureReason(error));
+    }
+    try {
+      if (await ops.record(candidate, complete) && complete) swept++;
+    } catch {
+      failed++;
+      report("record_unavailable");
     }
   }
   return { retired, swept, incomplete, failed };

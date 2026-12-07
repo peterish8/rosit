@@ -15,8 +15,11 @@ import javax.crypto.spec.GCMParameterSpec
 internal class GoogleSessionStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun save(token: String) {
+    fun save(token: String, expectedUid: String?) {
         val claims = claims(token)
+        if (expectedUid != null && claims.optString("sub") != expectedUid) {
+            throw SharedRequestException("account_changed")
+        }
         require(claims.optString("sub").isNotBlank() && claims.optLong("exp") > System.currentTimeMillis() / 1000) {
             "Google returned an invalid or expired ID token. Try signing in again."
         }
@@ -29,8 +32,10 @@ internal class GoogleSessionStore(context: Context) {
         }
     }
 
-    fun validToken(): String? = token()?.takeIf { token ->
-        claims(token).optLong("exp") > System.currentTimeMillis() / 1000 + TOKEN_REFRESH_MARGIN_SECONDS
+    fun validToken(expectedUid: String): String? = token()?.takeIf { token ->
+        val claims = claims(token)
+        if (claims.optString("sub") != expectedUid) throw SharedRequestException("account_changed")
+        claims.optLong("exp") > System.currentTimeMillis() / 1000 + TOKEN_REFRESH_MARGIN_SECONDS
     }
 
     fun user(): SharedGoogleUser? = try {

@@ -8,6 +8,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.peterish8.rosit.BuildConfig
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -59,7 +61,8 @@ sealed class UpgradeProblem(message: String) : Exception(message) {
     data object Storage : UpgradeProblem("There isn’t enough space for the update. Free some, then try again.")
     data object Checksum : UpgradeProblem("The download didn’t match its checksum, so it was deleted. Try again.")
     data object WrongFile : UpgradeProblem("That file isn’t a rosit build, so it wasn’t opened.")
-    data object WrongSigner : UpgradeProblem("The update isn’t signed for this copy of rosit, so it wasn’t opened. Download it from the release page instead.")
+    data object WrongSigner : UpgradeProblem("This release uses a different signing key. Export an encrypted backup before moving to a fresh installation.")
+    data object ChecksumUnavailable : UpgradeProblem("The release checksum couldn’t be verified. Try checking for the update again.")
     data object NotNewer : UpgradeProblem("This copy already has that build, so there is nothing to install.")
     data object Cancelled : UpgradeProblem("Download stopped. Nothing was installed.")
 }
@@ -249,15 +252,25 @@ fun sha256(file: File): String {
     return digest.digest().joinToString("") { "%02x".format(Locale.US, it) }
 }
 
-private fun readChecksum(url: String): String? = try {
-    val connection = open(url)
-    if (connection?.responseCode == 200) {
-        connection.inputStream.bufferedReader().use { parseChecksum(it.readText()) }
-    } else {
+private fun readChecksum(url: String): String? {
+    val connection = open(url) ?: return null
+    return try {
+        if (connection.responseCode != 200) null
+        else connection.inputStream.bufferedReader().use { reader ->
+            val buffer = CharArray(4097)
+            var count = 0
+            while (count < buffer.size) {
+                val read = reader.read(buffer, count, buffer.size - count)
+                if (read == -1) break
+                count += read
+            }
+            if (count < buffer.size) parseChecksum(String(buffer, 0, count)) else null
+        }
+    } catch (_: java.io.IOException) {
         null
+    } finally {
+        connection.disconnect()
     }
-} catch (_: Exception) {
-    null
 }
 
 /**
@@ -267,9 +280,9 @@ private fun readChecksum(url: String): String? = try {
 suspend fun download(
     upgrade: Upgrade,
     destination: File,
-    isCancelled: () -> Boolean,
     onProgress: suspend (Int) -> Unit,
 ) {
+    val coroutine = currentCoroutineContext()
     destination.parentFile?.mkdirs()
     val connection = open(upgrade.apkUrl) ?: throw UpgradeProblem.Offline
     try {
@@ -281,7 +294,7 @@ suspend fun download(
             FileOutputStream(destination).use { output ->
                 val buffer = ByteArray(1 shl 16)
                 while (true) {
-                    if (isCancelled()) throw UpgradeProblem.Cancelled
+                    coroutine.ensureActive()
                     val read = input.read(buffer)
                     if (read < 0) break
                     output.write(buffer, 0, read)
@@ -299,8 +312,9 @@ suspend fun download(
             }
         }
         if (total > 0L && destination.length() != total) throw UpgradeProblem.Unreadable
-        val checksum = upgrade.checksumUrl?.let { readChecksum(it) }
+        val checksum = upgrade.checksumUrl?.let { readChecksum(it) ?: throw UpgradeProblem.ChecksumUnavailable }
         if (checksum != null && sha256(destination) != checksum) throw UpgradeProblem.Checksum
+        coroutine.ensureActive()
     } catch (stop: Throwable) {
         destination.delete()
         throw stop

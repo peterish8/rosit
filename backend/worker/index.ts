@@ -165,7 +165,7 @@ export default {
     const secret = env.MEDIA_GATEWAY_SECRET;
     const retire = makeFunctionReference<"mutation", { gatewaySecret: string }, number>("cleanup:retireExpired");
     const due = makeFunctionReference<"query", { gatewaySecret: string }, Array<{ mediaId: string; sha256: string; sweepAt: number }>>("cleanup:due");
-    const record = makeFunctionReference<"mutation", { gatewaySecret: string; mediaId: string; sweepAt: number }, boolean>("cleanup:recordSweep");
+    const record = makeFunctionReference<"mutation", { gatewaySecret: string; mediaId: string; sweepAt: number; complete: boolean }, boolean>("cleanup:recordSweep");
     let storage: Awaited<ReturnType<typeof nativeCleanupClient>> | undefined;
     try {
       const result = await runCleanup({
@@ -175,7 +175,7 @@ export default {
           storage ??= await nativeCleanupClient(env);
           return purgeVersionBatch(storage.post, storage.bucketId, key);
         },
-        record: candidate => client.mutation(record, { gatewaySecret: secret, mediaId: candidate.mediaId, sweepAt: candidate.sweepAt }),
+        record: (candidate, complete) => client.mutation(record, { gatewaySecret: secret, mediaId: candidate.mediaId, sweepAt: candidate.sweepAt, complete }),
         reportFailure: reason => console.error("Shared media cleanup step failed", { reason }),
       });
       // Aggregates only; never log object keys, account IDs or content.

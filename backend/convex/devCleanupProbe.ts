@@ -4,6 +4,7 @@ import { v } from "convex/values";
 
 const args = { marker: v.string(), mediaId: v.optional(v.id("mediaUploads")), bucketId: v.optional(v.id("buckets")), sha256: v.optional(v.string()) };
 function identity(marker: string) {
+  if (process.env.ROSIT_ENABLE_DEV_CLEANUP_PROBE !== "1") throw new Error("Development cleanup probe is disabled");
   if (!/^[a-f0-9]{32}$/.test(marker)) throw new Error("Invalid test marker");
   return `cleanup-test:${marker}`;
 }
