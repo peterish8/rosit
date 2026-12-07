@@ -63,7 +63,8 @@ jobs:
               raise SystemExit("SHARED_CONVEX_URL must be the HTTPS Convex origin without a trailing slash.")
           if not re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+", worker):
               raise SystemExit("SHARED_WORKER_URL must be an HTTPS origin without a trailing slash.")
-          if convex == "https://giant-gopher-153.convex.cloud" or re.search(r"(^|[.-])dev([.-]|$)", worker.removeprefix("https://")):
+          worker_host = worker.removeprefix("https://").removesuffix(".workers.dev")
+          if convex == "https://giant-gopher-153.convex.cloud" or re.search(r"(^|[.-])dev([.-]|$)", worker_host):
               raise SystemExit("Production releases require the production Convex deployment and media Worker.")
           if not re.fullmatch(r"[A-Fa-f0-9]{64}", os.environ["ANDROID_SIGNER_SHA256"]):
               raise SystemExit("ANDROID_SIGNER_SHA256 must be the 64-character certificate SHA-256 digest.")
