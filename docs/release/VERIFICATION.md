@@ -9,11 +9,12 @@ This record distinguishes source review, automated checks, emulator runs, physic
 | Original signing key | Certificates from downloaded APKs and a locally signed 1.3.1 candidate | The candidate uses the original v1.0.0 key. v1.1.0 and v1.3.0 use the workstation test key. |
 | Signed upgrade | API 35 emulator, local 1.3.1 candidate over the published v1.0.0 release | Android accepted the in-place upgrade and the test note remained visible. The test used synthetic app data. |
 | Backup and restore | Release-variant repository and archive tests, API 35 document picker | Tests cover staged-media retry, restored drafts and archive compatibility. A signed candidate wrote to the chosen Documents folder. After clearing app-private data on the disposable emulator, a fresh launch restored the saved note using that folder and its recovery password. |
+| Transfer from the test signer | Published v1.3.0 and a production-signed candidate on an API 35 emulator | v1.3.0 exported a v1 encrypted archive. Android refused the in-place update due to the different signer. A fresh install of the production-signed candidate imported the archive and displayed the original note. |
 | Production metadata | Convex deployment and live anonymous request | Deployment succeeded and rejected anonymous bucket access with the expected application error. |
 | Backend validation | `npm run typecheck`, `npm test`, `npm audit --omit=dev`, Worker dry run | Passed. Backend tests cover retirement, incomplete retry and membership checks. |
 | Media, sign-in and publication | Live production review | Pending a private production B2 bucket and scoped key, production Worker deployment, and a signed two-account test. |
 
-## Current status 2026-12-07
+## 1.3.0 test release snapshot
 
 | Gate | Evidence | Result |
 | --- | --- | --- |
@@ -22,13 +23,13 @@ This record distinguishes source review, automated checks, emulator runs, physic
 | Backend validation | [GitHub Actions run](https://github.com/peterish8/rosit/actions/runs/47799017731) on `3278bd3`; `npm run typecheck`, `npm test` | Passed; 31 tests and `npm audit --omit=dev`. Backend source is unchanged in the follow-up CI-only commit. |
 | Backblaze B2 storage smoke | Disposable random object, B2 S3 upload/HEAD/read, `b2 file info`, exact-version cleanup | Passed; two versions removed and a final read returned 404. |
 | Latest published Android release | [GitHub release](https://github.com/peterish8/rosit/releases/tag/v1.3.0) | `v1.3.0` (version code 4), published with `rosit.apk` and its SHA-256 file. |
-| Release signing | Local Android debug keystore, compared with the v1.2.0 signer | Same signer as v1.2.0. It is a workstation test key, not the unavailable v1.1 production key. |
+| Release signing | Local Android debug keystore, compared with the v1.2.0 signer | Same signer as v1.2.0. v1.1.0 also uses the workstation test key. |
 | Signed update workflow | [Previous hosted release run](https://github.com/peterish8/rosit/actions/runs/47768644944) | Keystore password verification failed. Automatic release-on-push is disabled; the signed workflow is manual after a valid dedicated key is configured. |
 | Development Worker deployment | Source changes and live B2 smoke | Updated Worker source is not deployed. The B2 storage smoke does not verify the Worker-to-Convex scheduled-cleanup path; production services are not configured. |
 | Folder recovery after reinstall | Source and automated coverage | Encrypted rolling backups are implemented. Android requires selecting the folder again after reinstall before the app can read it. |
 | Physical-device, TalkBack and performance checks | Device evidence | Pending. |
 
-The v1.3.0 test APK can update v1.2.0 on the same workstation signer. Installing over v1.1 may require uninstalling first because its production signing key is unavailable here; export an encrypted library archive from **Settings → Backup and restore** and keep its recovery password before replacing that install. See [release automation setup](../../RELEASE_AUTOMATION.md) for the local test and future production signing process.
+The v1.3.0 test APK can update v1.1.0 and v1.2.0 using the same workstation test signer. Switching to the production signer requires a fresh installation. See [release automation setup](../../RELEASE_AUTOMATION.md) for backup and restore guidance.
 
 ## 2026-12-07 v1.3.0 release artifact
 
@@ -38,7 +39,7 @@ The v1.3.0 test APK can update v1.2.0 on the same workstation signer. Installing
 - Release: https://github.com/peterish8/rosit/releases/tag/v1.3.0
 - APK SHA-256: `829d856ee67e36f508191ba410ef0fd7e272ce35badb0f76a2a1b46d95956302`
 - Signer certificate SHA-256: `80d7ab5166b3a89c9829a8a1809bb6ad4e849797a4bbdf56f096c75059595f6b` (same local test signer as v1.2.0)
-- Installation/upgrade smoke: not run on a device. The v1.1 production signing key is unavailable, so back up before uninstalling that version.
+- Installation/upgrade smoke: pending when 1.3.0 was published. The production audit above records a later emulator transfer from 1.3.0.
 - Development Worker: source is included in the release commit but has not been deployed; the disposable B2 smoke does not verify Convex membership or scheduled cleanup.
 
 ## Earlier verification snapshot

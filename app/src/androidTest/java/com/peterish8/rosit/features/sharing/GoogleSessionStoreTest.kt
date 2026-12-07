@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class GoogleSessionStoreTest {
@@ -20,10 +21,17 @@ class GoogleSessionStoreTest {
             .toString().toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val token = "header.$payload.signature"
         try {
-            store.save(token)
+            store.save(token, expectedUid = null)
             assertEquals("google-subject-test", store.user()?.uid)
             assertEquals("test@example.invalid", store.user()?.email)
-            assertEquals(token, store.validToken())
+            assertEquals(token, store.validToken("google-subject-test"))
+            assertEquals("account_changed", assertThrows(SharedRequestException::class.java) {
+                store.validToken("different-google-subject")
+            }.reason)
+            assertEquals("account_changed", assertThrows(SharedRequestException::class.java) {
+                store.save(token, expectedUid = "different-google-subject")
+            }.reason)
+            assertEquals(token, store.validToken("google-subject-test"))
         } finally {
             store.clear()
         }
@@ -37,9 +45,9 @@ class GoogleSessionStoreTest {
             .put("exp", System.currentTimeMillis() / 1000 + 30)
             .toString().toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         try {
-            store.save("header.$payload.signature")
+            store.save("header.$payload.signature", expectedUid = null)
             assertEquals("google-subject-expired", store.user()?.uid)
-            assertNull(store.validToken())
+            assertNull(store.validToken("google-subject-expired"))
         } finally {
             store.clear()
         }
