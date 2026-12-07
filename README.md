@@ -50,7 +50,7 @@ The original production signer can upgrade v1.0.0 in place. Moving from the test
 
 ## Get Rosit
 
-The latest public APK is the [v1.3.0 test build](https://github.com/peterish8/rosit/releases/tag/v1.3.0); v1.3.2 is a test prerelease. A production-signed update is being prepared. The production-signed 1.3.1 APK is a [GitHub Actions candidate](https://github.com/peterish8/rosit/actions/runs/47808538656). Publication is pending live media and sharing verification. To install an APK, allow installs from your browser or file manager when Android prompts you.
+The latest stable APK is the original [v1.0.0 production-signed release](https://github.com/peterish8/rosit/releases/tag/v1.0.0). Versions 1.1.0 through 1.3.2 are test-signed prereleases. A production-signed 1.3.3 candidate has been built and awaits device and sharing verification. The production-signed 1.3.1 APK is a [GitHub Actions candidate](https://github.com/peterish8/rosit/actions/runs/47808538656). Publication is pending live media and sharing verification. To install an APK, allow installs from your browser or file manager when Android prompts you.
 
 The app supports Android 8.0 (API 26) and newer. **Settings → App updates** checks GitHub Releases on request. GitHub Actions builds and verifies the production APK using the original Rosit signing key.
 

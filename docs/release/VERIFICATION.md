@@ -3,6 +3,14 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 1.3.3 production candidate
+
+- [Hosted candidate](https://github.com/peterish8/rosit/actions/runs/47824699635), source `a2454e2`: release lint and unit tests, production signing, package/version and production signer verification passed. The APK is version 1.3.3 (7), non-debuggable, with SHA-256 `b1608c7cd72b61c094ac71efc83ace27281a70668457309e2b07ea5b1d416940`.
+- [Android checks](https://github.com/peterish8/rosit/actions/runs/47824953035) passed build, lint and unit checks and API 26/API 35 debug instrumentation on `66f891a`; this includes the same app code as the candidate, plus documentation changes. These are not signed-release install or live-account tests.
+- Production Convex and Worker responded to unauthenticated requests with sign-in required and HTTP 401 respectively. This does not validate signed-in access.
+- Google sign-in, two-account sharing, media playback, cleanup, physical-device install, and the in-app updater are not verified on this candidate. It is not published as a stable release.
+- Test-signed v1.1.0, v1.2.0, v1.3.0 and v1.3.2 were marked prereleases; the stable channel remains v1.0.0. A move from a test signer requires a verified encrypted backup and restore.
+
 ## 1.3.2 test build
 
 - Version name 1.3.2, version code 6. The debug APK uses development sharing services and the same test signing certificate as v1.3.0.
