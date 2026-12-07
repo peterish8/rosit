@@ -53,7 +53,9 @@ test("gateway checks live membership on upload and every read", async () => {
       await owner.mutation(api.invitations.removeMember, { bucketId, subject: "member" });
       await member.mutation(completeRef, { mediaId: memberMediaId, gatewaySecret: "integration-secret" });
     };
-    await expect(handle(request("member", "PUT"), env, memberAuth, removeBeforeCompletion)).rejects.toThrow("Access denied");
+    const revokedDuringUpload = await handle(request("member", "PUT"), env, memberAuth, removeBeforeCompletion);
+    expect(revokedDuringUpload.status).toBe(404);
+    expect(revokedDuringUpload.headers.get("X-Rosit-Error")).toBe("media_not_found");
     const attach = makeFunctionReference<"mutation", any, any>("contributions:addMedia");
     await expect(member.mutation(attach, { mediaId: memberMediaId, operationId: "attach_operation_12345" })).rejects.toThrow("Access denied");
   } finally {

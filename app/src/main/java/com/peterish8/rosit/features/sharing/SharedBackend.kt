@@ -16,7 +16,31 @@ interface SharedTransport {
     suspend fun download(mediaId: String): ByteArray
 }
 
-class SharedRequestException(val reason: String) : Exception(reason)
+class SharedRequestException(val reason: String, val requestId: String? = null) : Exception(reason)
+
+internal fun sharedHttpErrorReason(code: String?, status: Int): String = when (code) {
+    "authentication_required" -> "authentication"
+    "media_not_found", "route_not_found" -> "not_found"
+    "invalid_upload", "method_not_allowed" -> "invalid"
+    "upload_conflict" -> "conflict"
+    "storage_unavailable", "completion_pending", "gateway_unavailable" -> "storage"
+    "authorization_unavailable", "invalid_media_record" -> "service"
+    else -> when (status) {
+        401 -> "authentication"
+        403 -> "access"
+        404 -> "not_found"
+        408, 429 -> "network"
+        413 -> "file_too_large"
+        in 400..499 -> "invalid"
+        in 500..599 -> "storage"
+        else -> "service"
+    }
+}
+
+private fun httpFailure(connection: HttpURLConnection, status: Int) = SharedRequestException(
+    sharedHttpErrorReason(connection.getHeaderField("X-Rosit-Error"), status),
+    connection.getHeaderField("X-Rosit-Request-Id"),
+)
 
 /** Safe, actionable copy for known service failures; raw server details stay out of the UI. */
 internal fun sharedErrorMessage(reason: String): String = when (reason) {
@@ -60,7 +84,8 @@ class SharedBackend(
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 30_000
                 connection.setRequestProperty("Authorization", "Bearer $bearer")
-                check(connection.responseCode in 200..299) { "Shared media unavailable (${connection.responseCode})" }
+                val status = connection.responseCode
+                if (status !in 200..299) throw httpFailure(connection, status)
                 connection.inputStream.use { input ->
                     val output = ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
@@ -124,16 +149,7 @@ class SharedBackend(
             connection.setFixedLengthStreamingMode(body.size)
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
-            if (status !in 200..299) throw SharedRequestException(when (status) {
-                401 -> "authentication"
-                403 -> "access"
-                404 -> "not_found"
-                408, 429 -> "network"
-                413 -> "file_too_large"
-                in 400..499 -> "invalid"
-                in 500..599 -> "storage"
-                else -> "service"
-            })
+            if (status !in 200..299) throw httpFailure(connection, status)
             connection.inputStream.use { it.readBytes() }
         } catch (e: SharedRequestException) {
             throw e

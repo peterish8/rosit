@@ -5,23 +5,33 @@ type VersionPage = { files: Version[]; nextFileName: string | null; nextFileId: 
 
 /** Authorize the native API and bind it to the configured private bucket. */
 export async function nativeCleanupClient(env: { B2_KEY_ID: string; B2_APPLICATION_KEY: string; B2_BUCKET: string }, fetcher: typeof fetch = fetch): Promise<{ bucketId: string; post: NativePost }> {
-  if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !/^[A-Za-z0-9-]{6,50}$/.test(env.B2_BUCKET)) throw new Error("Invalid cleanup configuration");
-  const auth = await fetcher("https://api.backblazeb2.com/b2api/v3/b2_authorize_account", {
-    headers: { Authorization: `Basic ${btoa(`${env.B2_KEY_ID}:${env.B2_APPLICATION_KEY}`)}` }, redirect: "error",
-  });
+  if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !/^[a-z0-9-]{6,50}$/.test(env.B2_BUCKET)) throw new Error("Invalid cleanup configuration");
+  let auth: Response;
+  try {
+    auth = await fetcher("https://api.backblazeb2.com/b2api/v3/b2_authorize_account", {
+      headers: { Authorization: `Basic ${btoa(`${env.B2_KEY_ID}:${env.B2_APPLICATION_KEY}`)}` }, redirect: "error", signal: AbortSignal.timeout(30000),
+    });
+  } catch { throw new Error("Storage authorization failed"); }
   if (!auth.ok) throw new Error("Storage authorization failed");
-  const result = await auth.json() as { authorizationToken?: unknown; apiInfo?: { storageApi?: { apiUrl?: unknown; bucketId?: unknown; bucketName?: unknown } } };
+  let result: { authorizationToken?: unknown; apiInfo?: { storageApi?: { apiUrl?: unknown; bucketId?: unknown; bucketName?: unknown } } };
+  try { result = await auth.json() as typeof result; }
+  catch { throw new Error("Unexpected storage authorization"); }
   const storage = result.apiInfo?.storageApi;
-  if (typeof result.authorizationToken !== "string" || typeof storage?.apiUrl !== "string" || typeof storage.bucketId !== "string" || storage.bucketName !== env.B2_BUCKET) throw new Error("Unexpected storage authorization");
+  if (typeof result.authorizationToken !== "string" || !result.authorizationToken || typeof storage?.apiUrl !== "string" || typeof storage.bucketId !== "string" || !/^[A-Za-z0-9]{10,128}$/.test(storage.bucketId) || storage.bucketName !== env.B2_BUCKET) throw new Error("Unexpected storage authorization");
   const base = new URL(storage.apiUrl);
   if (base.protocol !== "https:" || !/^api[0-9]+\.backblazeb2\.com$/.test(base.hostname) || base.port || base.username || base.password || base.pathname !== "/" || base.search || base.hash) throw new Error("Invalid storage API origin");
   const token = result.authorizationToken;
   const post: NativePost = async (operation, body) => {
     if (operation !== "b2_list_file_versions" && operation !== "b2_delete_file_version") throw new Error("Invalid storage operation");
-    const response = await fetcher(`${base.origin}/b2api/v3/${operation}`, {
-      method: "POST", headers: { Authorization: token, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error",
-    });
-    const value = await response.json() as { code?: unknown };
+    let response: Response;
+    try {
+      response = await fetcher(`${base.origin}/b2api/v3/${operation}`, {
+        method: "POST", headers: { Authorization: token, "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(30000),
+      });
+    } catch { throw new Error("Storage cleanup request failed"); }
+    let value: { code?: unknown };
+    try { value = await response.json() as typeof value; }
+    catch { throw new Error("Invalid storage cleanup response"); }
     // A partial prior attempt may already have removed this version.
     if (!response.ok && !(operation === "b2_delete_file_version" && response.status === 400 && value.code === "file_not_present")) throw new Error("Storage cleanup request failed");
     return value;

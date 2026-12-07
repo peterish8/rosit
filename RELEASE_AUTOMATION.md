@@ -1,21 +1,18 @@
 # Android update releases
 
-Every push to `main` runs `.github/workflows/release.yml`. It chooses the next version above the latest GitHub release, builds and signs the release APK, creates a `vX.Y.Z` tag, and publishes `rosit.apk` plus `rosit.apk.sha256`. Settings checks the latest GitHub release and offers that APK when its version code is newer.
+Pushes to `main` run Android validation. The signed-release workflow is manual only because the new Rosit keystore could not be unlocked with the saved password. For the current test line, local debug builds are published to GitHub Releases with a checksum. Keep using the same Windows Android debug keystore for each test update; never copy another app's key or commit signing material.
 
-The workflow intentionally stops before building if its release credentials or shared service URLs are missing. Configure these repository **Actions secrets**:
+Build a test APK from PowerShell at the repository root:
 
-- `ANDROID_KEYSTORE_BASE64`: base64 of rosit's dedicated JKS/PKCS12 release keystore.
-- `ANDROID_STORE_PASSWORD`
-- `ANDROID_KEY_PASSWORD`
-- `ANDROID_KEY_ALIAS`
+```powershell
+./gradlew.bat --no-daemon assembleDebug
+Get-FileHash app/build/outputs/apk/debug/app-debug.apk -Algorithm SHA256
+```
 
-Configure these repository **Actions variables**:
+The APK is signed by the local Android debug key at `$env:USERPROFILE\.android\debug.keystore`. Android accepts an update only when its signer matches the installed app. The local debug key is not a production release key and only matches builds signed by this same workstation key. A production release requires a dedicated Rosit key that is known to unlock, has a protected backup, and is used for every production APK.
 
-- `SHARED_CONVEX_URL`: HTTPS Convex deployment URL.
-- `SHARED_WORKER_URL`: HTTPS media gateway URL backed by the private Backblaze B2 bucket.
+The latest test configuration targets the development Convex deployment and development media Worker. It is not a production service configuration. The client-facing service origins are embedded in the APK; B2 credentials stay only in the backend Worker. Do not publish B2 keys or Google client secrets.
 
-For the first test release, these variables currently point to the development Convex deployment and development Worker. This lets the app exercise the existing test backend; it is not a production service configuration. Change both variables to the production deployment before a public production release.
+The app checks the latest GitHub Release from **Settings → App updates** and validates the APK checksum before handing it to Android. Before replacing v1.1 with the new signer, export an encrypted library archive from **Settings → Backup and restore**, save the `.rosit` file and recovery password, install the new test APK fresh, and restore the archive.
 
-Keep one rosit keystore and use it for every release. Do not use another app's keystore. The original 1.1 signing key is not available in this checkout or in the repository's Actions secrets; using a new dedicated key means Android will reject an in-place update over 1.1. Before removing 1.1, export its encrypted library backup from Settings, save the `.rosit` file and recovery password, then install the new release fresh and restore that backup. Keep a protected copy of the new keystore outside GitHub as well as the Actions secrets. The shared service variables are embedded in the APK, so use only intended client-facing service origins; storage credentials belong only in the backend gateway, never in GitHub variables or the app.
-
-The workflow also supports `workflow_dispatch` to publish the next version after configuration is complete.
+`.github/workflows/release.yml` remains available for `workflow_dispatch` after a valid dedicated signing key is configured in GitHub Actions secrets. Configure `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS`; configure `SHARED_CONVEX_URL` and `SHARED_WORKER_URL` as repository variables only for a release intended to use those origins.

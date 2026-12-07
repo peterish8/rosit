@@ -52,7 +52,7 @@ Before uninstalling an older release, open **Settings → Backup and restore**, 
 
 Download the latest APK from [GitHub Releases](https://github.com/peterish8/rosit/releases/latest). On Android, allow installs from your browser or file manager when prompted, then open the downloaded `rosit.apk`.
 
-The app supports Android 8.0 (API 26) and newer. Releases are built from `main`, versioned automatically, and published with an APK checksum. The app can also check GitHub Releases for an update from **Settings → App updates**.
+The app supports Android 8.0 (API 26) and newer. Android checks run on pushes to `main`; test APK releases are built locally with the same workstation signing key and published with an APK checksum. The app can check GitHub Releases for an update from **Settings → App updates**. A production release needs a dedicated, backed-up Rosit signing key.
 
 ## Build from source
 
@@ -70,7 +70,7 @@ The Gradle wrapper is included. From PowerShell on Windows:
 ./gradlew.bat connectedDebugAndroidTest
 ```
 
-The Android checks workflow runs lint, JVM tests, release assembly, and instrumentation on API 26 and 35 emulators. Release publishing is handled by a separate workflow and requires a dedicated Rosit signing key in GitHub Actions secrets.
+The checks workflow runs Android lint, JVM tests, release assembly, instrumentation on API 26 and 35 emulators, and backend typecheck/tests. Signed release publishing is handled separately and requires a dedicated Rosit signing key in GitHub Actions secrets.
 
 ### Optional shared backend
 

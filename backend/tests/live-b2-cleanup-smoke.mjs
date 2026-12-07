@@ -25,13 +25,18 @@ try {
     const result = await client.fetch(url, { method: "PUT", body: data, headers: { "Content-Type": "image/jpeg" } });
     if (!result.ok) throw new Error("upload failed");
   }
+  phase = "head-check";
+  const head = await client.fetch(url, { method: "HEAD" });
+  if (!head.ok || Number(head.headers.get("Content-Length")) !== data.byteLength || head.headers.get("Content-Type") !== "image/jpeg") throw new Error("head check failed");
+  // Confirm the isolated object is visible through the official B2 CLI too.
+  execFileSync(process.platform === "win32" ? "b2.exe" : "b2", ["file", "info", `b2://${bucket}/${key}`], { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
   phase = "cleanup";
   const removed = await purgeExactVersions(native.post, native.bucketId, key);
   if (removed !== 2) throw new Error("unexpected version count");
   if (await purgeExactVersions(native.post, native.bucketId, key) !== 0) throw new Error("cleanup not idempotent");
   const check = await client.fetch(url, { method: "GET" });
   if (check.status !== 404) throw new Error("object remained after cleanup");
-  console.log("Disposable B2 test: two versions uploaded, both removed, retry empty, GET 404.");
+  console.log("Disposable B2 test: two versions uploaded, B2 CLI info and HEAD passed, both versions removed, retry empty, GET 404.");
 } catch {
   // Best effort only for the randomly generated synthetic key, never a prefix.
   try { await purgeExactVersions(native.post, native.bucketId, key); } catch { console.error("Disposable cleanup failed; inspect the B2 test bucket for the synthetic object."); }

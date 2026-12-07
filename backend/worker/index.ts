@@ -7,6 +7,7 @@ import { runCleanup } from "./cleanup-runner";
 type Media = { mimeType: string; size: number; sha256: string; completed?: boolean };
 type Bucket = {
   get(key: string): Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string } } | null>;
+  head?(key: string): Promise<{ size: number; contentType: string } | null>;
   put(key: string, value: ArrayBuffer, options: { onlyIf: { etagDoesNotMatch: string }; httpMetadata: { contentType: string } }): Promise<unknown>;
 };
 type Env = { MEDIA: Bucket; CONVEX_URL: string };
@@ -36,45 +37,87 @@ async function limitedBody(request: Request, size: number): Promise<ArrayBuffer 
   return bytes.buffer;
 }
 
-export async function handle(request: Request, env: Env, authorize: Authorize, complete: (token: string, id: string) => Promise<void>): Promise<Response> {
-  const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+function errorResponse(status: number, code: string, message: string, requestId: string, extraHeaders: HeadersInit = {}): Response {
+  if (status >= 500) console.error("Shared media gateway error", { requestId, code });
+  return new Response(message, { status, headers: {
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Rosit-Error": code,
+    "X-Rosit-Request-Id": requestId,
+    ...extraHeaders,
+  } });
+}
+
+async function markComplete(complete: (token: string, id: string) => Promise<void>, token: string, id: string, requestId: string): Promise<Response | null> {
+  try { await complete(token, id); return null; }
+  catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("Access denied") || message.includes("Sign in required")) return errorResponse(404, "media_not_found", "Not found", requestId);
+    return errorResponse(503, "completion_pending", "Upload saved; confirmation is pending. Retry shortly.", requestId);
+  }
+}
+
+export async function handle(request: Request, env: Env, authorize: Authorize, complete: (token: string, id: string) => Promise<void>, requestId = crypto.randomUUID()): Promise<Response> {
+  const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "X-Rosit-Request-Id": requestId };
   const url = new URL(request.url);
   const match = /^\/media\/([a-zA-Z0-9]{16,128})$/.exec(url.pathname);
-  if (!match || (request.method !== "GET" && request.method !== "PUT")) return new Response("Not found", { status: 404, headers });
+  if (!match) return errorResponse(404, "route_not_found", "Not found", requestId);
+  if (request.method !== "GET" && request.method !== "PUT") return errorResponse(405, "method_not_allowed", "Method not allowed", requestId, { Allow: "GET, PUT" });
   const auth = /^Bearer ([^\s]+)$/.exec(request.headers.get("Authorization") ?? "");
-  if (!auth) return new Response("Unauthorized", { status: 401, headers });
+  if (!auth) return errorResponse(401, "authentication_required", "Unauthorized", requestId);
   let media: Media | null;
   try { media = await authorize(auth[1], match[1], request.method === "GET" ? "read" : "write"); }
-  catch { return new Response("Authorization unavailable", { status: 503, headers }); }
-  if (!media) return new Response("Not found", { status: 404, headers });
-  if (!/^[a-f0-9]{64}$/.test(media.sha256)) return new Response("Invalid media", { status: 503, headers });
+  catch { return errorResponse(503, "authorization_unavailable", "Authorization temporarily unavailable", requestId); }
+  if (!media) return errorResponse(404, "media_not_found", "Not found", requestId);
+  if (!/^[a-f0-9]{64}$/.test(media.sha256) || !Number.isSafeInteger(media.size) || media.size < 1 || media.size > maximum || typeof media.mimeType !== "string") {
+    return errorResponse(503, "invalid_media_record", "Media record unavailable", requestId);
+  }
   const key = `media/${match[1]}/${media.sha256}`;
   if (request.method === "GET") {
-    const object = await env.MEDIA.get(key);
-    if (!object) return new Response("Not found", { status: 404, headers });
+    let object: Awaited<ReturnType<Bucket["get"]>>;
+    try { object = await env.MEDIA.get(key); }
+    catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
+    if (!object) return errorResponse(404, "media_not_found", "Not found", requestId);
     return new Response(object.body, { headers: { ...headers, "Content-Type": media.mimeType, "Content-Disposition": "attachment" } });
   }
-  if (request.headers.get("Content-Type") !== media.mimeType || media.size < 1 || media.size > maximum) return new Response("Invalid upload", { status: 400, headers });
-  // A successful reservation is immutable. A lost response may be retried
-  // without creating another B2 file version or charging storage again.
+  if (request.headers.get("Content-Type") !== media.mimeType) return errorResponse(400, "invalid_upload", "Invalid upload", requestId);
+  // A successful reservation is immutable. A lost response can be retried
+  // without creating another B2 version or charging storage again.
   if (media.completed) return new Response(null, { status: 201, headers });
-  const body = await limitedBody(request, media.size);
-  if (!body) return new Response("Invalid upload", { status: 400, headers });
+  let body: ArrayBuffer | null;
+  try { body = await limitedBody(request, media.size); }
+  catch { return errorResponse(400, "invalid_upload", "Upload body could not be read", requestId); }
+  if (!body) return errorResponse(400, "invalid_upload", "Invalid upload", requestId);
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", body)), b => b.toString(16).padStart(2, "0")).join("");
-  if (digest !== media.sha256) return new Response("Invalid upload", { status: 400, headers });
-  const stored = await env.MEDIA.put(key, body, { onlyIf: { etagDoesNotMatch: "*" }, httpMetadata: { contentType: media.mimeType } });
-  if (stored) await complete(auth[1], match[1]);
-  return new Response(null, { status: stored ? 201 : 409, headers });
+  if (digest !== media.sha256) return errorResponse(400, "invalid_upload", "Invalid upload", requestId);
+
+  // B2 has no documented conditional PutObject header. HEAD makes retries safe
+  // when storage accepted a prior request but Convex did not confirm it.
+  if (env.MEDIA.head) {
+    let existing: Awaited<ReturnType<NonNullable<Bucket["head"]>>>;
+    try { existing = await env.MEDIA.head(key); }
+    catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
+    if (existing) {
+      if (existing.size !== media.size || existing.contentType !== media.mimeType) return errorResponse(409, "upload_conflict", "Stored media does not match this upload", requestId);
+      return await markComplete(complete, auth[1], match[1], requestId) ?? new Response(null, { status: 201, headers });
+    }
+  }
+
+  let stored: unknown;
+  try { stored = await env.MEDIA.put(key, body, { onlyIf: { etagDoesNotMatch: "*" }, httpMetadata: { contentType: media.mimeType } }); }
+  catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
+  if (!stored) return errorResponse(409, "upload_conflict", "Upload conflicts with an existing object", requestId);
+  return await markComplete(complete, auth[1], match[1], requestId) ?? new Response(null, { status: 201, headers });
 }
 
 type WorkerEnv = { CONVEX_URL: string; B2_ENDPOINT: string; B2_BUCKET: string; B2_REGION: string; B2_KEY_ID: string; B2_APPLICATION_KEY: string; MEDIA_GATEWAY_SECRET: string };
 
-// B2 does not implement conditional PutObject. The reserved SHA-256 makes the
-// object name content-addressed; the gateway checks the bytes before every PUT.
+// The B2 PutObject adapter does not send a conditional-write header. The
+// reserved SHA-256 makes the key content-addressed; the gateway checks bytes.
 export function b2Bucket(env: WorkerEnv): Bucket {
   const endpoint = new URL(env.B2_ENDPOINT);
-  if (endpoint.protocol !== "https:" || !/^s3\.[a-z0-9-]+\.backblazeb2\.com$/.test(endpoint.hostname) || endpoint.pathname !== "/") throw new Error("Invalid storage endpoint");
-  if (!/^[a-zA-Z0-9-]{6,50}$/.test(env.B2_BUCKET)) throw new Error("Invalid bucket name");
+  if (endpoint.protocol !== "https:" || !/^s3\.[a-z0-9-]+\.backblazeb2\.com$/.test(endpoint.hostname) || endpoint.hostname !== `s3.${env.B2_REGION}.backblazeb2.com` || endpoint.port || endpoint.username || endpoint.password || endpoint.pathname !== "/" || endpoint.search || endpoint.hash) throw new Error("Invalid storage endpoint");
+  if (!/^[a-z0-9-]{6,50}$/.test(env.B2_BUCKET) || !env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !/^[a-z0-9-]{1,32}$/.test(env.B2_REGION)) throw new Error("Invalid storage configuration");
   const client = new AwsClient({ accessKeyId: env.B2_KEY_ID, secretAccessKey: env.B2_APPLICATION_KEY, service: "s3", region: env.B2_REGION });
   const url = (key: string) => `${endpoint.origin}/${env.B2_BUCKET}/${key}`;
   return {
@@ -83,6 +126,14 @@ export function b2Bucket(env: WorkerEnv): Bucket {
       if (response.status === 404) return null;
       if (!response.ok || !response.body) throw new Error("Storage read failed");
       return { body: response.body };
+    },
+    async head(key) {
+      const response = await client.fetch(url(key), { method: "HEAD", signal: AbortSignal.timeout(120000) });
+      if (response.status === 404) return null;
+      const size = Number(response.headers.get("Content-Length"));
+      const contentType = response.headers.get("Content-Type");
+      if (!response.ok || !Number.isSafeInteger(size) || size < 0 || !contentType) throw new Error("Storage check failed");
+      return { size, contentType };
     },
     async put(key, value, options) {
       const response = await client.fetch(url(key), { method: "PUT", headers: { "Content-Type": options.httpMetadata.contentType }, body: value, signal: AbortSignal.timeout(120000) });
@@ -94,6 +145,7 @@ export function b2Bucket(env: WorkerEnv): Bucket {
 
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const requestId = crypto.randomUUID();
     try { return await handle(request, { CONVEX_URL: env.CONVEX_URL, MEDIA: b2Bucket(env) }, async (token, mediaId, operation) => {
       const client = new ConvexHttpClient(env.CONVEX_URL);
       client.setAuth(token);
@@ -104,7 +156,9 @@ export default {
       client.setAuth(token);
       const reference = makeFunctionReference<"mutation", { mediaId: string; gatewaySecret: string }, null>("media:complete");
       await client.mutation(reference, { mediaId, gatewaySecret: env.MEDIA_GATEWAY_SECRET });
-    }); } catch { return new Response("Storage unavailable", { status: 503, headers: { "Cache-Control": "private, no-store" } }); }
+    }, requestId); } catch {
+      return errorResponse(503, "gateway_unavailable", "Shared service is temporarily unavailable", requestId);
+    }
   },
   async scheduled(_event: unknown, env: WorkerEnv): Promise<void> {
     const client = new ConvexHttpClient(env.CONVEX_URL);

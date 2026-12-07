@@ -6,16 +6,17 @@ This record distinguishes source review, automated checks, emulator runs, physic
 
 | Gate | Evidence | Result |
 | --- | --- | --- |
-| Android build, lint, unit tests, release assembly | [Hosted Android checks](https://github.com/peterish8/rosit/actions/runs/47755497571) on `b16637b` | Passed; API 26 and API 35 instrumentation jobs passed. |
-| Local Android validation | `testDebugUnitTest`, `assembleDebug`, `assembleRelease`, and connected emulator run | Passed; 15 emulator tests passed. The local release APK is unsigned. |
-| Backend validation | Local Convex typecheck and backend test suite | Passed; 28 tests. Google JWT provider is deployed to the development Convex deployment. |
-| Latest published Android release | [GitHub release](https://github.com/peterish8/rosit/releases/tag/v1.1.0) | `v1.1.0`. Source is configured for `1.2.0` (version code 3), which is not published yet. |
-| Signed update workflow | [Hosted release run](https://github.com/peterish8/rosit/actions/runs/47755497494) | Stopped at configuration validation because the four Android signing secrets are not set. No `v1.2.0` tag or release was created. |
-| Backblaze shared-media end-to-end | Development Worker scheduled-cleanup probe | The request reached the Worker but storage cleanup failed. B2 end-to-end success remains unverified; no production service is configured. |
+| Android 1.3.0 validation | JDK 21: `lintDebug`, `testDebugUnitTest`, `assembleDebug`; APK signer and manifest inspection | Passed. APK is version code 4 and matches the v1.2.0 local test signer. |
+| Backend validation | `npm run typecheck`, `npm test` in `backend` | Passed; 31 tests. |
+| Backblaze B2 storage smoke | Disposable random object, B2 S3 upload/HEAD/read, `b2 file info`, exact-version cleanup | Passed; two versions removed and a final read returned 404. |
+| Latest published Android release | [GitHub release](https://github.com/peterish8/rosit/releases/tag/v1.2.0) | `v1.2.0`; v1.3.0 is the current candidate. |
+| Release signing | Local Android debug keystore, compared with the v1.2.0 signer | Same signer as v1.2.0. It is a workstation test key, not the unavailable v1.1 production key. |
+| Signed update workflow | [Previous hosted release run](https://github.com/peterish8/rosit/actions/runs/47768644944) | Keystore password verification failed. Automatic release-on-push is disabled; the signed workflow is manual after a valid dedicated key is configured. |
+| Development Worker deployment | Source changes and live B2 smoke | Updated Worker source is not deployed. The B2 storage smoke does not verify the Worker-to-Convex scheduled-cleanup path; production services are not configured. |
 | Folder recovery after reinstall | Source and automated coverage | Encrypted rolling backups are implemented. Android requires selecting the folder again after reinstall before the app can read it. |
 | Physical-device, TalkBack and performance checks | Device evidence | Pending. |
 
-The 1.1.0 signing key is not available in this checkout or GitHub Actions. Before replacing the app with a build signed by the new Rosit key, export an encrypted library archive from **Settings → Backup and restore** and keep its recovery password. See [release automation setup](../../RELEASE_AUTOMATION.md) for the required Actions secrets and variables.
+The v1.3.0 test APK can update v1.2.0 on the same workstation signer. Installing over v1.1 may require uninstalling first because its production signing key is unavailable here; export an encrypted library archive from **Settings → Backup and restore** and keep its recovery password before replacing that install. See [release automation setup](../../RELEASE_AUTOMATION.md) for the local test and future production signing process.
 
 ## Earlier verification snapshot
 

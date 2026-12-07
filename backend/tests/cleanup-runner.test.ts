@@ -25,3 +25,23 @@ test("malformed candidates cannot reach object deletion", async () => {
   expect(purge).not.toHaveBeenCalled();
   expect(record).not.toHaveBeenCalled();
 });
+
+test("reports a safe stage when the retirement or due-queue service fails", async () => {
+  const reasons: string[] = [];
+  const retirement = await runCleanup({
+    retire: async () => { throw new Error("secret Convex detail"); },
+    due: async () => [], purge: async () => ({ deleted: 0, complete: true }), record: async () => true,
+    reportFailure: reason => reasons.push(reason),
+  });
+  expect(retirement).toEqual({ retired: 0, swept: 0, incomplete: 0, failed: 1 });
+  expect(reasons).toEqual(["retirement_unavailable"]);
+
+  const queue = await runCleanup({
+    retire: async () => 2,
+    due: async () => { throw new Error("account or storage details"); },
+    purge: async () => ({ deleted: 0, complete: true }), record: async () => true,
+    reportFailure: reason => reasons.push(reason),
+  });
+  expect(queue).toEqual({ retired: 2, swept: 0, incomplete: 0, failed: 1 });
+  expect(reasons).toEqual(["retirement_unavailable", "queue_unavailable"]);
+});
