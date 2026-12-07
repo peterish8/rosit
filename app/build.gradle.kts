@@ -6,8 +6,8 @@ plugins {
     alias(libs.plugins.room)
 }
 
-val appVersionCode = providers.gradleProperty("appVersionCode").orElse("4").get().toInt()
-val appVersionName = providers.gradleProperty("appVersionName").orElse("1.3.0").get()
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("5").get().toInt()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("1.3.1").get()
 val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).orElse("860094116041-uofjhmji8vndnhdvv4s29rd2k0pq95sn.apps.googleusercontent.com").get()
 val sharedConvexUrl = providers.gradleProperty("sharedConvexUrl").orElse(providers.environmentVariable("SHARED_CONVEX_URL")).orElse("").get()
 val sharedWorkerUrl = providers.gradleProperty("sharedWorkerUrl").orElse(providers.environmentVariable("SHARED_WORKER_URL")).orElse("").get()
