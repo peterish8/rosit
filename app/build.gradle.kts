@@ -6,8 +6,8 @@ plugins {
     alias(libs.plugins.room)
 }
 
-val appVersionCode = providers.gradleProperty("appVersionCode").orElse("6").get().toInt()
-val appVersionName = providers.gradleProperty("appVersionName").orElse("1.3.2").get()
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("7").get().toInt()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("1.3.3").get()
 val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).orElse("860094116041-uofjhmji8vndnhdvv4s29rd2k0pq95sn.apps.googleusercontent.com").get()
 val sharedConvexUrl = providers.gradleProperty("sharedConvexUrl").orElse(providers.environmentVariable("SHARED_CONVEX_URL")).orElse("").get()
 val sharedWorkerUrl = providers.gradleProperty("sharedWorkerUrl").orElse(providers.environmentVariable("SHARED_WORKER_URL")).orElse("").get()
@@ -68,6 +68,10 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric fetches Android runtime jars independently of Gradle repositories.
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        }
         animationsDisabled = true
     }
     sourceSets {
