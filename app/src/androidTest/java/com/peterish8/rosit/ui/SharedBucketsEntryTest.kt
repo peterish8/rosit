@@ -9,7 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
-import com.google.firebase.auth.FirebaseAuth
+import com.peterish8.rosit.features.sharing.SharedAccount
 import com.peterish8.rosit.MainActivity
 import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.RositPreferenceStore
@@ -25,7 +25,7 @@ class SharedBucketsEntryTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Before fun reset() = runBlocking {
-        FirebaseAuth.getInstance().signOut()
+        SharedAccount(context).clearSession()
         RositData.database(context).clearAllTables()
         RositPreferenceStore(context).update { RositPreferences() }
         Unit

@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.util.UUID
@@ -17,8 +16,8 @@ import org.junit.Test
 class SharedUploadWorkerTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    @Test fun refusesToUploadWhenOriginalAccountIsSignedOut() = runBlocking {
-        FirebaseAuth.getInstance().signOut()
+    @Test fun refusesToUploadWhenGoogleSessionIsSignedOut() = runBlocking {
+        SharedAccount(context).clearSession()
         val worker = TestListenableWorkerBuilder<SharedUploadWorker>(context)
             .setInputData(workDataOf("bucketId" to "bucket", "mimeType" to "image/jpeg", "uid" to "original-account", "operationId" to "a".repeat(32)))
             .build()

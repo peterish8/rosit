@@ -126,6 +126,7 @@ fun SettingsScreen(
     onTrash: () -> Unit,
     onBackup: () -> Unit,
     onImports: () -> Unit,
+    onFolderBackup: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -215,6 +216,7 @@ fun SettingsScreen(
                 subtitle = if (state.trash.isEmpty()) "Nothing waiting" else "${state.trash.size} waiting",
             )
             RositListRow("Backup and restore", RositIcons.Export, onBackup, subtitle = "A locked file you keep")
+            RositListRow("Recovery folder", RositIcons.Export, onFolderBackup, subtitle = com.peterish8.rosit.data.LibraryFolderBackup.status(context))
             RositListRow(
                 "Shared items",
                 RositIcons.Share,

@@ -11,7 +11,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.google.firebase.auth.FirebaseAuth
 import com.peterish8.rosit.BuildConfig
 import org.json.JSONObject
 import java.io.File
@@ -24,7 +23,7 @@ import kotlinx.coroutines.withContext
 class SharedUploadQueue(private val context: Context) {
     suspend fun enqueue(bucketId: String, mimeType: String, uri: Uri): UUID = withContext(Dispatchers.IO) {
         require(mimeType in ALLOWED_TYPES) { "Unsupported file type" }
-        val uid = checkNotNull(FirebaseAuth.getInstance().currentUser?.uid) { "Sign in required" }
+        val uid = checkNotNull(SharedAccount(context).currentUser?.uid) { "Sign in required" }
         val operationId = UUID.randomUUID().toString().replace("-", "")
         val directory = File(context.filesDir, DIRECTORY)
         check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare upload" }
@@ -69,7 +68,7 @@ class SharedUploadQueue(private val context: Context) {
         require(operationId.matches(Regex("[a-f0-9]{32}")))
         val clean = text.trim()
         require(clean.isNotEmpty() && clean.length <= 10000) { "Invalid note" }
-        val uid = checkNotNull(FirebaseAuth.getInstance().currentUser?.uid) { "Sign in required" }
+        val uid = checkNotNull(SharedAccount(context).currentUser?.uid) { "Sign in required" }
         val directory = File(context.filesDir, DIRECTORY)
         check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare note" }
         val data = File(directory, operationId)
@@ -99,7 +98,7 @@ class SharedUploadQueue(private val context: Context) {
         val directory = File(context.filesDir, DIRECTORY)
         val metadata = JSONObject(File(directory, "$operationId.json").readText())
         val uid = metadata.getString("uid")
-        check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Sign in with the original account" }
+        if (SharedAccount(context).currentUser?.uid != uid) throw SharedRequestException("account_changed")
         check(File(directory, operationId).isFile) { "File unavailable" }
         val work = request(metadata.getString("bucketId"), metadata.getString("mimeType"), uid, operationId, metadata.optString("kind", "media"))
         schedule(work, operationId)
@@ -117,7 +116,7 @@ class SharedUploadQueue(private val context: Context) {
         val oldMetadata = File(directory, "$operationId.json")
         val metadata = JSONObject(oldMetadata.readText())
         val uid = metadata.getString("uid")
-        check(FirebaseAuth.getInstance().currentUser?.uid == uid) { "Sign in with the original account" }
+        if (SharedAccount(context).currentUser?.uid != uid) throw SharedRequestException("account_changed")
         check(oldFile.isFile && oldFile.length() in 1..SharedBackend.MAX_MEDIA_BYTES.toLong()) { "File unavailable" }
         val next = UUID.randomUUID().toString().replace("-", "")
         val nextFile = File(directory, next)
@@ -140,7 +139,7 @@ class SharedUploadQueue(private val context: Context) {
 
     /** Reconcile a crash between writing a durable copy and recording the work. */
     suspend fun recoverPending() = withContext(Dispatchers.IO) {
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@withContext
+        val uid = SharedAccount(context).currentUser?.uid ?: return@withContext
         val directory = File(context.filesDir, DIRECTORY)
         val manager = WorkManager.getInstance(context)
         directory.listFiles()?.forEach { metadataFile ->
@@ -161,7 +160,7 @@ class SharedUploadQueue(private val context: Context) {
     }
 
     suspend fun pendingOperations(): Set<String> = withContext(Dispatchers.IO) {
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@withContext emptySet()
+        val uid = SharedAccount(context).currentUser?.uid ?: return@withContext emptySet()
         val directory = File(context.filesDir, DIRECTORY)
         directory.listFiles().orEmpty().mapNotNull { file ->
             val operation = Regex("^([a-f0-9]{32})\\.json$").matchEntire(file.name)?.groupValues?.get(1) ?: return@mapNotNull null
@@ -179,7 +178,7 @@ class SharedUploadQueue(private val context: Context) {
         val data = File(directory, operationId)
         val metadata = File(directory, "$operationId.json")
         val owner = JSONObject(metadata.readText()).getString("uid")
-        check(FirebaseAuth.getInstance().currentUser?.uid == owner) { "Sign in with the original account" }
+        if (SharedAccount(context).currentUser?.uid != owner) throw SharedRequestException("account_changed")
         check(!data.exists() || data.delete()) { "Unable to remove local file" }
         check(!metadata.exists() || metadata.delete()) { "Unable to remove local metadata" }
     }
@@ -217,7 +216,7 @@ class SharedNoteWorker(context: Context, parameters: WorkerParameters) : Corouti
         val uid = inputData.getString("uid") ?: return Result.failure()
         val operation = inputData.getString("operationId") ?: return Result.failure()
         if (!operation.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
-        val account = SharedAccount()
+        val account = SharedAccount(applicationContext)
         if (account.currentUser?.uid != uid) return Result.failure(workDataOf("reason" to "account_changed"))
         if (BuildConfig.SHARED_CONVEX_URL.isBlank() || BuildConfig.SHARED_WORKER_URL.isBlank()) return Result.failure(workDataOf("reason" to "not_configured"))
         val file = File(File(applicationContext.filesDir, SharedUploadQueue.DIRECTORY), operation)
@@ -248,7 +247,7 @@ class SharedUploadWorker(context: Context, parameters: WorkerParameters) : Corou
         val uid = inputData.getString("uid") ?: return Result.failure()
         val operation = inputData.getString("operationId") ?: return Result.failure()
         if (!operation.matches(Regex("[a-f0-9]{32}")) || mime !in SharedUploadQueue.ALLOWED_TYPES) return Result.failure()
-        val account = SharedAccount()
+        val account = SharedAccount(applicationContext)
         // Do not upload a previous account's selected content under a different account.
         if (account.currentUser?.uid != uid) return Result.failure(workDataOf("reason" to "account_changed"))
         if (BuildConfig.SHARED_CONVEX_URL.isBlank() || BuildConfig.SHARED_WORKER_URL.isBlank()) return Result.failure(workDataOf("reason" to "not_configured"))

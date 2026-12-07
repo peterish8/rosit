@@ -7,19 +7,20 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
-import kotlinx.coroutines.tasks.await
+import com.peterish8.rosit.BuildConfig
 
-/** Authentication is requested only when the user enters a sharing flow. */
-class SharedAccount(private val auth: FirebaseAuth = FirebaseAuth.getInstance()) {
-    val currentUser get() = auth.currentUser
+/** Google OIDC session used directly by Convex. */
+class SharedAccount(context: Context) {
+    private val appContext = context.applicationContext
+    private val store = GoogleSessionStore(appContext)
+
+    val currentUser: SharedGoogleUser? get() = store.user()
 
     suspend fun signIn(activity: Context) {
-        val resource = activity.resources.getIdentifier("default_web_client_id", "string", activity.packageName)
-        check(resource != 0) { "Google sign-in is not configured for this build." }
+        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
+        check(clientId.endsWith(".apps.googleusercontent.com")) { "Google sign-in is not configured for this build." }
         val option = GetGoogleIdOption.Builder()
-            .setServerClientId(activity.getString(resource))
+            .setServerClientId(clientId)
             .setFilterByAuthorizedAccounts(false)
             .build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
@@ -27,17 +28,16 @@ class SharedAccount(private val auth: FirebaseAuth = FirebaseAuth.getInstance())
         require(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
             "Unsupported sign-in credential"
         }
-        val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
-        auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        store.save(GoogleIdTokenCredential.createFrom(credential.data).idToken)
     }
 
-    suspend fun idToken(): String {
-        val user = checkNotNull(auth.currentUser) { "Sign in required" }
-        return checkNotNull(user.getIdToken(false).await().token) { "Unable to obtain an identity token" }
-    }
+    suspend fun idToken(): String = store.validToken()
+        ?: throw SharedRequestException("authentication")
+
+    fun clearSession() = store.clear()
 
     suspend fun signOut(context: Context) {
-        auth.signOut()
+        store.clear()
         CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
     }
 }

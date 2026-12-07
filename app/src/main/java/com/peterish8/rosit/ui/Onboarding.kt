@@ -82,6 +82,8 @@ object OnboardingStep {
     const val WELCOME = "welcome"
     const val CAPTURE = "capture"
     const val FIRST_SAVE = "first_save"
+    const val FOLDER_SETUP = "folder_setup"
+    const val FOLDER_RESTORE = "folder_restore"
     const val PERSONALIZE = "personalize"
     const val HOME = "home"
 }
@@ -133,7 +135,7 @@ fun AppLockEntry(enabled: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit) {
+fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit, onRestore: () -> Unit = {}) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val videoHeight = (maxHeight * 0.40f).coerceIn(200.dp, 340.dp)
         Column(
@@ -157,6 +159,7 @@ fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit)
                 textAlign = TextAlign.Center,
             )
             RositPrimaryButton("Get started", onStart, Modifier.fillMaxWidth())
+            RositTextButton("Restore a library from a folder", onRestore)
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -297,7 +300,7 @@ private data class FirstCaptureChoice(
 )
 
 @Composable
-fun ReceiptScreen(memoryId: String?, onContinue: () -> Unit) {
+fun ReceiptScreen(memoryId: String?, onContinue: () -> Unit, onProtectLibrary: () -> Unit = {}) {
     val context = LocalContext.current
     val loaded by produceState<Pair<Boolean, MemoryRecord?>>(false to null, memoryId) {
         value = true to memoryId?.let { Services(context).repo.memory(it) }
@@ -330,6 +333,8 @@ fun ReceiptScreen(memoryId: String?, onContinue: () -> Unit) {
         } else if (loaded.first) {
             Text("Your saved memory is no longer in the library.")
         }
+        Text("Keep an encrypted recovery copy in a folder you choose. You’ll need its password if you reinstall the app.")
+        RositSecondaryButton("Choose a recovery folder", onProtectLibrary, Modifier.fillMaxWidth())
         RositPrimaryButton("Continue", onContinue, Modifier.fillMaxWidth())
     }
 }

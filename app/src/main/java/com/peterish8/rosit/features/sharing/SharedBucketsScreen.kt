@@ -56,7 +56,7 @@ import java.util.UUID
 @Composable
 fun SharedBucketsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val account = remember { SharedAccount() }
+    val account = remember { SharedAccount(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val configured = BuildConfig.SHARED_CONVEX_URL.isNotBlank() && BuildConfig.SHARED_WORKER_URL.isNotBlank()
     var signedIn by remember { mutableStateOf(account.currentUser != null) }
@@ -127,6 +127,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                 offlineCopy = false
                 throw e
             }
+            if (e is SharedRequestException && e.reason == "authentication") error = sharedErrorMessage("authentication")
             if (cursor != null) throw e
             if (selected == null) buckets = cache.buckets(uid)?.items ?: throw e
             else contributions = cache.contributions(uid, selected)?.items ?: throw e
@@ -178,12 +179,12 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (bucketId == null) {
                                 DropdownMenuItem(text = { Text("Join with invite") }, onClick = { menu = false; openDialog("join") })
-                                DropdownMenuItem(text = { Text("Shared account") }, onClick = { menu = false; accountDialog = true })
                             } else {
                                 DropdownMenuItem(text = { Text("Members") }, onClick = { menu = false; perform { val page = checkNotNull(service).members(checkNotNull(bucketId)); members = page.items; membersNext = page.nextCursor; dialog = "members" } })
                                 if (role == "owner") DropdownMenuItem(text = { Text("Invite someone") }, onClick = { menu = false; perform { val token = SharedService.newInviteToken(); checkNotNull(service).createInvite(checkNotNull(bucketId), token); inviteToken = token; dialog = "invite" } })
                                 else DropdownMenuItem(text = { Text("Leave bucket") }, onClick = { menu = false; dialog = "leave" })
                             }
+                            DropdownMenuItem(text = { Text("Shared account") }, onClick = { menu = false; accountDialog = true })
                         }
                     }
                 }
@@ -235,7 +236,11 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                             else -> sharedErrorMessage(item.outputData.getString("reason") ?: "service") + " Your selected file is still on this device."
                         })
                         val operation = item.tags.firstOrNull { it.startsWith("operation:") }?.removePrefix("operation:")
-                        if (item.state == WorkInfo.State.FAILED && operation != null) RositTextButton(if (item.outputData.getString("reason") == "expired") "Start upload again" else "Retry upload", { perform {
+                        if (item.state == WorkInfo.State.FAILED && operation != null) RositTextButton(when (item.outputData.getString("reason")) { "expired" -> "Start upload again"; "authentication" -> "Sign in and retry"; else -> "Retry upload" }, { perform {
+                            if (item.outputData.getString("reason") == "authentication") {
+                                val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
+                                account.signIn(activity)
+                            }
                             if (item.outputData.getString("reason") == "expired") queue.restartExpired(operation) else queue.retry(operation)
                             pendingOperations = queue.pendingOperations()
                         } }, enabled = !busy)

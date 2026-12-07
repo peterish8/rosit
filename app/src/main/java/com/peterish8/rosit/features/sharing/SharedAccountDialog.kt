@@ -29,7 +29,7 @@ internal tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun SharedAccountDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val account = remember { SharedAccount() }
+    val account = remember { SharedAccount(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var user by remember { mutableStateOf(account.currentUser) }
     var busy by remember { mutableStateOf(false) }

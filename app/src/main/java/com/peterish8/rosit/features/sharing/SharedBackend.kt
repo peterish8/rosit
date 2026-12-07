@@ -22,6 +22,7 @@ class SharedRequestException(val reason: String) : Exception(reason)
 internal fun sharedErrorMessage(reason: String): String = when (reason) {
     "not_configured" -> "Shared buckets aren’t enabled in this build. Install the latest app update and try again."
     "authentication" -> "Your sign-in expired. Sign in again, then retry."
+    "account_changed" -> "This upload belongs to a different Google account. Sign in with the account that selected it."
     "access" -> "You no longer have access to this bucket. Ask a member for a new invitation."
     "invitation" -> "That invitation is invalid, expired, or already used. Ask for a new code."
     "quota" -> "The daily shared upload limit has been reached. Try again after midnight UTC."

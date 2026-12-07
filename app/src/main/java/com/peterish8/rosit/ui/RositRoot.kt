@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,8 @@ import androidx.navigation.navArgument
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.design.LocalReducedMotion
 import com.peterish8.rosit.design.RositActionRow
+import com.peterish8.rosit.data.LibraryFolderBackup
+import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.design.RositDestination
 import com.peterish8.rosit.design.RositErrorState
 import com.peterish8.rosit.design.RositFeatureTile
@@ -146,6 +149,19 @@ fun RositGate(
 
 @Composable
 fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { RositSlots() }) {
+    val context = LocalContext.current.applicationContext
+    LaunchedEffect(context) { LibraryFolderBackup.schedule(context) }
+    DisposableEffect(context) {
+        val database = RositData.database(context)
+        val observer = object : androidx.room.InvalidationTracker.Observer(
+            "settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets",
+            "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items",
+        ) {
+            override fun onInvalidated(tables: Set<String>) { LibraryFolderBackup.schedule(context) }
+        }
+        database.invalidationTracker.addObserver(observer)
+        onDispose { database.invalidationTracker.removeObserver(observer) }
+    }
     CompositionLocalProvider(LocalRositSlots provides slots) {
         RositGate(app) {
             val loaded by app.preferences.collectAsStateWithLifecycle()
@@ -158,6 +174,7 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
                     lock,
                     onStart = { app.setStep(OnboardingStep.CAPTURE) },
                     onSkip = { app.setStep(OnboardingStep.HOME) },
+                    onRestore = { app.setStep(OnboardingStep.FOLDER_RESTORE) },
                 )
                 OnboardingStep.CAPTURE -> {
                     val library: LibraryViewModel = viewModel()
@@ -174,9 +191,21 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
                         )
                     }
                 }
-                OnboardingStep.FIRST_SAVE -> ReceiptScreen(preferences.firstSaveReceiptId) {
-                    app.setStep(OnboardingStep.PERSONALIZE)
-                }
+                OnboardingStep.FIRST_SAVE -> ReceiptScreen(
+                    preferences.firstSaveReceiptId,
+                    onContinue = { app.setStep(OnboardingStep.PERSONALIZE) },
+                    onProtectLibrary = { app.setStep(OnboardingStep.FOLDER_SETUP) },
+                )
+                OnboardingStep.FOLDER_SETUP -> LibraryFolderScreen(
+                    restore = false,
+                    onDone = { app.setStep(OnboardingStep.PERSONALIZE) },
+                    onBack = { app.setStep(OnboardingStep.FIRST_SAVE) },
+                )
+                OnboardingStep.FOLDER_RESTORE -> LibraryFolderScreen(
+                    restore = true,
+                    onDone = { app.setStep(OnboardingStep.HOME) },
+                    onBack = { app.setStep(OnboardingStep.WELCOME) },
+                )
                 OnboardingStep.PERSONALIZE -> PersonalizeScreen { app.setStep(OnboardingStep.HOME) }
                 else -> MainShell(app, preferences)
             }
@@ -404,10 +433,12 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         onTrash = { navigation.navigate("trash") },
                         onBackup = { navigation.navigate("backup") },
                         onImports = { navigation.navigate("imports") },
+                        onFolderBackup = { navigation.navigate("library-folder-backup") },
                     )
                 }
                 composable("trash") { TrashScreen(state, library, back) }
                 composable("backup") { BackupScreen(back) }
+                composable("library-folder-backup") { LibraryFolderScreen(restore = false, onDone = back, onBack = back) }
                 composable("imports") { ImportScreen(viewModel(), "Close", back) }
             }
         }

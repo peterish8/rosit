@@ -17,7 +17,7 @@ rosit is a private Android scrapbook for photographs, notes, voice memories, and
 ## Product constraints
 
 - Core personal capture, browsing, search, and organization work offline and do not require an account. Sharing is a separate opt-in capability under development and requires Google sign-in.
-- Personal memories remain on the device unless the user explicitly selects content for a shared bucket. Shared content and membership metadata use Firebase Authentication, Convex, Cloudflare Workers, and private Backblaze storage. The app also checks its public GitHub release for updates when requested. Sharing is not yet enabled in a release build.
+- Personal memories remain on the device unless the user explicitly selects content for a shared bucket. Shared content and membership metadata use direct Google ID-token authentication with Convex, a Cloudflare Worker as the private media gateway, and private Backblaze storage. The app also checks its public GitHub release for updates when requested. Sharing is not yet enabled in a release build.
 - A title, person, tag, and bucket are optional at save time. Personal libraries contain the user's real content. Demo fixtures belong in debug builds and previews.
 - Use contextual platform permissions. Private content stays out of logs, default lock-screen previews, and widgets unless explicitly enabled. Hidden content is excluded from resurfacing and suggestions.
 - Use deterministic local rules for personalization first. Optional device models require capability checks and a demonstrated benefit. Off-device speech processing requires disclosure and explicit consent, subject to the initial release constraint above.

@@ -6,7 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
-/** Private cache keyed by Firebase user, so switching accounts never shares entries. */
+/** Private cache keyed by Google subject, so switching accounts never shares entries. */
 @Entity(tableName = "shared_cache", primaryKeys = ["uid", "cacheKey"])
 data class SharedCacheEntity(val uid: String, val cacheKey: String, val payload: String, val updatedAt: Long)
 
