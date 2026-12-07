@@ -16,7 +16,8 @@
 - Phase 01 introduces optional native unlock. Phase 02 extends the same privacy boundary to every private entry point and adds portable backup and restore.
 - Android sharing and accessible in-app drop are Phase 02 deliverables. Cross-app drag-and-drop and bucket-specific sharing shortcuts require feasibility evidence before any production commitment.
 - Accessibility, privacy, recovery, and tests apply in every phase. Phase 06 verifies these across the completed app and device matrix.
-- Local postcard drafting, preview, export, and the Android share sheet fit Phase 05. A local friendship list is the baseline, with a constellation as optional polish. Shared buckets, invitation acceptance, remote delivery, expiry, and synchronization require a separate approval and privacy design before they enter the roadmap.
+- Local postcard drafting, preview, export, and the Android share sheet fit Phase 05. A local friendship list is the baseline, with a constellation as optional polish.
+- Opt-in shared buckets were approved separately. The current scope includes authenticated invitations, member removal and leaving, note and media contributions, and queued retries. Production rollout remains gated on the live sharing checks in the [shared bucket brief](SHARED-BUCKETS-BRIEF.md).
 
 ## Phase completion
 

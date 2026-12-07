@@ -1,6 +1,6 @@
 # Shared bucket backend
 
-The personal library remains local. Shared buckets use separate development and production environments. Production Convex is deployed. Production media storage and signed two-account validation are pending.
+The personal library remains local. Shared buckets use separate development and production environments. Production Convex and the Worker are deployed, and the Worker holds a scoped credential for the private production B2 bucket. Both services reject anonymous requests. Signed Google sign-in, authenticated media transfers between two accounts, and scheduled cleanup are pending live verification. [High-level design](../docs/HLD.md) · [Low-level design](../docs/LLD.md) · [Technical requirements](../docs/TRD.md)
 
 The `rosit` development Convex deployment and `rosit-private-media-dev` gateway use the private Backblaze B2 bucket. The Android shared-bucket flow signs in with Google Credential Manager and sends Google ID tokens directly to Convex. The Google OAuth Web client ID is public and is the JWT audience configured in `convex/auth.config.ts`; never put a Google client secret in the Android app or Convex JWT verifier. Live anonymous requests were denied. Invalid-token requests have previously surfaced as 503 from the gateway, so auth rejection versus upstream outage still needs live verification after deploying the Google provider configuration. The development gateway uses the existing bucket; only uniquely marked synthetic test objects may be used for live cleanup checks.
 

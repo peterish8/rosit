@@ -10,9 +10,12 @@ This record distinguishes source review, automated checks, emulator runs, physic
 | Signed upgrade | API 35 emulator, local 1.3.1 candidate over the published v1.0.0 release | Android accepted the in-place upgrade and the test note remained visible. The test used synthetic app data. |
 | Backup and restore | Release-variant repository and archive tests, API 35 document picker | Tests cover staged-media retry, restored drafts and archive compatibility. A signed candidate wrote to the chosen Documents folder. After clearing app-private data on the disposable emulator, a fresh launch restored the saved note using that folder and its recovery password. |
 | Transfer from the test signer | Published v1.3.0 and a production-signed candidate on an API 35 emulator | v1.3.0 exported a v1 encrypted archive. Android refused the in-place update due to the different signer. A fresh install of the production-signed candidate imported the archive and displayed the original note. |
+| Hosted production candidate | [GitHub Actions build](https://github.com/peterish8/rosit/actions/runs/47808538656) on `285568b` | Passed. The extracted APK checksum and original signing certificate were verified after download. The downloaded APK launched on API 35 and restored the synthetic test-signer library. Publication was skipped. |
+| Hosted checks | [Android](https://github.com/peterish8/rosit/actions/runs/47808539391) and [backend](https://github.com/peterish8/rosit/actions/runs/47808539566) on `285568b` | Passed. Android instrumentation passed on API 26 and 35. |
 | Production metadata | Convex deployment and live anonymous request | Deployment succeeded and rejected anonymous bucket access with the expected application error. |
 | Backend validation | `npm run typecheck`, `npm test`, `npm audit --omit=dev`, Worker dry run | Passed. Backend tests cover retirement, incomplete retry and membership checks. |
-| Media, sign-in and publication | Live production review | Pending a private production B2 bucket and scoped key, production Worker deployment, and a signed two-account test. |
+| Production media gateway | Cloudflare Worker deployment and live anonymous request | Worker deployed with bucket-scoped B2 credentials and a 15-minute cleanup schedule. An anonymous media request returned HTTP 401 with `authentication_required`. |
+| Sign-in, media and publication | Live production review | Signed two-account sign-in and media transfer, scheduled cleanup, and public release are pending. |
 
 ## 1.3.0 test release snapshot
 

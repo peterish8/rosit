@@ -1,9 +1,9 @@
 # Project state
 
-- **Status** · rosit 1.0.0 is [released](https://github.com/peterish8/rosit/releases/tag/v1.0.0) from `dc85f01`, tag `v1.0.0`. The repository is public.
-- **Release signer** · Kept outside the checkout in `%LOCALAPPDATA%\rosit\signing` with a Windows user-protected credential. Back it up: updates must use the same key.
-- **v1.1.0 signer** · The stored credential could not be unlocked on 2026-12-05, so this release is test-signed. One manual install over 1.0.0 is needed; afterwards every release should be signed with the release key again.
-- **Next action** · Run the open validations below on a physical device.
+- **Public release** · [v1.3.0 (4)](https://github.com/peterish8/rosit/releases/tag/v1.3.0) is the current test APK.
+- **Production candidate** · [1.3.1 (5)](https://github.com/peterish8/rosit/actions/runs/47808538656) uses the original v1.0.0 signer. The audit verified same-signer upgrade and encrypted backup transfer from a v1.3.0 test installation.
+- **Production backend** · Convex and the media Worker are deployed. The Worker has a scoped key for the private encrypted B2 bucket. Anonymous requests were rejected. Authenticated storage and scheduled cleanup still need live validation.
+- **Open release gates** · Signed Google sign-in, two-account sharing, live cleanup, physical-device accessibility and performance.
 
 ## Open validations
 

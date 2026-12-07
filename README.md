@@ -42,17 +42,17 @@ Most of the app works offline. Shared spaces are optional and use separate onlin
 | **Your chosen folder** | Rosit writes rolling encrypted recovery copies. After reinstalling, Android requires you to choose the folder again and enter the recovery password to restore. |
 | **Shared spaces** | When you share a memory, Google sign-in identifies your account; Convex handles shared data and access, while the media gateway works with a private Backblaze B2 bucket. |
 
-> **Shared service status:** The current release configuration targets development services for shared spaces. Treat shared content as test data until production services are configured.
+> **Sharing status.** The published v1.3.0 test APK uses development services. Production Convex and the media gateway are deployed, with a scoped Backblaze key configured. Signed two-account sharing and live cleanup checks are still pending.
 
 ### Moving to a fresh install
 
-Before uninstalling an older release, open **Settings → Backup and restore**, export a `.rosit` archive, and keep its recovery password somewhere safe. You can also use the encrypted folder backup and select that folder again after reinstalling. A new signing key can require a fresh install instead of an in-place update; the backup is what carries your local library across.
+The original production signer can upgrade v1.0.0 in place. Moving from the test-signed v1.1.0–v1.3.0 builds to the production signer requires a fresh install. Before uninstalling, use **Settings → Backup and restore** to export a `.rosit` archive and verify you can restore it with its recovery password. Folder recovery requires selecting the same folder again after reinstalling.
 
 ## Get Rosit
 
-Download the latest APK from [GitHub Releases](https://github.com/peterish8/rosit/releases/latest). On Android, allow installs from your browser or file manager when prompted, then open the downloaded `rosit.apk`.
+The latest public APK is the [v1.3.0 test build](https://github.com/peterish8/rosit/releases/tag/v1.3.0). The production-signed 1.3.1 APK is a [GitHub Actions candidate](https://github.com/peterish8/rosit/actions/runs/47808538656). Publication is pending live media and sharing verification. To install an APK, allow installs from your browser or file manager when Android prompts you.
 
-The app supports Android 8.0 (API 26) and newer. Android checks run on pushes to `main`; test APK releases are built locally with the same workstation signing key and published with an APK checksum. The app can check GitHub Releases for an update from **Settings → App updates**. A production release needs a dedicated, backed-up Rosit signing key.
+The app supports Android 8.0 (API 26) and newer. **Settings → App updates** checks GitHub Releases on request. GitHub Actions builds and verifies the production APK using the original Rosit signing key.
 
 ## Build from source
 
@@ -70,7 +70,7 @@ The Gradle wrapper is included. From PowerShell on Windows:
 ./gradlew.bat connectedDebugAndroidTest
 ```
 
-The checks workflow runs Android lint, JVM tests, release assembly, instrumentation on API 26 and 35 emulators, and backend typecheck/tests. Signed release publishing is handled separately and requires a dedicated Rosit signing key in GitHub Actions secrets.
+The Android workflow runs lint, JVM tests, release assembly and instrumentation on API 26 and 35 emulators. The shared backend workflow runs typecheck, tests and a production dependency audit. The manual release workflow builds a signed candidate and can publish it after verification.
 
 ### Optional shared backend
 
@@ -78,11 +78,13 @@ Debug builds point to the development Convex deployment and development media ga
 
 See [release automation setup](RELEASE_AUTOMATION.md) before changing release configuration.
 
-## Project notes
+## Documentation
 
-- [Product brief](.planning/PROJECT.md) · [requirements](.planning/REQUIREMENTS.md) · [roadmap](.planning/ROADMAP.md)
+- [Product requirements (PRD)](docs/PRD.md) · [requirements index](.planning/REQUIREMENTS.md) · [roadmap](.planning/ROADMAP.md)
+- [Tech stack](docs/TECH_STACK.md) · [high-level design (HLD)](docs/HLD.md) · [low-level design (LLD)](docs/LLD.md) · [technical requirements (TRD)](docs/TRD.md)
+- [Backend operations](backend/README.md) · [release automation](RELEASE_AUTOMATION.md) · [project state](.planning/STATE.md)
 - [Design language](DESIGN.md) · [accessibility](.planning/docs/ACCESSIBILITY.md) · [motion](.planning/docs/MOTION_SPEC.md)
-- [Current release status and verification](docs/release/VERIFICATION.md#current-status-2026-12-07)
+- [Current release status and verification](docs/release/VERIFICATION.md#production-audit-2026-12-07)
 - [Historical release evidence](docs/release/VERIFICATION.md#earlier-verification-snapshot)
 - [Asset provenance](docs/ASSET_PROVENANCE.md)
 

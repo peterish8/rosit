@@ -116,7 +116,7 @@ the new version with its notes and **Download update** (progress, cancel, retry)
   (`api.github.com/repos/peterish8/rosit/releases/latest`, assets `rosit.apk` and `rosit.apk.sha256`).
   No token, no analytics, nothing about the user or library is sent.
 - **Only when the owner taps.** No background or launch checks. Memories stay local. This adds
-  `INTERNET` and `REQUEST_INSTALL_PACKAGES`, the app's only network use; say so plainly in the card and
+  `INTERNET` and `REQUEST_INSTALL_PACKAGES`; explain the user-triggered update check in the card and
   info copy, and update every doc, privacy text and check that claims there is no internet permission.
 - Before offering Install, verify all of: SHA-256 matches the checksum asset, package name is
   `com.peterish8.rosit`, versionCode is higher than the installed one, and the signing certificate matches

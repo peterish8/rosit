@@ -2,6 +2,8 @@
 
 Use these IDs in implementation and verification notes. Each owning phase has concrete acceptance criteria.
 
+The [PRD](../docs/PRD.md) describes current user outcomes. The [TRD](../docs/TRD.md) covers implementation and release requirements, including the separately approved shared bucket scope.
+
 | ID | Requirement | Phase | Brief |
 | --- | --- | --- | --- |
 | ART-01 | Audit the project and verify a supported native Android toolchain | 00 | §§4–5 |
