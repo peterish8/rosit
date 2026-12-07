@@ -5,10 +5,11 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class], version = 6, exportSchema = true)
+@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class], version = 7, exportSchema = true)
 abstract class RositDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun settingsDao(): SettingsDao
+    abstract fun sharedCacheDao(): SharedCacheDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -57,6 +58,11 @@ abstract class RositDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE drafts ADD COLUMN tagIdsCsv TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE drafts ADD COLUMN bucketIdsCsv TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE draft_assets ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS shared_cache (uid TEXT NOT NULL, cacheKey TEXT NOT NULL, payload TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(uid, cacheKey))")
             }
         }
     }

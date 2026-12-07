@@ -20,7 +20,7 @@ import com.peterish8.rosit.design.RositTextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> if (baseContext === this) null else baseContext.findActivity()
     else -> null
@@ -40,7 +40,7 @@ fun SharedAccountDialog(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Text(if (user == null) "Sign in with Google for shared buckets. Your personal memories stay on this device." else "Signed in as ${user?.email ?: "Google account"}.")
-                Text("Shared buckets are still being built.")
+                if (user != null) Text("Signing out pauses access to shared buckets on this device.")
                 error?.let { Text(it) }
             }
         },

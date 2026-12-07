@@ -158,8 +158,9 @@ fun SettingsScreen(
             }
             Text(
                 if (preferences.appLockEnabled) "Your library opens after your device screen lock."
-                else "Your library stays in private app storage on this device.",
+                else "Your personal library stays in private app storage on this device.",
             )
+            Text("Shared buckets, when enabled, upload the memories you choose so their members can access them. Google sign-in is used for sharing.")
             lockMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             SettingsToggle(
                 "Reduce motion",

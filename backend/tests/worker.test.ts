@@ -35,6 +35,26 @@ describe("private media gateway", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(await response.text()).toBe("abc");
   });
+  test("does not write a new object version for a completed upload retry", async () => {
+    const { env, objects } = fixture();
+    const req = new Request(`https://example.test/media/${id}`, { method: "PUT", headers: { ...token, "Content-Type": "image/jpeg" }, body: "abc" });
+    expect((await handle(req, env, async () => ({ ...info, completed: true }), async () => { throw new Error("must not complete again"); })).status).toBe(201);
+    expect(objects.size).toBe(0);
+  });
+  test("times out a stalled upload without writing to storage", async () => {
+    vi.useFakeTimers();
+    try {
+      const { env, objects } = fixture();
+      let canceled = false;
+      const body = new ReadableStream<Uint8Array>({ pull() { return new Promise(() => {}); }, cancel() { canceled = true; } });
+      const req = new Request(`https://example.test/media/${id}`, { method: "PUT", headers: { ...token, "Content-Type": "image/jpeg" }, body, duplex: "half" } as RequestInit & { duplex: string });
+      const pending = handle(req, env, async () => info, async () => {});
+      await vi.advanceTimersByTimeAsync(120001);
+      expect((await pending).status).toBe(400);
+      expect(canceled).toBe(true);
+      expect(objects.size).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
 });
 
 describe("Backblaze storage adapter", () => {

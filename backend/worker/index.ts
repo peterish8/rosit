@@ -1,8 +1,10 @@
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { AwsClient } from "aws4fetch";
+import { nativeCleanupClient, purgeVersionBatch } from "./b2-cleanup";
+import { runCleanup } from "./cleanup-runner";
 
-type Media = { mimeType: string; size: number; sha256: string };
+type Media = { mimeType: string; size: number; sha256: string; completed?: boolean };
 type Bucket = {
   get(key: string): Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string } } | null>;
   put(key: string, value: ArrayBuffer, options: { onlyIf: { etagDoesNotMatch: string }; httpMetadata: { contentType: string } }): Promise<unknown>;
@@ -16,6 +18,8 @@ async function limitedBody(request: Request, size: number): Promise<ArrayBuffer 
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  // Bound in-flight writes before retired uploads can be cleaned up.
+  const timeout = setTimeout(() => { void reader.cancel("Upload timed out").catch(() => {}); }, 120000);
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -24,7 +28,7 @@ async function limitedBody(request: Request, size: number): Promise<ArrayBuffer 
       if (total > size || total > maximum) { await reader.cancel(); return null; }
       chunks.push(value);
     }
-  } finally { reader.releaseLock(); }
+  } finally { clearTimeout(timeout); reader.releaseLock(); }
   if (total !== size) return null;
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -51,6 +55,9 @@ export async function handle(request: Request, env: Env, authorize: Authorize, c
     return new Response(object.body, { headers: { ...headers, "Content-Type": media.mimeType, "Content-Disposition": "attachment" } });
   }
   if (request.headers.get("Content-Type") !== media.mimeType || media.size < 1 || media.size > maximum) return new Response("Invalid upload", { status: 400, headers });
+  // A successful reservation is immutable. A lost response may be retried
+  // without creating another B2 file version or charging storage again.
+  if (media.completed) return new Response(null, { status: 201, headers });
   const body = await limitedBody(request, media.size);
   if (!body) return new Response("Invalid upload", { status: 400, headers });
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", body)), b => b.toString(16).padStart(2, "0")).join("");
@@ -72,13 +79,13 @@ export function b2Bucket(env: WorkerEnv): Bucket {
   const url = (key: string) => `${endpoint.origin}/${env.B2_BUCKET}/${key}`;
   return {
     async get(key) {
-      const response = await client.fetch(url(key), { method: "GET" });
+      const response = await client.fetch(url(key), { method: "GET", signal: AbortSignal.timeout(120000) });
       if (response.status === 404) return null;
       if (!response.ok || !response.body) throw new Error("Storage read failed");
       return { body: response.body };
     },
     async put(key, value, options) {
-      const response = await client.fetch(url(key), { method: "PUT", headers: { "Content-Type": options.httpMetadata.contentType }, body: value });
+      const response = await client.fetch(url(key), { method: "PUT", headers: { "Content-Type": options.httpMetadata.contentType }, body: value, signal: AbortSignal.timeout(120000) });
       if (!response.ok) throw new Error("Storage write failed");
       return true;
     },
@@ -98,5 +105,27 @@ export default {
       const reference = makeFunctionReference<"mutation", { mediaId: string; gatewaySecret: string }, null>("media:complete");
       await client.mutation(reference, { mediaId, gatewaySecret: env.MEDIA_GATEWAY_SECRET });
     }); } catch { return new Response("Storage unavailable", { status: 503, headers: { "Cache-Control": "private, no-store" } }); }
+  },
+  async scheduled(_event: unknown, env: WorkerEnv): Promise<void> {
+    const client = new ConvexHttpClient(env.CONVEX_URL);
+    const secret = env.MEDIA_GATEWAY_SECRET;
+    const retire = makeFunctionReference<"mutation", { gatewaySecret: string }, number>("cleanup:retireExpired");
+    const due = makeFunctionReference<"query", { gatewaySecret: string }, Array<{ mediaId: string; sha256: string; sweepAt: number }>>("cleanup:due");
+    const record = makeFunctionReference<"mutation", { gatewaySecret: string; mediaId: string; sweepAt: number }, boolean>("cleanup:recordSweep");
+    let storage: Awaited<ReturnType<typeof nativeCleanupClient>> | undefined;
+    try {
+      const result = await runCleanup({
+        retire: () => client.mutation(retire, { gatewaySecret: secret }),
+        due: () => client.query(due, { gatewaySecret: secret }),
+        purge: async key => {
+          storage ??= await nativeCleanupClient(env);
+          return purgeVersionBatch(storage.post, storage.bucketId, key);
+        },
+        record: candidate => client.mutation(record, { gatewaySecret: secret, mediaId: candidate.mediaId, sweepAt: candidate.sweepAt }),
+        reportFailure: reason => console.error("Shared media cleanup step failed", { reason }),
+      });
+      // Aggregates only; never log object keys, account IDs or content.
+      console.log("Shared media cleanup", result);
+    } catch { console.error("Shared media cleanup unavailable"); }
   },
 };

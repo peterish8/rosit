@@ -21,6 +21,29 @@ class RositDatabaseMigrationTest {
     )
 
     @Test
+    fun migration6To7PreservesDraftsAndScopesSharedCacheByAccount() {
+        val name = "migration-6-7-test"
+        helper.createDatabase(name, 6).apply {
+            execSQL("INSERT INTO drafts (id, clientSaveId, title, body, eventDate, favorite, updatedAt, story, transcript) VALUES ('draft-1', 'save-1', 'Still here', 'A note', 100, 0, 200, NULL, NULL)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 7, true, RositDatabase.MIGRATION_6_7)
+        try {
+            db.query("SELECT title FROM drafts WHERE id = 'draft-1'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Still here", cursor.getString(0))
+            }
+            db.execSQL("INSERT INTO shared_cache (uid, cacheKey, payload, updatedAt) VALUES ('user-a', 'buckets', 'A', 1)")
+            db.execSQL("INSERT INTO shared_cache (uid, cacheKey, payload, updatedAt) VALUES ('user-b', 'buckets', 'B', 1)")
+            db.query("SELECT payload FROM shared_cache WHERE uid = 'user-a' AND cacheKey = 'buckets'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("A", cursor.getString(0))
+                assertTrue(!cursor.moveToNext())
+            }
+        } finally { db.close() }
+    }
+
+    @Test
     fun migration5To6PreservesDraftAndAddsOrganizationAndAssetOrder() {
         val databaseName = "migration-5-6-test"
         helper.createDatabase(databaseName, 5).apply {

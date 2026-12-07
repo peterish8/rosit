@@ -41,7 +41,7 @@ export const addMedia = mutation({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Sign in required");
     const media = await ctx.db.get(mediaId);
-    if (!media || media.author !== identity.tokenIdentifier) throw new Error("Access denied");
+    if (!media || media.retiredAt !== undefined || media.author !== identity.tokenIdentifier) throw new Error("Access denied");
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", media.bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (!member) throw new Error("Access denied");
     if (!media.completed) throw new Error("Upload incomplete");
@@ -51,8 +51,11 @@ export const addMedia = mutation({
     const previous = await ctx.db.query("contributions").withIndex("by_author_operation", q => q.eq("author", identity.tokenIdentifier).eq("operationId", operationId)).unique();
     if (previous) {
       if (previous.bucketId !== media.bucketId || previous.kind !== kind || previous.mediaKey !== mediaId || previous.text !== clean) throw new Error("Operation ID conflict");
+      if (!media.attached) await ctx.db.patch(mediaId, { attached: true });
       return previous._id;
     }
-    return await ctx.db.insert("contributions", { bucketId: media.bucketId, author: identity.tokenIdentifier, kind, mediaKey: mediaId, text: clean, operationId, createdAt: Date.now() });
+    const id = await ctx.db.insert("contributions", { bucketId: media.bucketId, author: identity.tokenIdentifier, kind, mediaKey: mediaId, text: clean, operationId, createdAt: Date.now() });
+    await ctx.db.patch(mediaId, { attached: true });
+    return id;
   },
 });

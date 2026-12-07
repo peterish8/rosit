@@ -3,13 +3,21 @@ import { mutation, query } from "./_generated/server";
 import { paginationOptsValidator } from "convex/server";
 
 export const create = mutation({
-  args: { name: v.string() }, returns: v.id("buckets"),
-  handler: async (ctx, { name }) => {
+  args: { name: v.string(), operationId: v.optional(v.string()) }, returns: v.id("buckets"),
+  handler: async (ctx, { name, operationId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Sign in required");
     const clean = name.trim();
     if (!clean || clean.length > 80) throw new Error("Invalid bucket name");
-    const bucketId = await ctx.db.insert("buckets", { name: clean, owner: identity.tokenIdentifier, createdAt: Date.now() });
+    if (operationId !== undefined) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(operationId)) throw new Error("Invalid operation ID");
+      const previous = await ctx.db.query("buckets").withIndex("by_owner_operation", q => q.eq("owner", identity.tokenIdentifier).eq("operationId", operationId)).unique();
+      if (previous) {
+        if (previous.name !== clean) throw new Error("Operation ID conflict");
+        return previous._id;
+      }
+    }
+    const bucketId = await ctx.db.insert("buckets", { name: clean, owner: identity.tokenIdentifier, createdAt: Date.now(), ...(operationId === undefined ? {} : { operationId }) });
     await ctx.db.insert("members", { bucketId, subject: identity.tokenIdentifier, displayName: identity.name?.slice(0, 100), role: "owner" });
     return bucketId;
   },

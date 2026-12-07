@@ -327,7 +327,8 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                     )
                 }
                 composable(KEEPSAKES_ROUTE) { KeepsakesScreen(memory) }
-                composable("buckets") { BucketsScreen(state, library, bucket) }
+                composable("buckets") { BucketsScreen(state, library, bucket) { navigation.navigate("shared-buckets") } }
+                composable("shared-buckets") { com.peterish8.rosit.features.sharing.SharedBucketsScreen(back) }
                 composable("diary") {
                     TimelineScreen(
                         state, memory, library::setFavorite,

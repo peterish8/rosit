@@ -9,7 +9,9 @@
  */
 
 import type * as buckets from "../buckets.js";
+import type * as cleanup from "../cleanup.js";
 import type * as contributions from "../contributions.js";
+import type * as devCleanupProbe from "../devCleanupProbe.js";
 import type * as invitations from "../invitations.js";
 import type * as media from "../media.js";
 
@@ -21,7 +23,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   buckets: typeof buckets;
+  cleanup: typeof cleanup;
   contributions: typeof contributions;
+  devCleanupProbe: typeof devCleanupProbe;
   invitations: typeof invitations;
   media: typeof media;
 }>;

@@ -21,9 +21,16 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "SHARED_CONVEX_URL", "\"https://giant-gopher-153.convex.cloud\"")
+            buildConfigField("String", "SHARED_WORKER_URL", "\"https://rosit-private-media-dev.fitsync-ojt.workers.dev\"")
+        }
         // No signingConfig on purpose: assembleRelease emits an unsigned APK that is
         // zipaligned and signed outside the repository with apksigner.
         release {
+            // Production endpoints must be explicitly supplied before enabling sharing in a release.
+            buildConfigField("String", "SHARED_CONVEX_URL", "\"\"")
+            buildConfigField("String", "SHARED_WORKER_URL", "\"\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -27,6 +27,24 @@ describe("bucket authentication and isolation", () => {
     await expect(t.mutation(api.buckets.create, { name: "   " })).rejects.toThrow("Invalid bucket name");
     await expect(t.mutation(api.buckets.create, { name: "x".repeat(81) })).rejects.toThrow("Invalid bucket name");
   });
+  test("retries bucket creation without duplicates or cross-user collisions", async () => {
+    const t = convexTest(schema, modules);
+    const alice = t.withIdentity({ subject: "alice", issuer: "https://example.test", tokenIdentifier: "alice" });
+    const bob = t.withIdentity({ subject: "bob", issuer: "https://example.test", tokenIdentifier: "bob" });
+    const args = { name: "  Family  ", operationId: "bucket_operation_12345" };
+    const id = await alice.mutation(api.buckets.create, args);
+    expect(await alice.mutation(api.buckets.create, args)).toEqual(id);
+    await expect(alice.mutation(api.buckets.create, { ...args, name: "Other" })).rejects.toThrow("Operation ID conflict");
+    expect(await bob.mutation(api.buckets.create, args)).not.toEqual(id);
+    expect((await alice.query(api.buckets.listMine, { paginationOpts: { numItems: 10, cursor: null } })).page).toHaveLength(1);
+  });
+  test("simultaneous retries converge on one bucket", async () => {
+    const t = convexTest(schema, modules).withIdentity({ subject: "alice", issuer: "https://example.test", tokenIdentifier: "alice" });
+    const args = { name: "Together", operationId: "concurrent_create_12345" };
+    const ids = await Promise.all(Array.from({ length: 4 }, () => t.mutation(api.buckets.create, args)));
+    expect(new Set(ids).size).toBe(1);
+    expect((await t.query(api.buckets.listMine, { paginationOpts: { numItems: 10, cursor: null } })).page).toHaveLength(1);
+  });
 });
 
 describe("shared notes", () => {
@@ -57,14 +75,18 @@ describe("invitations and revocation", () => {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
     const tokenHash = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
     await expect(bob.mutation(api.invitations.create, { bucketId, tokenHash })).rejects.toThrow("Access denied");
-    await alice.mutation(api.invitations.create, { bucketId, tokenHash });
+    const invitationId = await alice.mutation(api.invitations.create, { bucketId, tokenHash });
+    expect(await alice.mutation(api.invitations.create, { bucketId, tokenHash })).toEqual(invitationId);
     expect(await bob.mutation(api.invitations.accept, { token })).toEqual(bucketId);
+    expect(await bob.mutation(api.invitations.accept, { token })).toEqual(bucketId);
+    await expect(alice.mutation(api.invitations.create, { bucketId, tokenHash })).rejects.toThrow("Invite already exists");
     await expect(eve.mutation(api.invitations.accept, { token })).rejects.toThrow("Invitation unavailable");
     const page = { bucketId, paginationOpts: { numItems: 10, cursor: null } };
     await bob.query(api.contributions.list, page);
     await expect(bob.mutation(api.invitations.removeMember, { bucketId, subject: "alice" })).rejects.toThrow("Access denied");
     await alice.mutation(api.invitations.removeMember, { bucketId, subject: "bob" });
     await expect(bob.query(api.contributions.list, page)).rejects.toThrow("Access denied");
+    await expect(bob.mutation(api.invitations.accept, { token })).rejects.toThrow("Invitation unavailable");
   });
 });
 
@@ -84,11 +106,42 @@ describe("invitation safety", () => {
   });
 });
 
+test("members may leave, but owners cannot leave their own bucket", async () => {
+  const t = convexTest(schema, modules);
+  const owner = t.withIdentity({ subject: "owner", issuer: "https://example.test", tokenIdentifier: "owner" });
+  const member = t.withIdentity({ subject: "member", issuer: "https://example.test", tokenIdentifier: "member" });
+  const bucketId = await owner.mutation(api.buckets.create, { name: "Family" });
+  const token = "9".repeat(64);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHash = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, "0")).join("");
+  await owner.mutation(api.invitations.create, { bucketId, tokenHash });
+  await member.mutation(api.invitations.accept, { token });
+  await expect(owner.mutation(api.invitations.leave, { bucketId })).rejects.toThrow("Owner cannot leave");
+  await member.mutation(api.invitations.leave, { bucketId });
+  await member.mutation(api.invitations.leave, { bucketId });
+  await expect(member.query(api.contributions.list, { bucketId, paginationOpts: { numItems: 10, cursor: null } })).rejects.toThrow("Access denied");
+  await expect(member.mutation(api.invitations.accept, { token })).rejects.toThrow("Invitation unavailable");
+});
+
 import { makeFunctionReference } from "convex/server";
 
 describe("shared media authorization", () => {
   const prepare = makeFunctionReference<"mutation", { bucketId: any; mimeType: string; size: number; sha256: string; operationId: string }, any>("media:prepare");
   const authorize = makeFunctionReference<"query", { mediaId: any; operation: "read" | "write" }, { mimeType: string; size: number; sha256: string } | null>("media:authorize");
+  test("applies a bucket upload quota without charging retries", async () => {
+    const t = convexTest(schema, modules);
+    const owner = t.withIdentity({ subject: "owner", issuer: "https://example.test", tokenIdentifier: "owner" });
+    const bucketId = await owner.mutation(api.buckets.create, { name: "Shared" });
+    const args = { bucketId, mimeType: "image/jpeg", size: 120, sha256: "a".repeat(64), operationId: "upload_operation_123" };
+    const id = await owner.mutation(prepare, args);
+    await t.run(async ctx => {
+      const limit = await ctx.db.query("uploadLimits").withIndex("by_bucket_day", q => q.eq("bucketId", bucketId).eq("day", Math.floor(Date.now() / 86400000))).unique();
+      if (!limit) throw new Error("Missing quota record");
+      await ctx.db.patch(limit._id, { count: 100 });
+    });
+    expect(await owner.mutation(prepare, args)).toEqual(id);
+    await expect(owner.mutation(prepare, { ...args, operationId: "another_operation_123" })).rejects.toThrow("Daily shared upload limit reached");
+  });
   test("checks membership for every access and rejects unsafe uploads", async () => {
     const t = convexTest(schema, modules);
     const owner = t.withIdentity({ subject: "owner", issuer: "https://example.test", tokenIdentifier: "owner" });
@@ -115,7 +168,7 @@ describe("shared media authorization", () => {
     } finally {
       delete process.env.MEDIA_GATEWAY_SECRET;
     }
-    expect(await member.query(authorize, { mediaId, operation: "read" })).toEqual({ mimeType: "image/jpeg", size: 120, sha256: "a".repeat(64) });
+    expect(await member.query(authorize, { mediaId, operation: "read" })).toEqual({ mimeType: "image/jpeg", size: 120, sha256: "a".repeat(64), completed: true });
     expect(await member.query(authorize, { mediaId, operation: "write" })).toBeNull();
     expect(await outsider.query(authorize, { mediaId, operation: "read" })).toBeNull();
     await owner.mutation(api.invitations.removeMember, { bucketId, subject: "member" });

@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Private by default: no cloud backup or device transfer. The only network use is the
-         app's own update check on GitHub, and only when the owner taps Settings. -->
+    <!-- Personal content stays local; update checks and opt-in shared buckets use the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Lets Android's installer open an update that already passed its checks. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

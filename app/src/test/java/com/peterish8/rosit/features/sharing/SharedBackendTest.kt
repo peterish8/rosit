@@ -17,4 +17,12 @@ class SharedBackendTest {
         }
         Unit
     }
+
+    @Test fun rejectsInvalidMediaIdsBeforeRequestingCredentials() = runBlocking {
+        val client = SharedBackend("https://example.com", "https://example.com") { error("Token should not be requested") }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { client.download("../private") }
+        }
+        Unit
+    }
 }
