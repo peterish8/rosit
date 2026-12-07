@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ fun LibraryFolderScreen(restore: Boolean, onDone: () -> Unit, onBack: () -> Unit
     var password by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -83,7 +85,10 @@ fun LibraryFolderScreen(restore: Boolean, onDone: () -> Unit, onBack: () -> Unit
         RositPrimaryButton(if (restore) "Restore library" else "Create encrypted copy", {
             val selected = folder ?: run { error = "Choose a folder first."; return@RositPrimaryButton }
             if (password.length < 10) { error = "Use a recovery password with at least 10 characters."; return@RositPrimaryButton }
-            if (!restore && password != confirmation) { error = "The recovery passwords don’t match."; return@RositPrimaryButton }
+            if (!restore && password != confirmation) { error = "The recovery passwords don't match."; return@RositPrimaryButton }
+            if (restore) {
+                confirmRestore = true
+            } else {
             busy = true; error = null
             scope.launch {
                 try {
@@ -102,7 +107,39 @@ fun LibraryFolderScreen(restore: Boolean, onDone: () -> Unit, onBack: () -> Unit
                     busy = false
                 }
             }
+            }
         }, Modifier.fillMaxWidth(), enabled = !busy, loading = busy)
         RositTextButton("Not now", onBack, enabled = !busy)
     }
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("Replace this library?") },
+            text = { Text("Restoring replaces the memories, drafts and attachments currently on this device with the recovery copy. This cannot be undone.") },
+            confirmButton = { RositTextButton("Replace and restore", {
+                confirmRestore = false
+                val selected = folder
+                if (selected != null) {
+                    busy = true; error = null
+                    scope.launch {
+                        try {
+                            LibraryFolderBackup.restore(context, selected, password.toCharArray())
+                            password = ""; onDone()
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            val cause = generateSequence(e as Throwable?) { it.cause }.firstOrNull { it is javax.crypto.AEADBadTagException }
+                            error = when {
+                                cause != null -> "That password didn't unlock the recovery copy. Check it and try again."
+                                e.message?.contains("No rosit recovery copy") == true -> e.message
+                                else -> e.message?.takeIf { it.length < 180 } ?: "Couldn't access the recovery folder. Check its permission and available space."
+                            }
+                            busy = false
+                        }
+                    }
+                }
+            }) },
+            dismissButton = { RositTextButton("Cancel", { confirmRestore = false }) },
+        )
+    }
+
 }

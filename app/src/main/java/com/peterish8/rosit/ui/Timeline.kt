@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -142,7 +144,7 @@ fun TimelineScreen(
         if (shown.isEmpty() && !state.loading) {
             item {
                 if (state.memories.isEmpty()) {
-                    RositEmptyState("Your days will gather here", "Keep your first memory.", "Add memory", onCapture)
+                    Text("Your days will gather here. Write a note or use Add to keep your first memory.")
                 } else {
                     Text("No memories match this view.")
                 }
@@ -177,6 +179,16 @@ private fun Calendar(
             )
             RositTextButton("Later", { onMonth(month.plusMonths(1)) })
         }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth < 336.dp || LocalDensity.current.fontScale >= 1.4f) {
+                Column {
+                    val dates = marked.filter { YearMonth.from(it) == month }.sorted()
+                    if (dates.isEmpty()) Text("No memories in this month.")
+                    dates.forEach { date ->
+                        RositSelectionCard(date.display(), date == selected, { onDay(date) }, Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
         monthCells(month, firstDay).chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
                 (0 until 7).forEach { i ->
@@ -202,6 +214,8 @@ private fun Calendar(
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

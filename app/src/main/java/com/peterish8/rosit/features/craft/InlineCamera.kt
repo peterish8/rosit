@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
 
 /** Captures a temporary JPEG; caller must stage it through MemoryRepository's media import path. */
 @Composable
-fun InlineCamera(onCaptured: (File) -> Unit, onClose: () -> Unit) {
+fun InlineCamera(onCaptured: (File) -> Unit, onClose: () -> Unit, onChoosePhoto: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -48,22 +48,24 @@ fun InlineCamera(onCaptured: (File) -> Unit, onClose: () -> Unit) {
     DisposableEffect(Unit) { onDispose { executor.shutdown() } }
     DisposableEffect(owner, granted) {
         var provider: ProcessCameraProvider? = null
+        var disposed = false
         if (granted) {
             val future = ProcessCameraProvider.getInstance(context)
             future.addListener({
+                if (disposed) return@addListener
                 runCatching {
                     provider = future.get()
                     val preview = Preview.Builder().setTargetResolution(Size(1280, 720)).build()
                     val image = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
-                    capture = image
                     previewUseCase = preview
                     previewView.value?.let { preview.setSurfaceProvider(it.surfaceProvider) }
                     provider?.unbindAll()
                     provider?.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, image)
+                    capture = image
                 }.onFailure { message = "The camera isn’t available right now. Choose a photo from your library." }
             }, ContextCompat.getMainExecutor(context))
         }
-        onDispose { provider?.unbindAll(); capture = null; previewUseCase = null }
+        onDispose { disposed = true; provider?.unbindAll(); capture = null; previewUseCase = null }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!granted) {
@@ -71,7 +73,7 @@ fun InlineCamera(onCaptured: (File) -> Unit, onClose: () -> Unit) {
             RositPrimaryButton("Allow camera", { request.launch(Manifest.permission.CAMERA) }, Modifier.fillMaxWidth())
         } else {
             AndroidView(factory = { view -> PreviewView(view).also { previewView.value = it; it.scaleType = PreviewView.ScaleType.FILL_CENTER; it.implementationMode = PreviewView.ImplementationMode.COMPATIBLE; previewUseCase?.setSurfaceProvider(it.surfaceProvider) } }, update = { view -> previewUseCase?.setSurfaceProvider(view.surfaceProvider) }, modifier = Modifier.fillMaxWidth().height(320.dp))
-            Text(message.orEmpty())
+            Text(message ?: if (capture == null) "Starting camera..." else "Camera ready")
             RositPrimaryButton(if (busy) "Taking photo…" else "Take photo", {
                 val useCase = capture ?: return@RositPrimaryButton
                 busy = true
@@ -80,8 +82,9 @@ fun InlineCamera(onCaptured: (File) -> Unit, onClose: () -> Unit) {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) { ContextCompat.getMainExecutor(context).execute { busy = false; onCaptured(file) } }
                     override fun onError(exception: ImageCaptureException) { ContextCompat.getMainExecutor(context).execute { busy = false; message = "That photo couldn’t be captured. Please try again."; file.delete() } }
                 })
-            }, Modifier.fillMaxWidth(), enabled = !busy)
+            }, Modifier.fillMaxWidth(), enabled = !busy && capture != null)
         }
+        com.peterish8.rosit.design.RositSecondaryButton("Choose photo", onChoosePhoto, Modifier.fillMaxWidth(), enabled = !busy)
         com.peterish8.rosit.design.RositSecondaryButton("Close camera", onClose, Modifier.fillMaxWidth())
     }
 }

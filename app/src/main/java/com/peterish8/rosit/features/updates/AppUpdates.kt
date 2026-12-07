@@ -62,6 +62,7 @@ sealed class UpgradeProblem(message: String) : Exception(message) {
     data object Checksum : UpgradeProblem("The download didn’t match its checksum, so it was deleted. Try again.")
     data object WrongFile : UpgradeProblem("That file isn’t a rosit build, so it wasn’t opened.")
     data object WrongSigner : UpgradeProblem("This release uses a different signing key. Export an encrypted backup before moving to a fresh installation.")
+    data object InstallerUnavailable : UpgradeProblem("Android could not open the installer. Check your device settings and try again.")
     data object ChecksumUnavailable : UpgradeProblem("The release checksum couldn’t be verified. Try checking for the update again.")
     data object NotNewer : UpgradeProblem("This copy already has that build, so there is nothing to install.")
     data object Cancelled : UpgradeProblem("Download stopped. Nothing was installed.")
@@ -312,8 +313,8 @@ suspend fun download(
             }
         }
         if (total > 0L && destination.length() != total) throw UpgradeProblem.Unreadable
-        val checksum = upgrade.checksumUrl?.let { readChecksum(it) ?: throw UpgradeProblem.ChecksumUnavailable }
-        if (checksum != null && sha256(destination) != checksum) throw UpgradeProblem.Checksum
+        val checksum = upgrade.checksumUrl?.let { readChecksum(it) } ?: throw UpgradeProblem.ChecksumUnavailable
+        if (sha256(destination) != checksum) throw UpgradeProblem.Checksum
         coroutine.ensureActive()
     } catch (stop: Throwable) {
         destination.delete()

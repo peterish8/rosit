@@ -30,7 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,11 +61,13 @@ import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.design.RositTint
 import com.peterish8.rosit.design.squishClickable
 import com.peterish8.rosit.design.withTamilFallback
+import com.peterish8.rosit.features.craft.RositPhotoViewer
 import com.peterish8.rosit.features.craft.PhotoTuckReceipt
 import com.peterish8.rosit.features.intelligence.MemoryWhisper
 import com.peterish8.rosit.features.intelligence.StoryBehindPhoto
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * One little moment, up close: Back and three dots only, then the photos as a cute pager with dots
@@ -108,11 +113,11 @@ fun MemoryDetailScreen(
             onPhotoTuckPresented()
         }
     }
-    val photos = memory.assets
-        .filter { it.mimeType.startsWith("image/") }
-        .map { asset -> asset.id to rememberAssetFile(asset.id) }
-        .filter { it.second != null }
-        .map { it.first to it.second!! }
+    val photoIds = memory.assets.filter { it.mimeType.startsWith("image/") }.map { it.id }
+    val resolvedPhotos by produceState<List<Pair<String, File?>>?>(null, photoIds) {
+        value = photoIds.map { id -> id to runCatching { Services(context).repo.assetFile(id) }.getOrNull() }
+    }
+    val photos = resolvedPhotos.orEmpty().mapNotNull { (id, file) -> file?.let { id to it } }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
@@ -122,6 +127,9 @@ fun MemoryDetailScreen(
         if (photos.isNotEmpty()) {
             PhotoPager(photos) { viewer = it }
         }
+        if (resolvedPhotos == null && photoIds.isNotEmpty()) Text("Loading photos...")
+        val missingPhotos = resolvedPhotos?.count { it.second == null } ?: 0
+        if (missingPhotos > 0) Text("$missingPhotos photo(s) could not be found on this device.")
         memory.assets.filter { it.mimeType.startsWith("audio/") }.forEach { asset ->
             val file = rememberAssetFile(asset.id)
             if (file == null) Text("This file couldn’t be found on the device.") else AudioPlayer(file)
@@ -311,20 +319,28 @@ private fun PaperNote(words: String) {
  */
 @Composable
 private fun MemoryViewer(photos: List<Pair<String, File>>, start: Int, onClose: () -> Unit) {
+    if (photos.isEmpty()) return
     val pager = rememberPagerState(initialPage = start.coerceIn(0, photos.lastIndex)) { photos.size }
+    val scope = rememberCoroutineScope()
+    val zoomStates = remember { mutableStateMapOf<String, Boolean>() }
+    val zoomed = photos.getOrNull(pager.currentPage)?.first?.let { zoomStates[it] } == true
     BackHandler(onBack = onClose)
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(RositTheme.colors.canvas).safeDrawingPadding()) {
-            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-                AsyncImage(photos[page].second, "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            }
-            RositIconButton(RositIcons.Close, "Close photo", onClose, Modifier.align(Alignment.TopEnd).padding(RositSpace.s))
-            if (photos.size > 1) {
-                Text(
-                    "${pager.currentPage + 1} of ${photos.size}",
-                    Modifier.align(Alignment.BottomCenter).padding(RositSpace.l),
-                    style = RositTheme.type.metadata,
-                    color = RositTheme.colors.ink,
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = !zoomed,
+                key = { index -> photos.getOrNull(index)?.first ?: "missing-$index" },
+            ) { page ->
+                val photo = photos.getOrNull(page)
+                if (photo != null) RositPhotoViewer(
+                    file = photo.second,
+                    onClose = onClose,
+                    albumPosition = (page + 1) to photos.size,
+                    onPrevious = if (page > 0) ({ scope.launch { pager.animateScrollToPage(page - 1) } }) else null,
+                    onNext = if (page + 1 < photos.size) ({ scope.launch { pager.animateScrollToPage(page + 1) } }) else null,
+                    onZoomChanged = { zoomStates[photo.first] = it },
                 )
             }
         }

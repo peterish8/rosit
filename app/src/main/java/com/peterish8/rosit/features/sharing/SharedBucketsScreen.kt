@@ -91,6 +91,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var offlineCopy by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<SharedContribution?>(null) }
+    var initialLoading by remember(signedIn, bucketId) { mutableStateOf(signedIn && service != null) }
 
     BackHandler(enabled = bucketId != null && dialog == null && viewing == null) {
         bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false
@@ -173,6 +174,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                 if (!offlineCopy) bucketId?.let { val page = service.members(it); members = page.items; membersNext = page.nextCursor }
             } catch (e: CancellationException) { throw e } catch (e: SharedRequestException) { error = sharedErrorMessage(e.reason) }
             catch (_: Exception) { error = "Couldn’t load shared buckets. Check your connection and try again." }
+            finally { initialLoading = false }
         }
     }
     LaunchedEffect(signedIn) {
@@ -215,11 +217,12 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                 signedIn = account.currentUser != null
             } }, Modifier.fillMaxWidth(), loading = busy) }
         } else {
+            if (initialLoading) item { Text("Loading shared content...") }
             if (offlineCopy) item { Text("Showing up to 30 saved items. Membership and shared content may have changed since this offline copy was saved.") }
             if (bucketId == null) {
                 item { Text("Shared online with the people you invite. Personal buckets stay on this device.") }
                 item { RositPrimaryButton("New shared bucket", { openDialog("create") }, Modifier.fillMaxWidth(), enabled = !busy && !offlineCopy) }
-                if (buckets.isEmpty() && !busy) item { Text("No shared buckets yet. Create one or join with an invite from the menu.") }
+                if (buckets.isEmpty() && !busy && !initialLoading && error == null) item { Text("No shared buckets yet. Create one or join with an invite from the menu.") }
                 items(buckets, key = { it.id }) { bucket ->
                     RositSecondaryButton(bucket.name, { contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false; bucketName = bucket.name; role = bucket.role; bucketId = bucket.id }, Modifier.fillMaxWidth())
                 }
@@ -261,7 +264,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                         if (item.state == WorkInfo.State.FAILED && operation != null) RositTextButton("Remove local pending copy", { discarding = operation; dialog = "discard" }, enabled = !busy)
                     }
                 }
-                if (contributions.isEmpty() && !busy) item { Text("No shared memories yet.") }
+                if (contributions.isEmpty() && !busy && !initialLoading && error == null) item { Text("No shared memories yet.") }
                 items(contributions, key = { it.id }) { memory ->
                     Column(Modifier.fillMaxWidth().padding(vertical = RositSpace.s)) {
                         Text(members.firstOrNull { it.subject == memory.author }?.name ?: "Member")

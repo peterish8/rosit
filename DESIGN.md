@@ -7,6 +7,38 @@
 
 rosit is a private scrapbook for the photographs, voice notes, conversations, and ordinary moments someone wants to keep. The first minute should feel like opening a letter addressed to you. The hundredth visit should feel like opening a book you have made your own.
 
+## Current design contract · December 2026
+
+This section is the current direction for the next frontend revision. It supersedes conflicting visual examples below; it is a target, not a claim that the current app has been verified. See [the frontend audit and correction plan](docs/ui/FRONTEND-AUDIT-2026-12-07.md) for evidence, priorities and open questions.
+
+**Dreamy, calm, useful.** Give each screen a quiet paper foundation, one clear purpose and one visual focal point. Let a person's own memories provide most of the richness. Use cherry as the main accent, sage sparingly, and illustration as a meaningful accent rather than a repeated decoration. Avoid decorative glow, ornamental cards or animation that makes routine work slower.
+
+### Hierarchy and composition
+
+- Give each screen one dominant task action. The persistent Add control is a global shortcut; a contextual action may coexist when it serves a distinct immediate purpose, but two equally prominent controls for the same outcome should not compete. Secondary actions use text or quiet icons and remain labelled and reachable.
+- Use a consistent 20dp mobile gutter and the 4dp spacing scale below. Begin with 8–12dp inside a related group, 16–24dp between groups and 24–32dp between sections; adjust for content rather than filling space mechanically. Keep baselines and leading edges consistent. Avoid large empty gaps caused by fixed heights or a decorative hero crowding real content.
+- Use one compact screen header pattern with a clear title, optional back and only contextual actions. Reserve large editorial type for an occasional meaningful moment; functional screens and repeated rows should scan quickly. Decorative handwritten type is never the only carrier of essential information.
+- Use the shared components for buttons, fields, chips, cards and states. A filled cherry button indicates the screen's main action; use restrained outline or text treatments for alternatives. Keep targets at least 48 × 48dp, including calendar days and icons, with no overlapping hit areas. Labels wrap or reflow at large font scales; never shrink or truncate essential actions to fit a fixed row.
+- Inset and scroll content around status bars, navigation bars, keyboards, sheets and cutouts. On narrow screens or large text, reflow side-by-side controls into a vertical layout and allow the entire content and last action to be reached. Keep focus order aligned with reading order.
+- Treat empty, loading, populated, error, permission, offline, partial-success and completed states as part of the same design. Explain the state and the next useful action. Never represent a failed search or unavailable media as an empty result.
+
+### Welcome, navigation and content
+
+- Welcome has a native, scalable headline, a short supporting sentence and an immediately available **Get started** action. Keep **Skip for now**, folder restore and optional app lock available before capture, with quieter visual weight and responsive layout. Do not draw fake system status bars. Art is decorative and separate from readable interface text; preserve a static equivalent for reduced motion.
+- Keep Home, Buckets, Diary and Keepsakes as stable destinations and Add as a capture action. Selection needs a persistent non-colour cue. Preserve each destination's scroll and selection state on return. Give each destination a meaningful empty state without repeating the same flower-and-button template everywhere.
+- The writing surface and the user's media take priority over controls. Keep optional title and metadata secondary, and make the selected capture mode's next action obvious. Confirm destructive replacement or draft deletion with accurate scope and recovery language.
+- Present settings as scannable, labelled groups. Place detailed privacy explanations with the relevant choice; preserve access to the full explanation. Use real loading and retry states for shared content, updates and media.
+
+### Motion and scrolling
+
+- Motion explains a change, confirms an action or maintains spatial continuity. Press feedback targets 80–150ms; ordinary selection and navigation target 180–300ms. Gesture-driven movement follows the finger and can be interrupted; preserve current state when interrupted. Rare keepsake moments may take longer only when they have a clear purpose and never block the user. These are starting points to measure, not performance claims.
+- Scrolling is primarily for reading and finding memories. Preserve native scrolling, momentum, position and accessibility. Use any scroll-linked effect sparingly on a nonessential keepsake cover, never to hide content, trap scrolling or repeatedly animate list rows. No perpetual decorative motion.
+- Honour both system and in-app reduced-motion preferences. Keep the same content, actions and outcome with an immediate change or quiet dissolve; do not delay save feedback or hide progress. Verify the result frame by frame and on device before calling it smooth.
+
+### Evidence and acceptance
+
+For each changed flow, review light and dark themes, empty and populated content, small width, 200% text, keyboard and insets, TalkBack, reduced motion and relevant failure states. Capture screenshots and motion recordings on a named build and device. Measure contrast and touch targets; record device performance separately. Keep source review, automated checks, emulator, physical-device and untested evidence distinct. Do not use a successful compile as proof of visual quality or a working flow.
+
 The main product test is simple. Can someone open the app, save a real memory with one primary action after entering or choosing content, and find it again? The first saved memory comes before optional personalization. A name, title, category, person, or bucket can wait.
 
 ## Visual direction
@@ -61,7 +93,7 @@ The screenshots and photographs above are design references. Product illustratio
 
 Use a 4dp base grid with 4, 8, 12, 16, 20, 24, 32, and 48dp steps. Start with 20dp screen gutters and 24–32dp section gaps. Photo corners are 10–14dp, memory cards 16dp, bucket cards 20dp, and sheet corners 28dp. Primary buttons are about 52dp tall. Interactive targets are at least 48dp, including compact icons.
 
-- **Navigation** follows [the redesign](.planning/docs/REDESIGN.md): Home, Buckets, a raised **Add** button, Diary and Keepsakes, with one Phosphor Duotone icon family and a pastel pill per place. Support system back, insets, and keyboard.
+- **Navigation** follows [the redesign](.planning/docs/REDESIGN.md): Home, Buckets, a raised **Add** button, Diary and Keepsakes, with one Phosphor Duotone icon family and a restrained selected pill. Support system back, insets, and keyboard. Cherry replaces the earlier per-destination pastel navigation colours.
 - **Memory cards** use a photo, a text excerpt, or an audio symbol as their leading content. Put title and date in a predictable reading order. Heart, type, and selection states carry accessible labels.
 - **Bucket cards** show a user cover or a coloured folder silhouette, a title, and an actual memory count. Keep the grid aligned. Use one selected cover at a time for a given card.
 - **Little Keepsakes** includes the six-petal flower, envelope, photo corners, and a small botanical family. Use the flower for welcome, progress, or a few purposeful empty and completion states. Reserve tape, stems, and tilted prints for keepsake compositions.
@@ -73,7 +105,7 @@ Show one decision at a time with an explicit skip route, back navigation, and re
 
 | Chapter | Layout and action | What changes |
 | --- | --- | --- |
-| Welcome | A sealed envelope opens into a letter. “Some moments deserve to stay.” **Get started** is immediately available alongside **Skip for now** and an App lock entry. | Start capture directly or open a usable empty Home. |
+| Welcome | A quiet, original stationery-inspired illustration supports a native, scalable headline. **Get started** is immediately available alongside **Skip for now**, restore and an App lock entry. | Start capture directly or open a usable empty Home. |
 | First memory | Offer actual photo import, note writing, and basic voice capture where supported. Keep App lock setup reachable before sensitive capture. | Save real content without requiring a title or organization. Preserve recoverable input on failure. |
 | First save | “Your first little memory.” Show the saved photo, note, or recording and **Continue**. | Present confirmation after durable persistence. Resume the same receipt if interrupted after save. |
 | Make it yours | Offer one optional interests screen and editable starter buckets. Provide **Skip**. | Update Home and future bucket suggestions. Keep the existing memory where the user saved it. |

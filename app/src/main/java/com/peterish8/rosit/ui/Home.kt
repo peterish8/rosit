@@ -132,9 +132,6 @@ fun HomeScreen(
                 }
             }
         }
-        if (!state.holdHintDismissed && state.memories.isNotEmpty()) {
-            item { HoldHint(onDismissHint) }
-        }
         if (state.pendingImports > 0) {
             item {
                 RositSecondaryButton("${state.pendingImports} shared item(s) need attention", onImports, Modifier.fillMaxWidth())
@@ -145,6 +142,9 @@ fun HomeScreen(
             return@LazyColumn
         }
         item { FeaturedMemory(featured, { onMemory(featured.id) }, { onFavorite(featured.id, it) }) }
+        if (!state.holdHintDismissed && state.memories.isNotEmpty()) {
+            item { HoldHint(onDismissHint) }
+        }
         if (prompt != null) item { prompt(state.memories) }
         if (state.buckets.isNotEmpty()) {
             item {

@@ -24,9 +24,11 @@ import com.peterish8.rosit.design.RositHeader
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
 import com.peterish8.rosit.design.RositTint
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun SearchScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () -> Unit, onMemory: (String) -> Unit) {
@@ -34,12 +36,20 @@ fun SearchScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () ->
     var favorites by rememberSaveable { mutableStateOf(false) }
     val selection = LocalSelection.current
     // Keyed on the library snapshot too, so edits and removals refresh visible results.
-    val results by produceState<List<MemoryRecord>?>(null, query, favorites, state.memories) {
+    var retry by rememberSaveable { mutableStateOf(0) }
+    val results by produceState<SearchResult>(SearchResult.Loading, query, favorites, state.memories, retry) {
         value = if (query.isBlank()) {
-            if (favorites) state.memories.filter { it.favorite } else null
+            if (favorites) SearchResult.Found(state.memories.filter { it.favorite }) else SearchResult.Prompt
         } else {
+            value = SearchResult.Loading
             delay(200)
-            runCatching { viewModel.search(query) }.getOrDefault(emptyList()).filter { !favorites || it.favorite }
+            try {
+                SearchResult.Found(viewModel.search(query).filter { !favorites || it.favorite })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                SearchResult.Failed
+            }
         }
     }
     LazyColumn(
@@ -56,10 +66,12 @@ fun SearchScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () ->
                 RositSelectionCard("Favourites only", favorites, { favorites = it })
             }
         }
-        val found = results
+        val found = (results as? SearchResult.Found)?.memories
         item {
             Text(
                 when {
+                    results is SearchResult.Loading -> "Searching..."
+                    results is SearchResult.Failed -> "Search could not be completed. Try again."
                     found == null -> "Search your titles, notes, stories, transcripts, people and tags."
                     found.isEmpty() && query.isBlank() -> "No favourites yet. Tap a heart to keep one close."
                     found.isEmpty() -> "Nothing found. Try another word."
@@ -68,8 +80,18 @@ fun SearchScreen(state: LibraryState, viewModel: LibraryViewModel, onBack: () ->
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
+        if (results is SearchResult.Failed) {
+            item { RositTextButton("Retry search", { retry++ }) }
+        }
         items(found.orEmpty(), key = { it.id }) { memory ->
             MemoryItem(memory, { onMemory(memory.id) }, { viewModel.setFavorite(memory.id, it) }, selectable = true)
         }
     }
+}
+
+private sealed interface SearchResult {
+    data object Prompt : SearchResult
+    data object Loading : SearchResult
+    data object Failed : SearchResult
+    data class Found(val memories: List<MemoryRecord>) : SearchResult
 }

@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,7 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.data.BucketEntity
 import com.peterish8.rosit.data.MemoryRecord
-import com.peterish8.rosit.design.LocalReducedMotion
 import com.peterish8.rosit.design.PetalBurst
 import com.peterish8.rosit.design.RositIconButton
 import com.peterish8.rosit.design.RositIcons
@@ -72,7 +70,6 @@ import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.design.squishClickable
 import com.peterish8.rosit.design.withTamilFallback
-import kotlinx.coroutines.delay
 
 /** Which memories are held for sorting. Empty means selection mode is off. */
 @Stable
@@ -238,17 +235,7 @@ fun PutInBucketSheet(
     // Only what the user touched; untouched buckets keep following the library.
     var touched by rememberSaveable(stateSaver = checksSaver) { mutableStateOf(emptyMap<String, ToggleableState>()) }
     var saving by remember { mutableStateOf(false) }
-    var filed by remember { mutableStateOf(emptySet<String>()) }
-    var finished by remember { mutableIntStateOf(0) }
     var creating by rememberSaveable { mutableStateOf(false) }
-    val reduced = LocalReducedMotion.current
-
-    LaunchedEffect(finished) {
-        if (finished == 0) return@LaunchedEffect
-        if (!reduced && filed.isNotEmpty()) delay(700)
-        onFiled()
-    }
-
     val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
     RositSheet("Put in bucket", onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         if (state.buckets.isEmpty()) Text("Make your first bucket and it will appear here.")
@@ -261,7 +248,7 @@ fun PutInBucketSheet(
                         bucket,
                         check,
                         { if (!saving) touched = touched + (bucket.id to nextCheck(check, start)) },
-                        burst = if (bucket.id in filed) finished else 0,
+                        burst = 0,
                         Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -279,8 +266,7 @@ fun PutInBucketSheet(
                     saving = true
                     viewModel.fileInBuckets(memoryIds, add, remove) { ok ->
                         if (ok) {
-                            filed = add
-                            finished++
+                            onFiled()
                         } else {
                             saving = false
                         }
@@ -288,7 +274,7 @@ fun PutInBucketSheet(
                 }
             },
             Modifier.fillMaxWidth(),
-            loading = saving && finished == 0,
+            loading = saving,
         )
         state.message?.takeIf { !saving }?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     }

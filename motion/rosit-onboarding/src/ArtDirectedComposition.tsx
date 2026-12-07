@@ -1,7 +1,7 @@
 import { Composition } from "remotion";
 import { RositWelcomeArt } from "./ArtDirectedScene";
 
-const DURATION = 330;
+const DURATION = 105;
 
 export const ArtDirectedComposition = () => (
   <>

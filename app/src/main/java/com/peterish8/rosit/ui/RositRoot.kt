@@ -355,7 +355,12 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         onDismissHint = { library.setSetting(SettingKeys.HOLD_HINT, "1") },
                     )
                 }
-                composable(KEEPSAKES_ROUTE) { KeepsakesScreen(memory) }
+                composable(KEEPSAKES_ROUTE) {
+                    KeepsakesScreen(memory, postcardMemoryId = postcardFor, onPostcardReturn = {
+                        postcardFor = null
+                        navigation.popBackStack()
+                    })
+                }
                 composable("buckets") { BucketsScreen(state, library, bucket) { navigation.navigate("shared-buckets") } }
                 composable("shared-buckets") { com.peterish8.rosit.features.sharing.SharedBucketsScreen(back) }
                 composable("diary") {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,6 +88,7 @@ fun EditorScreen(
     var camera by rememberSaveable { mutableStateOf(mode == CaptureMode.Camera) }
     var autoLaunched by rememberSaveable { mutableStateOf(false) }
     var micDenied by rememberSaveable { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK)) {
         viewModel.addMedia(it)
@@ -132,9 +134,19 @@ fun EditorScreen(
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(RositSpace.gutter),
         ) {
-            InlineCamera(onCaptured = { camera = false; viewModel.addCameraPhoto(it) }, onClose = { camera = false })
+            InlineCamera(onCaptured = { camera = false; viewModel.addCameraPhoto(it) }, onClose = { camera = false }, onChoosePhoto = { camera = false; pickPhotos() })
         }
         return
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard this draft?") },
+            text = { Text("The note and attachments in this draft will be removed. This can't be undone.") },
+            confirmButton = { RositTextButton("Discard draft", { confirmDiscard = false; viewModel.discard(onBack) }) },
+            dismissButton = { RositTextButton("Keep draft", { confirmDiscard = false }) },
+        )
     }
 
     // Drag content in from another app; the "Add photo" button is the tap equivalent.
@@ -195,6 +207,11 @@ fun EditorScreen(
                 RositSecondaryButton("Stop recording", viewModel::stopRecording, Modifier.fillMaxWidth(), icon = RositIcons.Microphone)
             }
 
+            if (mode == CaptureMode.Audio && !viewModel.isEdit && !state.recording && state.media.none { it.mimeType.startsWith("audio/") }) {
+                Text("Record a voice note, or write instead.", style = MaterialTheme.typography.titleMedium)
+                RositSecondaryButton("Record audio", ::record, Modifier.fillMaxWidth(), icon = RositIcons.Microphone)
+            }
+
             RositTextField(
                 state.body,
                 { v -> viewModel.edit { it.copy(body = v) } },
@@ -210,10 +227,10 @@ fun EditorScreen(
                 singleLine = true,
             )
             if (!viewModel.isEdit && !state.recording) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs), verticalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
                     RositSecondaryButton("Add photo", ::pickPhotos, icon = RositIcons.Photo)
                     if (hasCamera(context)) RositSecondaryButton("Take photo", { camera = true }, icon = RositIcons.Camera)
-                    RositSecondaryButton("Record audio", ::record, icon = RositIcons.Microphone)
+                    if (mode != CaptureMode.Audio || state.media.any { it.mimeType.startsWith("audio/") }) RositSecondaryButton("Record audio", ::record, icon = RositIcons.Microphone)
                 }
             }
             if (micDenied) {
@@ -224,7 +241,7 @@ fun EditorScreen(
             if (details) Details(viewModel)
 
             if (!viewModel.isEdit && state.hasContent) {
-                RositTextButton("Discard draft", { viewModel.discard(onBack) })
+                RositTextButton("Discard draft", { confirmDiscard = true }, enabled = !state.saving && !state.importing && !state.recording)
             }
         }
         state.message?.let {

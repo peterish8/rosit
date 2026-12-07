@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,7 +87,11 @@ fun BucketsScreen(state: LibraryState, viewModel: LibraryViewModel, onBucket: (S
         }
         if (state.buckets.isEmpty() && !state.loading) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                RositEmptyState("No buckets yet", "Gather memories that belong together.", "New bucket", { creating = true })
+                Column(verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+                    Text("No buckets yet", style = MaterialTheme.typography.titleMedium)
+                    Text("Gather memories that belong together.")
+                    RositPrimaryButton("New bucket", { creating = true })
+                }
             }
         }
         items(state.buckets, key = { it.id }) { bucket ->

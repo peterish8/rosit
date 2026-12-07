@@ -47,13 +47,16 @@ fun SharedMediaDialog(service: SharedService, item: SharedContribution, onDismis
     var playing by remember(item.id) { mutableStateOf(false) }
     var loading by remember(item.id) { mutableStateOf(true) }
     var error by remember(item.id) { mutableStateOf<String?>(null) }
+    var retry by remember(item.id) { mutableStateOf(0) }
     DisposableEffect(item.id) {
         onDispose { player?.release(); audioFile.delete() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (playing) { player?.pause(); playing = false }
     }
-    LaunchedEffect(item.id) {
+    LaunchedEffect(item.id, retry) {
+        loading = true
+        error = null
         try {
             val bytes = service.download(checkNotNull(item.mediaId))
             if (item.kind == "photo") {
@@ -78,7 +81,7 @@ fun SharedMediaDialog(service: SharedService, item: SharedContribution, onDismis
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (loading) Text("Loading…")
-                error?.let { Text(it) }
+                error?.let { Text(it); RositTextButton("Retry", { retry++ }) }
                 picture?.let { Image(it, "Shared photo", Modifier.fillMaxWidth().heightIn(max = 400.dp), contentScale = ContentScale.Fit) }
                 if (audioReady) RositTextButton(if (playing) "Pause recording" else "Play recording", {
                     scope.launch {

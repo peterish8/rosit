@@ -145,7 +145,7 @@ fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit,
     Box(Modifier.fillMaxSize()) {
         WelcomeMotionGraphic(Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Transparent, 0.48f to Color.Transparent, 1f to Color(0xF21E181C),
+            0f to Color.Transparent, 0.32f to Color.Transparent, 0.55f to Color(0xE61E181C), 1f to Color(0xF21E181C),
         )))
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -154,22 +154,25 @@ fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit,
             verticalArrangement = Arrangement.Bottom,
         ) {
             Text(
+                "A place for the little things.",
+                style = MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+            )
+            Text(
                 "A private scrapbook for your little moments.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
+                modifier = Modifier.padding(bottom = 12.dp),
             )
-            RositPrimaryButton("Get started", onStart, Modifier.widthIn(min = 180.dp, max = 280.dp))
+            RositPrimaryButton("Get started", onStart, Modifier.fillMaxWidth().widthIn(max = 280.dp))
             MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color(0xFFF0A9BC), onSurface = Color.White)) {
-            RositTextButton("Restore a library from a folder", onRestore)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppLockEntry(lockEnabled, Modifier.weight(1f))
-                RositTextButton("Skip for now", onSkip, Modifier.weight(1f))
+            RositTextButton("Skip for now", onSkip)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                RositTextButton("Restore library", onRestore)
+                AppLockEntry(lockEnabled)
             }
             }
         }

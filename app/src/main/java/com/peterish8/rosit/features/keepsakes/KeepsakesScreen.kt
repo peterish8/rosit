@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -164,7 +166,12 @@ private fun pickDate(context: Context, initial: LocalDate, onPick: (LocalDate) -
  * destination behind RositGate). It owns its internal navigation; system Back on the hub leaves it.
  */
 @Composable
-fun KeepsakesScreen(onOpenMemory: (String) -> Unit, modifier: Modifier = Modifier) {
+fun KeepsakesScreen(
+    onOpenMemory: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    postcardMemoryId: String? = null,
+    onPostcardReturn: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by rememberSaveable { mutableStateOf("hub") }
@@ -172,25 +179,54 @@ fun KeepsakesScreen(onOpenMemory: (String) -> Unit, modifier: Modifier = Modifie
     var loaded by remember { mutableStateOf<Result<Snapshot>?>(null) }
     var export by remember { mutableStateOf<ExportRequest?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var handoffStarted by rememberSaveable(postcardMemoryId) { mutableStateOf(false) }
     val pages = rememberSaveableStateHolder()
+    val scrollStates = remember { mutableStateMapOf<String, ScrollState>() }
 
     LaunchedEffect(Unit) { KeepsakeRecaps.schedule(context) }
     LaunchedEffect(version) { loaded = runCatching { snapshot(context) }.onFailure { if (it is CancellationException) throw it } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { version++ }
+    LaunchedEffect(postcardMemoryId, loaded) {
+        val target = postcardMemoryId ?: return@LaunchedEffect
+        val current = loaded?.getOrNull() ?: return@LaunchedEffect
+        if (handoffStarted) return@LaunchedEffect
+        val memory = current.eligible.firstOrNull { it.id == target }
+        if (memory == null) {
+            error = "This memory is no longer available for a postcard."
+            handoffStarted = true
+            return@LaunchedEffect
+        }
+        try {
+            val photo = memory.assets.firstOrNull { it.mimeType.startsWith("image/") }
+            val hasPhoto = photo != null && RositData.repository(context).assetFile(photo.id) != null
+            val draft = PostcardDraft(UUID.randomUUID().toString(), KeepsakeTemplate.Letter,
+                if (hasPhoto) "" else memory.caption(), if (hasPhoto) memory.id else null, System.currentTimeMillis())
+            KeepsakeStore(context).update { it.copy(postcards = it.postcards + draft) }
+            handoffStarted = true
+            page = "postcards:${draft.id}"
+            if (photo != null && !hasPhoto) error = "The photo file is unavailable. You can write a message or choose another photo."
+            version++
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { error = "The postcard draft could not be created. Go back and try again."; handoffStarted = true }
+    }
+
 
     fun back() {
         error = null
         when {
             export != null -> export = null
+            postcardMemoryId != null && (page == "hub" || page.startsWith("postcards:")) -> onPostcardReturn()
             page == "hub" -> Unit
             page.contains(':') -> page = page.substringBefore(':')
             else -> page = "hub"
         }
     }
-    BackHandler(export != null || page != "hub") { back() }
+    BackHandler(export != null || page != "hub" || postcardMemoryId != null) { back() }
 
+    val scrollKey = if (export != null) "$page:preview" else page
+    val pageScroll = scrollStates.getOrPut(scrollKey) { ScrollState(0) }
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
+        modifier.fillMaxSize().verticalScroll(pageScroll).padding(horizontal = RositSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
         val result = loaded
@@ -334,7 +370,6 @@ private fun ColumnScope.Hub(host: Host) {
         })
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val oneColumn = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.4f
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RositSpace.m)) {
             RositFeatureTile(
                 "Surprise me",
@@ -344,12 +379,12 @@ private fun ColumnScope.Hub(host: Host) {
                 { host.go("surprise") },
                 Modifier.fillMaxWidth(),
             )
-            KeepsakeGroup("Make", oneColumn, listOf(
+            KeepsakeGroup("Make", listOf(
                 Feature("Postcards", "postcards", "Turn a moment into a card", RositIcons.Postcard),
                 Feature("Time capsules", "capsules", "Leave a note for later", RositIcons.Capsule),
                 Feature("Life Lately", "lately", "A page from this month", RositIcons.LifeLately),
             ), host)
-            KeepsakeGroup("Revisit", oneColumn, listOf(
+            KeepsakeGroup("Revisit", listOf(
                 Feature("On This Day", "day", "Look back at this date", RositIcons.OnThisDay),
                 Feature("Friendship stories", "stories", "Moments with your people", RositIcons.Friends),
                 Feature("Things They Said", "quotes", "Keep a line they said", RositIcons.Quote),
@@ -365,19 +400,12 @@ private fun ColumnScope.Hub(host: Host) {
 private data class Feature(val title: String, val route: String, val description: String, val icon: Int)
 
 @Composable
-private fun KeepsakeGroup(title: String, oneColumn: Boolean, features: List<Feature>, host: Host) {
-    Column(verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+private fun KeepsakeGroup(title: String, features: List<Feature>, host: Host) {
+    Column(verticalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
         Text(title, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-        features.chunked(if (oneColumn) 1 else 2).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(RositSpace.s)) {
-                row.forEach { feature ->
-                    RositFeatureTile(
-                        feature.title, feature.description, feature.icon, RositTint.Keepsakes,
-                        { host.go(feature.route) }, Modifier.weight(1f).fillMaxHeight(),
-                    )
-                }
-                if (row.size == 1 && !oneColumn) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            }
+        features.forEach { feature ->
+            RositActionRow(feature.title, feature.icon, { host.go(feature.route) },
+                subtitle = feature.description, tint = RositTint.Utility)
         }
     }
 }

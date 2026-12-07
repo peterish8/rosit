@@ -317,16 +317,21 @@ class EditorViewModel(application: Application, private val handle: SavedStateHa
     }
 
     fun discard(onDone: () -> Unit) {
+        if (state.saving || state.importing || state.recording) return
         autosave?.cancel()
+        state = state.copy(saving = true, message = null)
         viewModelScope.launch {
+            var removed = false
             writeLock.withLock {
-                finished = true
-                guard("The draft couldn’t be removed.") {
+                guard("The draft couldn't be removed. Your input is still here. Try again.") {
                     services.repo.deleteDraft(draftId)
+                    finished = true
+                    removed = true
                     state.media.forEach { services.media.discardStage(it.stagingId) }
                 }
             }
-            onDone()
+            state = state.copy(saving = false)
+            if (removed) onDone()
         }
     }
 

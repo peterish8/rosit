@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -74,6 +75,10 @@ fun RositNavigationBar(
     val colors = RositTheme.colors
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
+    if (density.fontScale >= 1.4f) {
+        LargeTextNavigation(selected, onSelect, onAdd, modifier)
+        return
+    }
     // Keep the system text scale and allow destination names to wrap.
     val labels = density
     Box(modifier.fillMaxWidth()) {
@@ -116,6 +121,50 @@ fun RositNavigationBar(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Reflow destination labels instead of clipping them at large system text sizes. */
+@Composable
+private fun LargeTextNavigation(
+    selected: RositDestination,
+    onSelect: (RositDestination) -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = RositTheme.colors
+    @Composable
+    fun Destination(destination: RositDestination, itemModifier: Modifier) {
+        val active = selected == destination
+        Row(
+            itemModifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(destination) }
+                .background(if (active) destination.tint.container else Color.Transparent)
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(painterResource(destination.icon), contentDescription = null,
+                tint = if (active) destination.tint.content else colors.mutedInk)
+            Text(destination.label, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelSmall,
+                color = if (active) colors.ink else colors.mutedInk,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+        }
+    }
+    Column(modifier.fillMaxWidth().background(colors.surface).windowInsetsPadding(WindowInsets.navigationBars).selectableGroup()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Destination(RositDestination.Home, Modifier.weight(1f))
+            Destination(RositDestination.Buckets, Modifier.weight(1f))
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).squishClickable(onAdd).semantics { contentDescription = "Add memory" }
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(RositIcons.Add), contentDescription = null, tint = colors.accent)
+                Text("Add", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelSmall, color = colors.ink)
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Destination(RositDestination.Diary, Modifier.weight(1f))
+            Destination(RositDestination.Keepsakes, Modifier.weight(1f))
         }
     }
 }

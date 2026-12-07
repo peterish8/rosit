@@ -36,6 +36,7 @@ import com.peterish8.rosit.features.updates.fetchUpgrade
 import com.peterish8.rosit.features.updates.formatSize
 import com.peterish8.rosit.features.updates.isNewer
 import com.peterish8.rosit.features.updates.notesLines
+import com.peterish8.rosit.features.updates.openInstallSettings
 import com.peterish8.rosit.features.updates.openInstaller
 import com.peterish8.rosit.features.updates.openReleasePage
 import com.peterish8.rosit.features.updates.releasedAgo
@@ -118,7 +119,13 @@ class AppUpdatesViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun cancel() {
-        job?.cancel()
+        if (state is UpdateState.Downloading) {
+            job?.cancel()
+        } else if (state is UpdateState.Permit) {
+            file?.delete()
+            file = null
+            state = UpdateState.Resting
+        }
     }
 
     /** Android's own installer gets the file; the app returns to the card while it asks. */
@@ -129,10 +136,13 @@ class AppUpdatesViewModel(application: Application) : AndroidViewModel(applicati
             else -> return
         }
         val downloaded = file ?: return
-        if (openInstaller(getApplication(), downloaded)) {
+        if (!canInstall(getApplication())) {
+            openInstallSettings(getApplication())
+            state = UpdateState.Permit(upgrade)
+        } else if (openInstaller(getApplication(), downloaded)) {
             state = UpdateState.Ready(upgrade)
         } else {
-            state = UpdateState.Permit(upgrade)
+            state = UpdateState.Stopped(UpgradeProblem.InstallerUnavailable)
         }
     }
 
@@ -226,12 +236,12 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
                 Text("Downloading update… ${state.percent}%")
                 LinearProgressIndicator(
                     progress = { state.percent / 100f },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).padding(top = RositSpace.xs),
+                    modifier = Modifier.fillMaxWidth().padding(top = RositSpace.xs).height(6.dp),
                 )
                 RositTextButton("Cancel", viewModel::cancel, Modifier.padding(top = RositSpace.xs))
             }
             is UpdateState.Ready -> Column(Modifier.fillMaxWidth().padding(top = RositSpace.s)) {
-                Text("Ready to install. Your library stays exactly as it is.")
+                Text("Ready to install. Android will update rosit without removing your library.")
                 RositPrimaryButton(
                     "Install update",
                     viewModel::install,
@@ -254,9 +264,6 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
                 RositTextButton("Try again", viewModel::check, Modifier.padding(top = RositSpace.xs))
                 if (state.problem == UpgradeProblem.WrongSigner) {
                     RositTextButton("Open the release page", viewModel::openPage)
-                }
-                if (state.problem == UpgradeProblem.Cancelled) {
-                    RositTextButton("Start over", viewModel::check)
                 }
             }
         }
