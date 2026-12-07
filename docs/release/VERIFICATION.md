@@ -2,7 +2,22 @@
 
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
-## Current status
+## Current status 2026-12-07
+
+| Gate | Evidence | Result |
+| --- | --- | --- |
+| Android build, lint, unit tests, release assembly | [Hosted Android checks](https://github.com/peterish8/rosit/actions/runs/47755497571) on `b16637b` | Passed; API 26 and API 35 instrumentation jobs passed. |
+| Local Android validation | `testDebugUnitTest`, `assembleDebug`, `assembleRelease`, and connected emulator run | Passed; 15 emulator tests passed. The local release APK is unsigned. |
+| Backend validation | Local Convex typecheck and backend test suite | Passed; 28 tests. Google JWT provider is deployed to the development Convex deployment. |
+| Latest published Android release | [GitHub release](https://github.com/peterish8/rosit/releases/tag/v1.1.0) | `v1.1.0`. Source is configured for `1.2.0` (version code 3), which is not published yet. |
+| Signed update workflow | [Hosted release run](https://github.com/peterish8/rosit/actions/runs/47755497494) | Stopped at configuration validation because the four Android signing secrets are not set. No `v1.2.0` tag or release was created. |
+| Backblaze shared-media end-to-end | Development Worker scheduled-cleanup probe | The request reached the Worker but storage cleanup failed. B2 end-to-end success remains unverified; no production service is configured. |
+| Folder recovery after reinstall | Source and automated coverage | Encrypted rolling backups are implemented. Android requires selecting the folder again after reinstall before the app can read it. |
+| Physical-device, TalkBack and performance checks | Device evidence | Pending. |
+
+The 1.1.0 signing key is not available in this checkout or GitHub Actions. Before replacing the app with a build signed by the new Rosit key, export an encrypted library archive from **Settings → Backup and restore** and keep its recovery password. See [release automation setup](../../RELEASE_AUTOMATION.md) for the required Actions secrets and variables.
+
+## Earlier verification snapshot
 
 | Gate | Evidence | Result |
 | --- | --- | --- |

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 1120 690">
+  <title id="title">Rosit data paths</title>
+  <desc id="desc">The local Android library stays in app-private storage. Encrypted recovery copies go to a folder selected by the user. Shared memories use Google identity, Convex, a media gateway, and a private Backblaze B2 bucket.</desc>
+  <defs>
+    <pattern id="grain" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="5" r=".9" fill="#A8324B" opacity=".13" />
+      <circle cx="20" cy="18" r=".8" fill="#76636A" opacity=".1" />
+    </pattern>
+    <filter id="lift" x="-20%" y="-25%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#38272E" flood-opacity=".09" />
+    </filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 10 5 0 10Z" fill="#A8324B" />
+    </marker>
+    <marker id="softArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 10 5 0 10Z" fill="#8B9E83" />
+    </marker>
+  </defs>
+  <rect width="1120" height="690" rx="26" fill="#FFF8F0" />
+  <rect width="1120" height="690" rx="26" fill="url(#grain)" />
+  <text x="48" y="57" fill="#38272E" font-family="Georgia,serif" font-size="29" font-weight="600">Your memories, with clear paths</text>
+  <text x="49" y="84" fill="#76636A" font-family="Arial,sans-serif" font-size="14">On-device storage is the default. Recovery and collaboration are choices you control.</text>
+
+  <rect x="38" y="112" width="1044" height="194" rx="20" fill="#F5DCE3" opacity=".62" />
+  <text x="63" y="145" fill="#A8324B" font-family="Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">01  ·  YOUR ANDROID</text>
+  <g filter="url(#lift)">
+    <rect x="64" y="166" width="326" height="105" rx="16" fill="#FFFCF8" />
+    <rect x="448" y="166" width="574" height="105" rx="16" fill="#FFFCF8" />
+  </g>
+  <text x="88" y="202" fill="#38272E" font-family="Arial,sans-serif" font-size="19" font-weight="700">Rosit app</text>
+  <text x="88" y="228" fill="#76636A" font-family="Arial,sans-serif" font-size="14">Capture notes, photos and voice</text>
+  <text x="88" y="249" fill="#76636A" font-family="Arial,sans-serif" font-size="14">Browse, search and organize</text>
+  <path d="M396 219h38" fill="none" stroke="#A8324B" stroke-width="3" marker-end="url(#arrow)" />
+  <text x="474" y="202" fill="#38272E" font-family="Arial,sans-serif" font-size="19" font-weight="700">Room library + private media</text>
+  <text x="474" y="228" fill="#76636A" font-family="Arial,sans-serif" font-size="14">Memory records in Room; original files in app-private storage.</text>
+  <text x="474" y="249" fill="#76636A" font-family="Arial,sans-serif" font-size="14">Everyday capture and browsing work offline.</text>
+
+  <rect x="38" y="325" width="1044" height="133" rx="20" fill="#E7DDF2" opacity=".72" />
+  <text x="63" y="358" fill="#705A88" font-family="Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">02  ·  PERSONAL RECOVERY</text>
+  <text x="64" y="393" fill="#38272E" font-family="Arial,sans-serif" font-size="16" font-weight="700">Choose a folder in onboarding or Settings</text>
+  <text x="64" y="419" fill="#76636A" font-family="Arial,sans-serif" font-size="13">Rosit keeps rolling encrypted copies.</text>
+  <path d="M452 395h100" fill="none" stroke="#8B9E83" stroke-width="3" stroke-dasharray="7 7" marker-end="url(#softArrow)" />
+  <g filter="url(#lift)"><rect x="570" y="365" width="454" height="68" rx="15" fill="#FFFCF8" /></g>
+  <text x="592" y="392" fill="#38272E" font-family="Arial,sans-serif" font-size="16" font-weight="700">Encrypted library backup</text>
+  <text x="592" y="414" fill="#76636A" font-family="Arial,sans-serif" font-size="13">Restore after choosing the folder again and entering its password.</text>
+
+  <rect x="38" y="477" width="1044" height="178" rx="20" fill="#D9E5D2" opacity=".73" />
+  <text x="63" y="510" fill="#58705B" font-family="Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">03  ·  OPTIONAL SHARED SPACES</text>
+  <text x="777" y="510" fill="#76636A" font-family="Arial,sans-serif" font-size="12">Only memories you choose to share travel this path.</text>
+  <g filter="url(#lift)">
+    <rect x="62" y="532" width="208" height="91" rx="15" fill="#FFFCF8" />
+    <rect x="316" y="532" width="208" height="91" rx="15" fill="#FFFCF8" />
+    <rect x="570" y="532" width="208" height="91" rx="15" fill="#FFFCF8" />
+    <rect x="824" y="532" width="228" height="91" rx="15" fill="#FFFCF8" />
+  </g>
+  <text x="82" y="566" fill="#38272E" font-family="Arial,sans-serif" font-size="16" font-weight="700">Google sign-in</text>
+  <text x="82" y="590" fill="#76636A" font-family="Arial,sans-serif" font-size="13">Account identity</text>
+  <text x="336" y="566" fill="#38272E" font-family="Arial,sans-serif" font-size="16" font-weight="700">Convex</text>
+  <text x="336" y="590" fill="#76636A" font-family="Arial,sans-serif" font-size="13">Members and shared data</text>
+  <text x="590" y="566" fill="#38272E" font-family="Arial,sans-serif" font-size="16" font-weight="700">Media gateway</text>
+  <text x="590" y="590" fill="#76636A" font-family="Arial,sans-serif" font-size="13">Authorizes media requests</text>
+  <text x="844" y="566" fill="#38272E" font-family="Arial,sans-serif" font-size="16" font-weight="700">Private Backblaze B2</text>
+  <text x="844" y="590" fill="#76636A" font-family="Arial,sans-serif" font-size="13">Shared media objects</text>
+  <path d="M276 578h32m222 0h32m222 0h32" fill="none" stroke="#A8324B" stroke-width="3" marker-end="url(#arrow)" />
+</svg>

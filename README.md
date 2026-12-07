@@ -1,29 +1,99 @@
-# rosit
+<div align="center">
+  <h1>rosit</h1>
+  <p><strong>Little things, forever.</strong><br />A private, local-first scrapbook for the moments you want to keep.</p>
+  <img src="docs/assets/rosit-readme-cover.svg" alt="A warm paper scrapbook with a handwritten note, a keepsake flower, and a framed photograph" width="100%" />
+  <br />
+  <a href="https://github.com/peterish8/rosit/actions/workflows/android.yml"><img alt="Android checks" src="https://github.com/peterish8/rosit/actions/workflows/android.yml/badge.svg?branch=main" /></a>
+  <a href="https://github.com/peterish8/rosit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/peterish8/rosit?display_name=tag&sort=semver&color=A8324B" /></a>
+  <img alt="Android API 26 and newer" src="https://img.shields.io/badge/Android-API%2026%2B-6A8B70?logo=android&logoColor=white" />
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F5AA2?logo=kotlin&logoColor=white" />
+</div>
 
-**Little things, forever.** rosit is a private, local-first scrapbook for photographs, voice notes, conversations, and ordinary moments worth keeping. It is a Kotlin and Jetpack Compose Android app.
+---
 
-## Project status
+## Keep the moments that feel like you
 
-**[Download APK](https://github.com/peterish8/rosit/releases/latest/download/rosit.apk)** (Android 8.0 or newer).
+rosit is an Android scrapbook for photographs, voice notes, conversations, and everyday memories. Capture first, add names and organization later, then return to the people and moments you want to remember.
 
-[Release 1.0.0](https://github.com/peterish8/rosit/releases/tag/v1.0.0) is verified on API 26 and 35 emulators. It has not been run on a physical device; see the [release verification record](docs/release/VERIFICATION.md) for open checks.
+<table>
+  <tr>
+    <td width="33%"><strong>✍️ Save in a breath</strong><br />Write a note, take a photo, record a voice note, or collect something from another app.</td>
+    <td width="33%"><strong>🗂️ Find your way back</strong><br />Browse a diary, search your library, and gather memories into colorful Buckets.</td>
+    <td width="33%"><strong>🌸 Make a keepsake</strong><br />Turn a favorite photograph into a postcard and revisit meaningful moments.</td>
+  </tr>
+  <tr>
+    <td><strong>🔒 Keep it personal</strong><br />Your library lives in private app storage. Optional lock and encrypted backups help protect access and recovery.</td>
+    <td><strong>📁 Bring your library along</strong><br />Choose a folder for rolling encrypted recovery copies, or export a password-protected archive.</td>
+    <td><strong>♡ Share by choice</strong><br />Optional shared spaces let invited people contribute memories together.</td>
+  </tr>
+</table>
 
-## Build and checks
+## How Rosit stores memories
 
-Requirements: JDK 21, Android SDK Platform 36, and the Android SDK Build Tools required by the Android Gradle Plugin. The Gradle wrapper is included.
+Most of the app works offline. Shared spaces are optional and use separate online services. This diagram shows where each part goes:
+
+<p align="center">
+  <img src="docs/assets/rosit-data-paths.svg" alt="Diagram of Rosit's local library, encrypted folder backups, and optional shared-space services" width="100%" />
+</p>
+
+| Path | What happens |
+| --- | --- |
+| **Your device** | Notes and library records are stored in Room; photos and recordings live in app-private storage. |
+| **Your chosen folder** | Rosit writes rolling encrypted recovery copies. After reinstalling, Android requires you to choose the folder again and enter the recovery password to restore. |
+| **Shared spaces** | When you share a memory, Google sign-in identifies your account; Convex handles shared data and access, while the media gateway works with a private Backblaze B2 bucket. |
+
+> **Shared service status:** The current release configuration targets development services for shared spaces. Treat shared content as test data until production services are configured.
+
+### Moving to a fresh install
+
+Before uninstalling an older release, open **Settings → Backup and restore**, export a `.rosit` archive, and keep its recovery password somewhere safe. You can also use the encrypted folder backup and select that folder again after reinstalling. A new signing key can require a fresh install instead of an in-place update; the backup is what carries your local library across.
+
+## Get Rosit
+
+Download the latest APK from [GitHub Releases](https://github.com/peterish8/rosit/releases/latest). On Android, allow installs from your browser or file manager when prompted, then open the downloaded `rosit.apk`.
+
+The app supports Android 8.0 (API 26) and newer. Releases are built from `main`, versioned automatically, and published with an APK checksum. The app can also check GitHub Releases for an update from **Settings → App updates**.
+
+## Build from source
+
+### Requirements
+
+- JDK 21
+- Android SDK Platform 36
+- Android SDK Build Tools required by the Android Gradle Plugin
+
+The Gradle wrapper is included. From PowerShell on Windows:
 
 ```powershell
-./gradlew.bat clean lint test assembleRelease
+./gradlew.bat assembleDebug
+./gradlew.bat testDebugUnitTest
 ./gradlew.bat connectedDebugAndroidTest
 ```
 
-On Windows, the local SDK is normally `%LOCALAPPDATA%\Android\Sdk`; CI uses hosted Ubuntu runners. The GitHub Actions workflow runs lint, unit tests, release assembly, and instrumentation on x86_64 emulators for API 26 and 35. `assembleRelease` currently produces an unsigned APK; signing and published release verification are separate steps.
+The Android checks workflow runs lint, JVM tests, release assembly, and instrumentation on API 26 and 35 emulators. Release publishing is handled by a separate workflow and requires a dedicated Rosit signing key in GitHub Actions secrets.
 
-## Product and engineering notes
+### Optional shared backend
 
-- [Product brief](.planning/PROJECT.md), [requirements](.planning/REQUIREMENTS.md), and [roadmap](.planning/ROADMAP.md)
-- [Visual specification](DESIGN.md) and [design principles](.planning/docs/DESIGN_PRINCIPLES.md)
-- [Accessibility](.planning/docs/ACCESSIBILITY.md), [motion](.planning/docs/MOTION_SPEC.md), and [performance budget](.planning/docs/PERFORMANCE_BUDGET.md)
-- [Release verification record](docs/release/VERIFICATION.md)
+Debug builds point to the development Convex deployment and development media gateway. Release builds take `SHARED_CONVEX_URL` and `SHARED_WORKER_URL` from the environment or Gradle properties. The media gateway is backed by a private Backblaze B2 bucket; bucket credentials belong on the server and must never be embedded in the Android app.
 
-Core memories are designed to remain local. Optional platform capabilities and unmeasured design targets are documented as such; see the phase plans and release verification record for current evidence and limitations.
+See [release automation setup](RELEASE_AUTOMATION.md) before changing release configuration.
+
+## Project notes
+
+- [Product brief](.planning/PROJECT.md) · [requirements](.planning/REQUIREMENTS.md) · [roadmap](.planning/ROADMAP.md)
+- [Design language](DESIGN.md) · [accessibility](.planning/docs/ACCESSIBILITY.md) · [motion](.planning/docs/MOTION_SPEC.md)
+- [Current release status and verification](docs/release/VERIFICATION.md#current-status-2026-12-07)
+- [Historical release evidence](docs/release/VERIFICATION.md#earlier-verification-snapshot)
+- [Asset provenance](docs/ASSET_PROVENANCE.md)
+
+Rosit is an evolving project. Emulator checks do not replace physical-device, accessibility, or performance validation; current verification notes call out what has and has not been checked.
+
+## Contributing
+
+Bug reports, product feedback, and focused pull requests are welcome. For larger changes, open an issue first so the product and privacy implications can be discussed. Please follow the [design principles](.planning/docs/DESIGN_PRINCIPLES.md) and include the device/API level and reproduction steps with bug reports.
+
+## License
+
+The repository is public, but it does not currently contain a license file. Reuse and redistribution terms have not been declared yet.
+
+<p align="center"><sub>Made for the little things you never want to lose. 🌸</sub></p>
