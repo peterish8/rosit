@@ -6,10 +6,11 @@ This record distinguishes source review, automated checks, emulator runs, physic
 
 | Gate | Evidence | Result |
 | --- | --- | --- |
-| Android 1.3.0 validation | JDK 21: `lintDebug`, `testDebugUnitTest`, `assembleDebug`; APK signer and manifest inspection | Passed. APK is version code 4 and matches the v1.2.0 local test signer. |
-| Backend validation | `npm run typecheck`, `npm test` in `backend` | Passed; 31 tests. |
+| Android 1.3.0 validation | JDK 21: `lintDebug`, `testDebugUnitTest`, `assembleDebug`; APK signer and manifest inspection | Passed on source `b833166`. APK is version code 4 and matches the v1.2.0 local test signer. |
+| Hosted Android checks | [GitHub Actions run](https://github.com/peterish8/rosit/actions/runs/47799201191) on `b833166` | Passed: build, lint, JVM tests, release assembly, and API 26/API 35 instrumentation. |
+| Backend validation | [GitHub Actions run](https://github.com/peterish8/rosit/actions/runs/47799017731) on `3278bd3`; `npm run typecheck`, `npm test` | Passed; 31 tests and `npm audit --omit=dev`. Backend source is unchanged in the follow-up CI-only commit. |
 | Backblaze B2 storage smoke | Disposable random object, B2 S3 upload/HEAD/read, `b2 file info`, exact-version cleanup | Passed; two versions removed and a final read returned 404. |
-| Latest published Android release | [GitHub release](https://github.com/peterish8/rosit/releases/tag/v1.2.0) | `v1.2.0`; v1.3.0 is the current candidate. |
+| Latest published Android release | [GitHub release](https://github.com/peterish8/rosit/releases/tag/v1.3.0) | `v1.3.0` (version code 4), published with `rosit.apk` and its SHA-256 file. |
 | Release signing | Local Android debug keystore, compared with the v1.2.0 signer | Same signer as v1.2.0. It is a workstation test key, not the unavailable v1.1 production key. |
 | Signed update workflow | [Previous hosted release run](https://github.com/peterish8/rosit/actions/runs/47768644944) | Keystore password verification failed. Automatic release-on-push is disabled; the signed workflow is manual after a valid dedicated key is configured. |
 | Development Worker deployment | Source changes and live B2 smoke | Updated Worker source is not deployed. The B2 storage smoke does not verify the Worker-to-Convex scheduled-cleanup path; production services are not configured. |
@@ -17,6 +18,17 @@ This record distinguishes source review, automated checks, emulator runs, physic
 | Physical-device, TalkBack and performance checks | Device evidence | Pending. |
 
 The v1.3.0 test APK can update v1.2.0 on the same workstation signer. Installing over v1.1 may require uninstalling first because its production signing key is unavailable here; export an encrypted library archive from **Settings → Backup and restore** and keep its recovery password before replacing that install. See [release automation setup](../../RELEASE_AUTOMATION.md) for the local test and future production signing process.
+
+## 2026-12-07 v1.3.0 release artifact
+
+- Source commit: `b833166` (tag `v1.3.0`)
+- Package ID: `com.peterish8.rosit`
+- Version name and code: 1.3.0 (4)
+- Release: https://github.com/peterish8/rosit/releases/tag/v1.3.0
+- APK SHA-256: `829d856ee67e36f508191ba410ef0fd7e272ce35badb0f76a2a1b46d95956302`
+- Signer certificate SHA-256: `80d7ab5166b3a89c9829a8a1809bb6ad4e849797a4bbdf56f096c75059595f6b` (same local test signer as v1.2.0)
+- Installation/upgrade smoke: not run on a device. The v1.1 production signing key is unavailable, so back up before uninstalling that version.
+- Development Worker: source is included in the release commit but has not been deployed; the disposable B2 smoke does not verify Convex membership or scheduled cleanup.
 
 ## Earlier verification snapshot
 
