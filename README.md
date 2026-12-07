@@ -42,7 +42,7 @@ Most of the app works offline. Shared spaces are optional and use separate onlin
 | **Your chosen folder** | Rosit writes rolling encrypted recovery copies. After reinstalling, Android requires you to choose the folder again and enter the recovery password to restore. |
 | **Shared spaces** | When you share a memory, Google sign-in identifies your account; Convex handles shared data and access, while the media gateway works with a private Backblaze B2 bucket. |
 
-> **Sharing status.** The published v1.3.0 test APK uses development services. Production Convex and the media gateway are deployed, with a scoped Backblaze key configured. Signed two-account sharing and live cleanup checks are still pending.
+> **Sharing status.** The published v1.3.2 test APK uses development services. Production Convex and the media gateway are deployed, with a scoped Backblaze key configured. Signed two-account sharing and live cleanup checks are still pending.
 
 ### Moving to a fresh install
 
@@ -50,7 +50,7 @@ The original production signer can upgrade v1.0.0 in place. Moving from the test
 
 ## Get Rosit
 
-The latest public APK is the [v1.3.0 test build](https://github.com/peterish8/rosit/releases/tag/v1.3.0). The production-signed 1.3.1 APK is a [GitHub Actions candidate](https://github.com/peterish8/rosit/actions/runs/47808538656). Publication is pending live media and sharing verification. To install an APK, allow installs from your browser or file manager when Android prompts you.
+The latest public APK is the [v1.3.2 test build](https://github.com/peterish8/rosit/releases/tag/v1.3.2). The production-signed 1.3.1 APK is a [GitHub Actions candidate](https://github.com/peterish8/rosit/actions/runs/47808538656). Publication is pending live media and sharing verification. To install an APK, allow installs from your browser or file manager when Android prompts you.
 
 The app supports Android 8.0 (API 26) and newer. **Settings → App updates** checks GitHub Releases on request. GitHub Actions builds and verifies the production APK using the original Rosit signing key.
 

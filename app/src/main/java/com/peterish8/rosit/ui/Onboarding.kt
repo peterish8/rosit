@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -41,12 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,6 +64,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.R
+import com.peterish8.rosit.design.PetalBurst
 import com.peterish8.rosit.design.RositFeatureTile
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositPrimaryButton
@@ -136,37 +142,35 @@ fun AppLockEntry(enabled: Boolean, modifier: Modifier = Modifier) {
 
 @Composable
 fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit, onRestore: () -> Unit = {}) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val videoHeight = (maxHeight * 0.40f).coerceIn(200.dp, 340.dp)
+    Box(Modifier.fillMaxSize()) {
+        WelcomeMotionGraphic(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Transparent, 0.48f to Color.Transparent, 1f to Color(0xF21E181C),
+        )))
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
+            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = RositSpace.gutter, vertical = RositSpace.s),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(RositSpace.s),
+            verticalArrangement = Arrangement.Bottom,
         ) {
-            WelcomeMotionGraphic(
-                Modifier.height(videoHeight).aspectRatio(9f / 16f).widthIn(max = 340.dp),
-            )
             Text(
-                "Some moments deserve to stay.",
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                "A private scrapbook for the little moments you’ll want to find again.",
+                "A private scrapbook for your little moments.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = RositTheme.colors.mutedInk,
+                color = Color.White,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 12.dp).semantics { heading() },
             )
-            RositPrimaryButton("Get started", onStart, Modifier.fillMaxWidth())
+            RositPrimaryButton("Get started", onStart, Modifier.widthIn(min = 180.dp, max = 280.dp))
+            MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color(0xFFF0A9BC), onSurface = Color.White)) {
             RositTextButton("Restore a library from a folder", onRestore)
-            androidx.compose.foundation.layout.Row(
+            Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AppLockEntry(lockEnabled, Modifier.weight(1f))
-                RositTextButton("Skip for now", onSkip)
+                RositTextButton("Skip for now", onSkip, Modifier.weight(1f))
+            }
             }
         }
     }
@@ -183,7 +187,15 @@ private fun WelcomeMotionGraphic(modifier: Modifier = Modifier) {
     val prepared = remember(context, dark) { androidx.compose.runtime.mutableStateOf(false) }
     val finished = remember(context, dark) { androidx.compose.runtime.mutableStateOf(false) }
     val video = remember(context, dark) {
-        VideoView(context).apply {
+        object : VideoView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = android.view.View.MeasureSpec.getSize(widthMeasureSpec)
+                val height = android.view.View.MeasureSpec.getSize(heightMeasureSpec)
+                val scaledWidth = maxOf(width, height * 9 / 16)
+                val scaledHeight = maxOf(height, width * 16 / 9)
+                setMeasuredDimension(scaledWidth, scaledHeight)
+            }
+        }.apply {
             val resource = if (dark) R.raw.rosit_welcome_art_dark else R.raw.rosit_welcome_art
             setVideoURI(Uri.parse("android.resource://${context.packageName}/$resource"))
             setOnPreparedListener { mediaPlayer ->
@@ -217,9 +229,7 @@ private fun WelcomeMotionGraphic(modifier: Modifier = Modifier) {
     val poster = if (dark) R.drawable.rosit_welcome_art_poster_dark else R.drawable.rosit_welcome_art_poster
     Box(
         modifier
-            .clip(RositShape.bucketCard)
             .background(RositTheme.colors.softSurface)
-            .border(1.dp, RositTheme.colors.divider, RositShape.bucketCard)
             .semantics { contentDescription = "Rosit’s flower appears above the words A place for the little things, photos, notes and voice." },
     ) {
         Image(painterResource(poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -245,6 +255,12 @@ fun FirstCaptureScreen(lockEnabled: Boolean, hasDraft: Boolean, onBack: () -> Un
                 style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                "Choose how you’d like to begin. You can add details later.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = RositTheme.colors.mutedInk,
+                textAlign = TextAlign.Center,
             )
             val context = LocalContext.current
             val choices = buildList {
@@ -329,7 +345,10 @@ fun ReceiptScreen(memoryId: String?, onContinue: () -> Unit, onProtectLibrary: (
             }
             memory.title?.let { Text(withTamilFallback(it), style = MaterialTheme.typography.titleMedium) }
             memory.body?.let { Text(withTamilFallback(it.take(280))) }
-            Text("Saved to your scrapbook")
+            Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+                PetalBurst(trigger = 1)
+                Text("Saved to your scrapbook", modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            }
         } else if (loaded.first) {
             Text("Your saved memory is no longer in the library.")
         }

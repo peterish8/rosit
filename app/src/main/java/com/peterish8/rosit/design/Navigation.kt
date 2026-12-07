@@ -74,8 +74,8 @@ fun RositNavigationBar(
     val colors = RositTheme.colors
     val reduced = LocalReducedMotion.current
     val density = LocalDensity.current
-    // Five fixed slots: labels stop growing past 1.15x so a word never splits or truncates.
-    val labels = Density(density.density, density.fontScale.coerceAtMost(1.15f))
+    // Keep the system text scale and allow destination names to wrap.
+    val labels = density
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.matchParentSize().padding(top = LIFT).background(colors.surface))
         BoxWithConstraints(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
@@ -101,6 +101,7 @@ fun RositNavigationBar(
                             .padding(top = LIFT)
                             .weight(1f)
                             .selectable(isSelected, role = Role.Tab) { onSelect(destination) }
+                            .semantics { contentDescription = destination.label }
                             .padding(top = 8.dp, bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -131,7 +132,7 @@ private fun NavLabel(text: String, color: Color, bold: Boolean, density: Density
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
             color = color,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -2,6 +2,14 @@
 
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
+
+## 1.3.2 test build
+
+- Version name 1.3.2, version code 6. The debug APK uses development sharing services and the same test signing certificate as v1.3.0.
+- Local `lintDebug`, `testDebugUnitTest`, `assembleDebug`, and `assembleDebugAndroidTest` passed. The APK package, version, signature, and SHA-256 were inspected.
+- The welcome and large-text instrumentation tests were compiled but not run: the emulator was unavailable. Live Google sign-in, sharing, visual and accessibility checks, physical-device testing, and an in-app update install remain unverified for this revision.
+- This test-signed APK cannot update the original production-signed v1.0.0 installation. The production-signed release and backend verification remain separate work.
+
 ## Production audit 2026-12-07
 
 | Gate | Evidence | Result |

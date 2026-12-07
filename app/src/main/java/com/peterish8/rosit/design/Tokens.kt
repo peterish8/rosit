@@ -17,7 +17,7 @@ object RositSpace {
 
 object RositSize {
     val minTarget = 48.dp
-    val button = 52.dp
+    val button = 48.dp
     val icon = 24.dp
 }
 
@@ -27,7 +27,7 @@ object RositShape {
     val memoryCard = RoundedCornerShape(16.dp)
     val bucketCard = RoundedCornerShape(20.dp)
     val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val button = RoundedCornerShape(26.dp)
+    val button = RoundedCornerShape(50)
 }
 
 internal val RositShapes = Shapes(

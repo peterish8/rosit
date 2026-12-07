@@ -45,6 +45,7 @@ private fun httpFailure(connection: HttpURLConnection, status: Int) = SharedRequ
 /** Safe, actionable copy for known service failures; raw server details stay out of the UI. */
 internal fun sharedErrorMessage(reason: String): String = when (reason) {
     "not_configured" -> "Shared buckets aren’t enabled in this build. Install the latest app update and try again."
+    "google_sign_in" -> "Google sign-in couldn’t open. Check Google Play services and your internet connection, then try again."
     "authentication" -> "Your sign-in expired. Sign in again, then retry."
     "account_changed" -> "This upload belongs to a different Google account. Sign in with the account that selected it."
     "access" -> "You no longer have access to this bucket. Ask a member for a new invitation."
