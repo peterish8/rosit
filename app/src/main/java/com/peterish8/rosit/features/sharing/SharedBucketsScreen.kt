@@ -93,8 +93,9 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<SharedContribution?>(null) }
     var initialLoading by remember(signedIn, bucketId) { mutableStateOf(signedIn && service != null) }
 
-    BackHandler(enabled = bucketId != null && dialog == null && viewing == null) {
-        bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false
+    BackHandler(enabled = dialog == null && viewing == null) {
+        if (bucketId == null) onBack()
+        else { bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false }
     }
 
     fun openDialog(name: String) { value = ""; operationId = UUID.randomUUID().toString().replace("-", ""); dialog = name }
