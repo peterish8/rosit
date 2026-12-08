@@ -251,12 +251,6 @@ fun FirstCaptureScreen(lockEnabled: Boolean, hasDraft: Boolean, onBack: () -> Un
             onBack = { if (mode == null) onBack() else mode = null },
             onSaved = { onSaved() },
             firstRun = true,
-            header = {
-                Column {
-                    RositTextButton("Skip for now", { editor.flush(); onSkip() })
-                    AppLockEntry(lockEnabled)
-                }
-            },
         )
     }
 }
