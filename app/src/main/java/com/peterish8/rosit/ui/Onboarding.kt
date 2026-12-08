@@ -103,12 +103,18 @@ private val interestTopics = mapOf(
 )
 
 @Composable
-private fun OnboardingColumn(content: @Composable () -> Unit) {
+private fun OnboardingColumn(topSpacer: androidx.compose.ui.unit.Dp = 0.dp, content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(RositSpace.gutter),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(RositSpace.m, Alignment.CenterVertically),
-    ) { content() }
+        verticalArrangement = Arrangement.spacedBy(
+            RositSpace.m,
+            if (topSpacer > 0.dp) Alignment.Top else Alignment.CenterVertically,
+        ),
+    ) {
+        if (topSpacer > 0.dp) androidx.compose.foundation.layout.Spacer(Modifier.height(topSpacer))
+        content()
+    }
 }
 
 /** Optional OS app lock, offered before anything private is captured. Never blocks the flow. */
@@ -187,7 +193,7 @@ fun FirstCaptureScreen(lockEnabled: Boolean, hasDraft: Boolean, onBack: () -> Un
     val active = mode ?: if (hasDraft) CaptureMode.Note else null
     if (active == null) {
         BackHandler(onBack = onBack)
-        OnboardingColumn {
+        OnboardingColumn(topSpacer = 180.dp) {
             Text(
                 "Let’s keep a little moment.",
                 style = MaterialTheme.typography.headlineMedium,

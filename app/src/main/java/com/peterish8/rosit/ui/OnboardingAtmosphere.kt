@@ -49,7 +49,7 @@ fun OnboardingAtmosphere(modifier: Modifier = Modifier) {
             radius = maxOf(width, height) * .82f,
         )))
         RositFlower(
-            Modifier.align(Alignment.TopCenter).offset(y = maxHeight * .18f).size(120.dp)
+            Modifier.align(Alignment.TopCenter).offset(y = maxHeight * .06f).size(96.dp)
                 .graphicsLayer { rotationZ = phase * 360f; alpha = if (dark) .34f else .28f },
             petalColor = colors.accent,
             heartColor = colors.onAccent,

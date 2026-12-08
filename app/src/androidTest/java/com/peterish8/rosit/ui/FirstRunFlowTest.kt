@@ -54,6 +54,11 @@ class FirstRunFlowTest {
             click("Get started")
             click("Skip for now")
             await("Your scrapbook is ready")
+            await("A little guide")
+            check(compose.onAllNodesWithText("See all five steps").fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithText("Minimize").performClick()
+            compose.onNodeWithText("Next: Create a bucket").assertExists()
+            compose.onNodeWithText("Show").performClick()
             listOf("Home", "Buckets", "Diary", "Keepsakes").forEach { label -> compose.onNode(hasText(label) and isSelectable()).assertExists() }
             compose.onNodeWithContentDescription("Settings").assertExists()
             compose.onNodeWithContentDescription("About Home").assertExists()
