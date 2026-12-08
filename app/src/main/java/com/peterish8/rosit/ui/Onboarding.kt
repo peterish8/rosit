@@ -67,6 +67,7 @@ import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositSupportText
 import com.peterish8.rosit.design.RositTint
 import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.design.LocalReducedMotion
@@ -174,12 +175,6 @@ fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(
-                    "A private scrapbook for little moments.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
-                    textAlign = TextAlign.Center,
-                )
                 Spacer(Modifier.height(if (compact) RositSpace.xs else RositSpace.m))
                 RositPrimaryButton("Get started", onStart, Modifier.widthIn(max = 320.dp).fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
@@ -207,11 +202,9 @@ fun FirstCaptureScreen(lockEnabled: Boolean, hasDraft: Boolean, onBack: () -> Un
                 modifier = Modifier.semantics { heading() },
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                RositSupportText(
                     "Start with what you have. Add more later.",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = RositTheme.colors.ink,
+                    modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                 )
                 RositInfoButton(InfoTopic.FirstMemory)
@@ -336,7 +329,7 @@ fun PersonalizeScreen(onDone: () -> Unit) {
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() },
         )
-        Text("Choose a few themes, or skip.")
+        RositSupportText("Choose themes or skip.")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(RositSpace.xs),
             verticalArrangement = Arrangement.spacedBy(RositSpace.xs),
@@ -364,7 +357,7 @@ fun PersonalizeScreen(onDone: () -> Unit) {
                 }
             }
         }
-        if (failed) Text("Your choices couldn’t be saved. Try again, or skip.", color = MaterialTheme.colorScheme.error)
+        if (failed) RositSupportText("Couldn’t save. Try again or skip.", color = MaterialTheme.colorScheme.error)
         RositPrimaryButton("Save choices", {
             saving = true
             failed = false

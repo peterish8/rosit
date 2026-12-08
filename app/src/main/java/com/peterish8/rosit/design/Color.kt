@@ -20,6 +20,8 @@ data class RositColors(
     val onAccent: Color,
     val ink: Color,
     val mutedInk: Color,
+    /** Muted helper text on colorful feature-tile backgrounds. */
+    val mutedOnTint: Color,
     /** Text on [softSurface]; plain [mutedInk] misses 4.5:1 there in light theme. */
     val onSoftSurface: Color,
     /** Decorative only. Not an essential boundary. */
@@ -50,6 +52,7 @@ val CherryLetters = RositColors(
     onAccent = Color(0xFFFFFCF8),
     ink = Color(0xFF38272E),
     mutedInk = Color(0xFF76636A),
+    mutedOnTint = Color(0xFF5F4D55),
     onSoftSurface = Color(0xFF38272E),
     divider = Color(0xFFE7DAD5),
     outline = Color(0xFF8D767E),
@@ -77,6 +80,7 @@ val MidnightLetters = RositColors(
     onAccent = Color(0xFF1E181C),
     ink = Color(0xFFF5E8E9),
     mutedInk = Color(0xFFC0AAB3),
+    mutedOnTint = Color(0xFFF5E9ED),
     onSoftSurface = Color(0xFFF5E8E9),
     divider = Color(0xFF43343C),
     outline = Color(0xFF8F7882),

@@ -322,7 +322,7 @@ fun RositFeatureTile(
             Icon(painterResource(icon), contentDescription = null, Modifier.size(28.dp), tint = content)
         }
         Text(withTamilFallback(title), style = MaterialTheme.typography.titleMedium, color = content)
-        Text(withTamilFallback(subtitle), style = MaterialTheme.typography.bodySmall, color = content)
+        RositSupportText(subtitle, color = RositTheme.colors.mutedOnTint)
     }
 }
 
@@ -379,7 +379,7 @@ private fun RowContent(
         Column(Modifier.weight(1f)) {
             Text(withTamilFallback(title), style = MaterialTheme.typography.titleSmall, color = titleColor)
             if (subtitle != null) {
-                Text(withTamilFallback(subtitle), style = MaterialTheme.typography.bodySmall, color = colors.mutedInk)
+                RositSupportText(subtitle)
             }
         }
         if (caret) {

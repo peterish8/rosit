@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositSupportText
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTheme
@@ -68,7 +69,7 @@ fun JourneyCard(controller: JourneyController, facts: JourneyFacts, onStep: (Jou
                     else -> {
                         Column(Modifier.weight(1f)) {
                             Text("A little guide", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                            Text("${progress.completedCount} of 5", style = MaterialTheme.typography.bodySmall)
+                            RositSupportText("${progress.completedCount} of 5", maxLines = 1)
                         }
                         RositTextButton("Minimize", controller::minimize)
                     }
@@ -83,14 +84,16 @@ fun JourneyCard(controller: JourneyController, facts: JourneyFacts, onStep: (Jou
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
                             Text("NEXT UP", style = MaterialTheme.typography.labelSmall, color = colors.accent)
                             Text(step.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(step.hint, style = MaterialTheme.typography.bodySmall)
+                            RositSupportText(step.hint)
                         }
                     }
                     RositPrimaryButton(step.action, { onStep(step) }, Modifier.fillMaxWidth())
                 }
             }
             if (nextStep == JourneyStep.AddMedia && !controller.preferences.minimized) RositTextButton("Skip photo or voice", controller::skipOptionalMedia, Modifier.fillMaxWidth())
-            controller.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            controller.error?.let {
+                RositSupportText(it, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }

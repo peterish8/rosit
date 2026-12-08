@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.design.RositSecondaryButton
+import com.peterish8.rosit.design.RositSupportText
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
@@ -70,7 +71,9 @@ fun WhatRositKnows(memories: List<MemoryRecord>, store: ContextPreferenceStore) 
     val suggestions = ContextEngine.rank(memories, prefs)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("What rosit knows", style = MaterialTheme.typography.titleMedium)
-        Text(if (prefs.enabled) "Suggestions use your saved memories and topics you choose. Nothing is sent anywhere." else "Contextual suggestions are off.")
+        RositSupportText(
+            if (prefs.enabled) "Uses local memories and your topics; nothing is uploaded." else "Suggestions are off.",
+        )
         RositSecondaryButton(if (prefs.enabled) "Turn suggestions off" else "Turn suggestions on", {
             prefs = prefs.copy(enabled = !prefs.enabled); store.update(prefs)
         }, Modifier.fillMaxWidth())

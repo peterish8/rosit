@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -53,6 +54,7 @@ import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositHeader
 import com.peterish8.rosit.design.RositIcons
+import com.peterish8.rosit.design.RositInfoButton
 import com.peterish8.rosit.design.RositListRow
 import com.peterish8.rosit.design.RositLoadingState
 import com.peterish8.rosit.design.RositPrimaryButton
@@ -60,6 +62,7 @@ import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositShape
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositSupportText
 import com.peterish8.rosit.design.RositSticker
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
@@ -111,7 +114,7 @@ private fun SettingsToggle(
         RositSticker(icon, tint, size = 36)
         Column(Modifier.weight(1f)) {
             Text(withTamilFallback(title))
-            Text(subtitle, style = RositTheme.type.metadata, color = RositTheme.colors.mutedInk)
+            RositSupportText(subtitle)
         }
         Switch(checked, onChange)
     }
@@ -158,12 +161,24 @@ fun SettingsScreen(
                     update { it.copy(appLockEnabled = on) }
                 }, { lockMessage = it })
             }
-            Text(
-                if (preferences.appLockEnabled) "Your library opens after your device screen lock."
-                else "Your personal library stays in private app storage on this device.",
-            )
-            Text("Shared buckets, when enabled, upload the memories you choose so their members can access them. Google sign-in is used for sharing.")
-            lockMessage?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RositSpace.xxs),
+            ) {
+                RositSupportText(
+                    "Private memories stay here. Google is only for shared buckets.",
+                    modifier = Modifier.weight(1f),
+                )
+                RositInfoButton(InfoTopic.SharedBuckets)
+            }
+            lockMessage?.let {
+                RositSupportText(
+                    it,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             SettingsToggle(
                 "Reduce motion",
                 "Calmer, still transitions",
@@ -198,9 +213,8 @@ fun SettingsScreen(
             if (name.trim() != state.name) {
                 RositTextButton("Save name", { viewModel.setSetting(SettingKeys.NAME, name.trim()) })
             }
-            Text(
-                if (state.interests.isEmpty()) "No interests saved." else "Interests: " + state.interests.joinToString(),
-                color = RositTheme.colors.mutedInk,
+            if (state.interests.isNotEmpty()) RositSupportText(
+                "Interests: " + state.interests.joinToString(),
             )
             if (state.interests.isNotEmpty()) {
                 RositTextButton("Reset interests", { viewModel.setSetting(SettingKeys.INTERESTS, "") })
@@ -210,7 +224,7 @@ fun SettingsScreen(
         LocalRositSlots.current.settingsExtras?.invoke()
 
         SettingsCard("Library") {
-            RositListRow("Getting started", RositIcons.Flower, onGettingStarted, subtitle = "Open the optional five-step guide")
+            RositListRow("Getting started", RositIcons.Flower, onGettingStarted, subtitle = "One step at a time")
             RositListRow(
                 "Trash",
                 RositIcons.Trash,

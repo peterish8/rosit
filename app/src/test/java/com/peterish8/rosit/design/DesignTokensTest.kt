@@ -39,6 +39,7 @@ class DesignTokensTest {
             val colors = tint.colors(c.isDark)
             listOf(
                 "content/container" to contrastRatio(colors.content, colors.container),
+                "muted/container" to contrastRatio(c.mutedOnTint, colors.container),
                 "ink/container" to contrastRatio(c.ink, colors.container),
                 // Tile icons and info-button glyphs sit on the surface and canvas.
                 "content/surface" to contrastRatio(colors.content, c.surface),
