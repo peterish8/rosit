@@ -250,7 +250,7 @@ fun RositInfoButton(topic: InfoTopic, modifier: Modifier = Modifier) {
         Icon(
             painterResource(RositIcons.Help),
             contentDescription = "About ${copy.title}",
-            Modifier.size(28.dp),
+            Modifier.size(20.dp),
             tint = copy.tint.content,
         )
     }
