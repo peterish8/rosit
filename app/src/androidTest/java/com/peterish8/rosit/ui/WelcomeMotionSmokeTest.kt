@@ -28,6 +28,8 @@ class WelcomeMotionSmokeTest {
             }
         }
         compose.onNodeWithText("Get started").assertIsDisplayed()
+        compose.onNodeWithText("Set up App lock").assertIsDisplayed()
+        compose.onNodeWithText("Get started").performClick()
         compose.onNodeWithText("Skip for now").assertIsDisplayed()
     }
 
@@ -39,6 +41,7 @@ class WelcomeMotionSmokeTest {
             }
         }
         compose.onNodeWithText("Get started").performClick()
+        compose.onNodeWithText("Let’s start").performClick()
         compose.runOnIdle { assertTrue(continued) }
     }
 
@@ -50,7 +53,11 @@ class WelcomeMotionSmokeTest {
                 }
             }
         }
-        listOf("Get started", "Skip for now", "Restore library", "Set up App lock").forEach {
+        listOf("Get started", "Set up App lock").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
+        }
+        compose.onNodeWithText("Get started").performClick()
+        listOf("Let’s start", "Already have a library? Restore", "Skip for now", "Back").forEach {
             compose.onNodeWithText(it).assertIsDisplayed()
         }
     }
@@ -66,7 +73,11 @@ class WelcomeMotionSmokeTest {
                 }
             }
         }
-        listOf("Get started", "Skip for now", "Restore library", "Set up App lock").forEach {
+        listOf("Get started", "Set up App lock").forEach {
+            compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("Get started").performClick()
+        listOf("Let’s start", "Already have a library? Restore", "Skip for now", "Back").forEach {
             compose.onNodeWithText(it).performScrollTo().assertIsDisplayed()
         }
     }

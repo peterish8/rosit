@@ -51,6 +51,7 @@ class FirstRunFlowTest {
     @Test
     fun skipOpensUsableHomeWithFourDestinationsAndCapture() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            click("Get started")
             click("Skip for now")
             await("Your scrapbook is ready")
             listOf("Home", "Buckets", "Diary", "Keepsakes").forEach { label -> compose.onNode(hasText(label) and isSelectable()).assertExists() }
@@ -65,12 +66,15 @@ class FirstRunFlowTest {
     fun firstNoteSurvivesRelaunchThenPersonalizationLeavesItUnfiled() {
         ActivityScenario.launch(MainActivity::class.java).use {
             click("Get started")
+            click("Let’s start")
             click("Note")
             await("Save note")
             compose.onNodeWithText("Save note").assertIsNotEnabled()
             compose.onNode(hasSetTextAction() and hasText("Note")).performTextInput("Tea on the balcony")
             compose.onNodeWithText("Save note").assertIsEnabled().performClick()
             await("Your first little memory.")
+            compose.onNodeWithText("Google is optional.", substring = true).assertExists()
+            compose.onNodeWithText("Set up sharing with Google").performScrollTo().assertExists()
         }
         // Relaunch lands on the same receipt and creates no duplicate.
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -80,10 +84,12 @@ class FirstRunFlowTest {
             click("Everyday moments")
             compose.onNodeWithText("Save choices").performScrollTo().performClick()
             await("Hello again.")
-            compose.waitUntilAtLeastOneExists(hasText("Little things"), 10_000)
-            val memories = runBlocking { RositData.repository(context).timeline() }
+            val repo = RositData.repository(context)
+            val memories = runBlocking { repo.timeline() }
+            val buckets = runBlocking { repo.buckets() }
             assertEquals(1, memories.size)
             assertEquals(emptyList<String>(), memories.single().buckets)
+            assertEquals(listOf("Little things"), buckets.map { it.name })
             compose.onAllNodesWithText("Tea on the balcony").fetchSemanticsNodes().also { nodes -> check(nodes.isNotEmpty()) }
         }
     }

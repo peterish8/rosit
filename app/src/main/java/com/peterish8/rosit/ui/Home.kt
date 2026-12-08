@@ -1,6 +1,9 @@
 package com.peterish8.rosit.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,10 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -45,6 +51,7 @@ import com.peterish8.rosit.data.BucketEntity
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.design.BucketCard
 import com.peterish8.rosit.design.InfoTopic
+import com.peterish8.rosit.design.LocalReducedMotion
 import com.peterish8.rosit.design.RositFlower
 import com.peterish8.rosit.design.RositHeader
 import com.peterish8.rosit.design.RositIconButton
@@ -125,11 +132,12 @@ fun HomeScreen(
                         RositIcons.Flower,
                         info = InfoTopic.Home,
                         titleColor = RositTheme.colors.accent,
+                        preferSingleRow = true,
                     ) {
                         RositIconButton(RositIcons.Search, "Search", onSearch)
                         RositIconButton(RositIcons.Settings, "Settings", onSettings)
                     }
-                    Text(withTamilFallback(greeting), style = RositTheme.type.handwritten)
+                    WrittenGreeting(greeting)
                 }
             }
         }
@@ -194,6 +202,19 @@ fun HomeScreen(
             }
         }
     }
+}
+
+/** Reveal the handwritten greeting once, while keeping its full text available to accessibility. */
+@Composable
+private fun WrittenGreeting(greeting: String) {
+    val reduced = LocalReducedMotion.current
+    val reveal = remember(greeting) { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(greeting, reduced) {
+        if (reduced) reveal.snapTo(1f)
+        else { reveal.snapTo(0f); reveal.animateTo(1f, tween(1200, easing = LinearEasing)) }
+    }
+    Text(withTamilFallback(greeting), style = RositTheme.type.handwritten,
+        modifier = Modifier.drawWithContent { clipRect(right = size.width * reveal.value) { this@drawWithContent.drawContent() } })
 }
 
 /** Shown once until dismissed, then the preference keeps it away for good. */

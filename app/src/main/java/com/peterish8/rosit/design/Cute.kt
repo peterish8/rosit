@@ -209,6 +209,7 @@ fun RositHeader(
     onBack: (() -> Unit)? = null,
     info: InfoTopic? = null,
     titleColor: Color = RositTheme.colors.ink,
+    preferSingleRow: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val trailing: @Composable RowScope.() -> Unit = {
@@ -217,14 +218,15 @@ fun RositHeader(
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Actions get their own row on compact windows as well as at large text scales.
-        val stacked = maxWidth < 340.dp || LocalDensity.current.fontScale >= 1.5f
+        val stacked = (maxWidth < 340.dp && !preferSingleRow) || LocalDensity.current.fontScale >= 1.3f
+        val compactTitle = preferSingleRow && !stacked && maxWidth < 340.dp
         Column(Modifier.fillMaxWidth().padding(vertical = RositSpace.xs)) {
             Row(Modifier.fillMaxWidth().heightIn(min = RositSize.minTarget), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) RositIconButton(RositIcons.Back, "Back", onBack)
                 RositSticker(icon, tint)
                 Text(
                     withTamilFallback(title),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = if (compactTitle) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
                     color = titleColor,
                     modifier = Modifier.weight(1f).padding(horizontal = RositSpace.s).semantics { heading() },
                 )

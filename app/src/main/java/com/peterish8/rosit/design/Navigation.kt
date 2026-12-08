@@ -4,6 +4,10 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -43,6 +47,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -101,11 +106,14 @@ fun RositNavigationBar(
                 RositDestination.entries.forEachIndexed { i, destination ->
                     if (i == 2) AddSlot(onAdd, labels, Modifier.weight(1f))
                     val isSelected = destination == selected
+                    val interaction = remember { MutableInteractionSource() }
+                    val focused by interaction.collectIsFocusedAsState()
                     Column(
                         Modifier
                             .padding(top = LIFT)
                             .weight(1f)
-                            .selectable(isSelected, role = Role.Tab) { onSelect(destination) }
+                            .selectable(isSelected, interactionSource = interaction, indication = null, role = Role.Tab) { onSelect(destination) }
+                            .then(if (focused) Modifier.border(2.dp, colors.focus, CircleShape) else Modifier)
                             .semantics { contentDescription = destination.label }
                             .padding(top = 8.dp, bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -137,9 +145,13 @@ private fun LargeTextNavigation(
     @Composable
     fun Destination(destination: RositDestination, itemModifier: Modifier) {
         val active = selected == destination
+        val interaction = remember { MutableInteractionSource() }
+        val focused by interaction.collectIsFocusedAsState()
         Row(
-            itemModifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(destination) }
+            itemModifier.heightIn(min = 48.dp).selectable(active, interactionSource = interaction, indication = null, role = Role.Tab) { onSelect(destination) }
+                .semantics { contentDescription = destination.label }
                 .background(if (active) destination.tint.container else Color.Transparent)
+                .then(if (focused) Modifier.border(2.dp, colors.focus, CircleShape) else Modifier)
                 .padding(horizontal = 4.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -155,7 +167,10 @@ private fun LargeTextNavigation(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Destination(RositDestination.Home, Modifier.weight(1f))
             Destination(RositDestination.Buckets, Modifier.weight(1f))
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).squishClickable(onAdd).semantics { contentDescription = "Add memory" }
+            val addInteraction = remember { MutableInteractionSource() }
+            val addFocused by addInteraction.collectIsFocusedAsState()
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(interactionSource = addInteraction, indication = null, role = Role.Button, onClick = onAdd)
+                .then(if (addFocused) Modifier.border(2.dp, colors.focus, CircleShape) else Modifier).semantics { contentDescription = "Add memory" }
                 .padding(horizontal = 4.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(RositIcons.Add), contentDescription = null, tint = colors.accent)
@@ -190,9 +205,12 @@ private fun NavLabel(text: String, color: Color, bold: Boolean, density: Density
 @Composable
 private fun AddSlot(onAdd: () -> Unit, density: Density, modifier: Modifier) {
     val colors = RositTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Column(
         modifier
-            .squishClickable(onAdd)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onAdd)
+            .then(if (focused) Modifier.border(2.dp, colors.focus, CircleShape) else Modifier)
             .semantics { contentDescription = "Add memory" }
             .padding(bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

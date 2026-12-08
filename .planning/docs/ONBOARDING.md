@@ -6,9 +6,9 @@
 
 | Step | What the user sees and can do | State and branching |
 | --- | --- | --- |
-| Welcome | “Some moments deserve to stay.” A bundled welcome reel with **Get started**, **Restore a library from a folder**, **Set up App lock**, and **Skip for now**. | Get started opens capture. Skip opens Home with **Add memory**. Reduced motion uses a still poster. |
+| Welcome | A warm-paper screen with an original flower illustration, **Get started**, and optional **Set up App lock**. The next screen offers **Let’s start**, **Already have a library? Restore**, and **Skip for now**. | Let’s start opens capture; restore opens folder recovery; Skip opens Home with **Add memory**. The flower turns slowly and becomes still when reduced motion is enabled. |
 | First memory | “Let’s keep a little moment.” Choose **Add photo**, **Write a note**, or **Record audio** where supported. The selected capture surface owns its primary Save action. | Save real content with no required title, bucket, or personal information. Request OS access only when required for the chosen mode. Skip goes to Home. |
-| Save confirmation | “Your first little memory.” Show the saved photo, excerpt, or playable recording and a **Continue** action. | Enter this state after durable save. Persist the saved memory ID and receipt state so a restart or retry never creates a duplicate. |
+| Save confirmation | “Your first little memory.” Show the saved photo, excerpt, or playable recording, a **Continue** action, recovery setup, and optional **Set up sharing with Google**. | Enter this state after durable save. Google is optional: only notes and files someone adds to a shared bucket sync with its invited members; personal memories remain on device. Persist the saved memory ID and receipt state so a restart or retry never creates a duplicate. |
 | Make it yours | Ask what the user would like to remember more often. Offer editable starter buckets and **Skip**. | Apply choices to Home and bucket suggestions. Leave the saved memory where it is unless the user explicitly moves it or adds it to a bucket. |
 | Home | Show the real memory or an empty capture invitation, with **Add memory** as the primary action. | Offer preferred name, capture preference, and reminders later, in relevant contexts. Provide Skip or dismissal and controls to change preferences. |
 

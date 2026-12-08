@@ -2,10 +2,12 @@
 
 package com.peterish8.rosit.ui
 
-import android.net.Uri
-import android.widget.VideoView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,40 +32,29 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.peterish8.rosit.data.MemoryRecord
-import com.peterish8.rosit.R
 import com.peterish8.rosit.design.PetalBurst
 import com.peterish8.rosit.design.RositFeatureTile
 import com.peterish8.rosit.design.RositIcons
@@ -77,7 +68,6 @@ import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.design.LocalReducedMotion
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
-import com.peterish8.rosit.design.RositWordmark
 import com.peterish8.rosit.design.withTamilFallback
 import com.peterish8.rosit.features.intelligence.ContextPreferenceStore
 import kotlinx.coroutines.launch
@@ -142,118 +132,50 @@ fun AppLockEntry(enabled: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit, onRestore: () -> Unit = {}) {
+fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit, onRestore: () -> Unit = {}, atmosphereProvided: Boolean = false) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val reducedMotion = LocalReducedMotion.current
+    val colors = RositTheme.colors
+    BackHandler(choosing) { choosing = false }
     Box(Modifier.fillMaxSize()) {
-        WelcomeMotionGraphic(Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Transparent, 0.32f to Color.Transparent, 0.55f to Color(0xE61E181C), 1f to Color(0xF21E181C),
-        )))
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val compact = maxHeight < 700.dp || maxWidth < 360.dp
-        val sideBySide = maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.25f
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = RositSpace.gutter, vertical = RositSpace.xs),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            Text(
-                "A place for the little things.",
-                style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
-            )
-            Text(
-                "A private scrapbook for your little moments.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-            RositPrimaryButton("Get started", onStart, Modifier.widthIn(max = 280.dp).fillMaxWidth())
-            MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color(0xFFF0A9BC), onSurface = Color.White)) {
-                RositTextButton("Skip for now", onSkip)
-                if (sideBySide) {
-                    Row(Modifier.fillMaxWidth().widthIn(max = 360.dp), horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RositTextButton("Restore library", onRestore, Modifier.weight(1f))
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            AppLockEntry(lockEnabled)
-                        }
+        if (!atmosphereProvided) OnboardingAtmosphere()
+        Text("rosit", Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 20.dp),
+            style = MaterialTheme.typography.headlineSmall, color = colors.accent)
+        AnimatedContent(
+            targetState = choosing,
+            transitionSpec = { if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0)) else fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
+            label = "welcomeStep",
+            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+        ) { showChoices ->
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val compact = maxHeight < 700.dp || maxWidth < 360.dp
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(horizontal = RositSpace.gutter, vertical = RositSpace.xs),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = if (showChoices) Arrangement.Center else Arrangement.Bottom,
+                ) {
+                    if (showChoices) {
+                        Text("Welcome to rosit", Modifier.padding(top = 24.dp).semantics { heading() },
+                            style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                            color = colors.ink, textAlign = TextAlign.Center)
+                        Text("New here, or returning with a library?", Modifier.padding(top = 8.dp, bottom = 20.dp),
+                            style = MaterialTheme.typography.bodyMedium, color = colors.mutedInk, textAlign = TextAlign.Center)
+                        RositPrimaryButton("Let’s start", onStart, Modifier.widthIn(max = 280.dp).fillMaxWidth())
+                        RositTextButton("Already have a library? Restore", onRestore)
+                        RositTextButton("Skip for now", onSkip)
+                        RositTextButton("Back", { choosing = false })
+                    } else {
+                        Text("A place for the little things.", style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                            color = colors.ink, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(bottom = 8.dp).semantics { heading() })
+                        Text("A private scrapbook for your little moments.", style = MaterialTheme.typography.bodyMedium,
+                            color = colors.mutedInk, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
+                        RositPrimaryButton("Get started", { choosing = true }, Modifier.widthIn(max = 280.dp).fillMaxWidth())
+                        AppLockEntry(lockEnabled)
                     }
-                } else {
-                    RositTextButton("Restore library", onRestore)
-                    AppLockEntry(lockEnabled)
                 }
             }
-        }
-        }
-    }
-}
-
-/** Bundled, muted onboarding reel. The still poster replaces motion when reduced motion is active. */
-@Composable
-private fun WelcomeMotionGraphic(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val dark = RositTheme.colors.isDark
-    val reducedMotion = LocalReducedMotion.current
-    val currentReducedMotion by rememberUpdatedState(reducedMotion)
-    val prepared = remember(context, dark) { androidx.compose.runtime.mutableStateOf(false) }
-    val finished = remember(context, dark) { androidx.compose.runtime.mutableStateOf(false) }
-    val video = remember(context, dark) {
-        object : VideoView(context) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val width = android.view.View.MeasureSpec.getSize(widthMeasureSpec)
-                val height = android.view.View.MeasureSpec.getSize(heightMeasureSpec)
-                val scaledWidth = maxOf(width, height * 9 / 16)
-                val scaledHeight = maxOf(height, width * 16 / 9)
-                setMeasuredDimension(scaledWidth, scaledHeight)
-            }
-        }.apply {
-            val resource = if (dark) R.raw.rosit_welcome_art_dark else R.raw.rosit_welcome_art
-            setVideoURI(Uri.parse("android.resource://${context.packageName}/$resource"))
-            setOnPreparedListener { mediaPlayer ->
-                mediaPlayer.isLooping = false
-                mediaPlayer.setVolume(0f, 0f)
-                prepared.value = true
-                if (!currentReducedMotion && !finished.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) start()
-            }
-            setOnCompletionListener { finished.value = true }
-        }
-    }
-    DisposableEffect(video, lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> if (prepared.value && !finished.value && !currentReducedMotion) video.start()
-                Lifecycle.Event.ON_PAUSE -> video.pause()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            video.stopPlayback()
-        }
-    }
-    LaunchedEffect(reducedMotion, prepared.value, finished.value) {
-        if (reducedMotion || finished.value) video.pause()
-        else if (prepared.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) video.start()
-    }
-
-    val poster = if (dark) R.drawable.rosit_welcome_art_poster_dark else R.drawable.rosit_welcome_art_poster
-    Box(
-        modifier
-            .background(RositTheme.colors.softSurface)
-            .semantics { contentDescription = "A flower illustration" },
-    ) {
-        Image(painterResource(poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        if (!reducedMotion) {
-            AndroidView(
-                factory = { video.apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO } },
-                modifier = Modifier.fillMaxSize(),
-            )
         }
     }
 }

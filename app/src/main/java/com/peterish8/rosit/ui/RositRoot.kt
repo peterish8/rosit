@@ -3,6 +3,10 @@
 package com.peterish8.rosit.ui
 
 import android.app.Application
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,12 +186,20 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
             if (preferences == null || !ready) return@RositGate
             val journey = rememberJourneyController()
             val lock = preferences.appLockEnabled
+            val reduced = LocalReducedMotion.current
+            Box(Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = preferences.onboardingStep != OnboardingStep.HOME,
+                enter = EnterTransition.None,
+                exit = if (reduced) androidx.compose.animation.ExitTransition.None else slideOutVertically(tween(550)) { -it },
+            ) { OnboardingAtmosphere() }
             when (preferences.onboardingStep) {
                 OnboardingStep.WELCOME -> WelcomeScreen(
                     lock,
                     onStart = { app.setStep(OnboardingStep.CAPTURE) },
                     onSkip = { journey.start(); app.setStep(OnboardingStep.HOME) },
                     onRestore = { app.setStep(OnboardingStep.FOLDER_RESTORE) },
+                    atmosphereProvided = true,
                 )
                 OnboardingStep.CAPTURE -> {
                     val library: LibraryViewModel = viewModel()
@@ -225,6 +237,7 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
                 )
                 OnboardingStep.PERSONALIZE -> PersonalizeScreen { journey.start(); app.setStep(OnboardingStep.HOME) }
                 else -> MainShell(app, preferences, journey)
+            }
             }
         }
     }

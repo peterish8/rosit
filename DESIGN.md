@@ -24,7 +24,7 @@ This section is the current direction for the next frontend revision. It superse
 
 ### Welcome, navigation and content
 
-- Welcome has a native, scalable headline, a short supporting sentence and an immediately available **Get started** action. Keep **Skip for now**, folder restore and optional app lock available before capture, with quieter visual weight and responsive layout. Do not draw fake system status bars. Art is decorative and separate from readable interface text; preserve a static equivalent for reduced motion.
+- Welcome has a native, scalable headline, a short supporting sentence, **Get started**, and optional app lock. The next screen offers **Let’s start**, library restore, and **Skip for now** before capture. Its flower turns slowly while the screen is visible, with a still equivalent for reduced motion. Do not draw fake system status bars. Art is decorative and separate from readable interface text.
 - Keep Home, Buckets, Diary and Keepsakes as stable destinations and Add as a capture action. Selection needs a persistent non-colour cue. Preserve each destination's scroll and selection state on return. Give each destination a meaningful empty state without repeating the same flower-and-button template everywhere.
 - The writing surface and the user's media take priority over controls. Keep optional title and metadata secondary, and make the selected capture mode's next action obvious. Confirm destructive replacement or draft deletion with accurate scope and recovery language.
 - Present settings as scannable, labelled groups. Place detailed privacy explanations with the relevant choice; preserve access to the full explanation. Use real loading and retry states for shared content, updates and media.

@@ -33,13 +33,16 @@ class SharedBucketsEntryTest {
 
     @Test fun sharedEntryExplainsWhatIsUploadedBeforeSignIn() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntilAtLeastOneExists(hasText("Get started"), 10000)
+            compose.onNodeWithText("Get started").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Skip for now"), 10000)
             compose.onNodeWithText("Skip for now").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Your scrapbook is ready"), 10000)
             compose.onNode(hasText("Buckets") and isSelectable()).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Shared buckets"), 10000)
             compose.onNodeWithText("Shared buckets").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Sign in with Google"), 10000)
+            compose.waitUntilAtLeastOneExists(hasText("Continue with Google"), 10000)
+            compose.onNodeWithText("Continue with Google").assertExists()
             compose.onNodeWithText("Share only the memories you choose. Members can see anything added to a shared bucket; your personal library stays on this device.").assertExists()
         }
     }
