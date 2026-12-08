@@ -77,8 +77,8 @@ class FirstRunFlowTest {
             compose.onNode(hasSetTextAction() and hasText("Note")).performTextInput("Tea on the balcony")
             compose.onNodeWithText("Save note").assertIsEnabled().performClick()
             await("Your first little memory.")
-            compose.onNodeWithText("Google is optional.", substring = true).assertExists()
-            compose.onNodeWithText("Set up sharing with Google").performScrollTo().assertExists()
+            compose.onNodeWithText("Shared buckets are optional").performScrollTo().assertExists()
+            compose.onNodeWithText("Continue with Google").performScrollTo().assertExists()
         }
         // Relaunch lands on the same receipt and creates no duplicate.
         ActivityScenario.launch(MainActivity::class.java).use {
