@@ -6,7 +6,7 @@ import androidx.annotation.DrawableRes
 
 enum class InfoTopic {
     Home, Buckets, BucketDetail, Diary, Keepsakes, Postcards, Capsules, LifeLately, Stories, Quotes, Settings, MemoryDetail,
-    Search, Trash, Backup, Imports,
+    Search, Trash, Backup, Imports, FirstMemory, SharedBuckets,
 }
 
 data class InfoRow(@DrawableRes val icon: Int, val text: String)
@@ -122,5 +122,16 @@ fun infoContent(topic: InfoTopic): InfoContent = when (topic) {
         RositIcons.Check to "Saved copies are already in your scrapbook.",
         RositIcons.Warning to "Anything that failed can be chosen again.",
         RositIcons.Bucket to "Tap a bucket to file what was saved.",
+    )
+    InfoTopic.FirstMemory -> content(
+        "Your first memory", RositTint.Home, "One little thing is enough to begin.",
+        RositIcons.Photo to "Choose a photo from your gallery.",
+        RositIcons.Notes to "Write a few words instead.",
+        RositIcons.Microphone to "Record a voice memory if you prefer.",
+    )
+    InfoTopic.SharedBuckets -> content(
+        "Shared buckets", RositTint.Buckets, "Google is only for things you choose to share.",
+        RositIcons.Bucket to "Only notes and files you add to a shared bucket sync with its invited members.",
+        RositIcons.Lock to "Your other personal memories stay on this device.",
     )
 }

@@ -232,7 +232,7 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
                 )
                 OnboardingStep.FOLDER_RESTORE -> LibraryFolderScreen(
                     restore = true,
-                    onDone = { app.setStep(OnboardingStep.HOME) },
+                    onDone = { journey.start(); app.setStep(OnboardingStep.HOME) },
                     onBack = { app.setStep(OnboardingStep.WELCOME) },
                 )
                 OnboardingStep.PERSONALIZE -> PersonalizeScreen { journey.start(); app.setStep(OnboardingStep.HOME) }
@@ -411,7 +411,12 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences, journey:
                     )
                 }
                 composable(KEEPSAKES_ROUTE) {
-                    KeepsakesScreen(memory, postcardMemoryId = postcardFor, onShareOpened = journey::recordChooserOpened, onPostcardReturn = {
+                    KeepsakesScreen(
+                        memory,
+                        postcardMemoryId = postcardFor,
+                        onShareRequested = journey::recordShareOptionsRequested,
+                        onShareFailed = journey::rollbackShareOptionsRequest,
+                        onPostcardReturn = {
                         postcardFor = null
                         navigation.popBackStack()
                     })

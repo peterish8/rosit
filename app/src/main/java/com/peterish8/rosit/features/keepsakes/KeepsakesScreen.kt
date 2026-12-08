@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -180,7 +181,8 @@ fun KeepsakesScreen(
     modifier: Modifier = Modifier,
     postcardMemoryId: String? = null,
     onPostcardReturn: () -> Unit = {},
-    onShareOpened: () -> Unit = {},
+    onShareRequested: suspend () -> Unit = {},
+    onShareFailed: suspend () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -280,7 +282,7 @@ fun KeepsakesScreen(
                         recaps = data.recaps.map { if (it.month == next.recapMonth) it.copy(template = next.template) else it },
                     )
                 }
-            }, host.refresh, ::back, onShareOpened)
+            }, host.refresh, ::back, onShareRequested, onShareFailed)
             return@Column
         }
         val argument = page.substringAfter(':', "")
@@ -604,18 +606,22 @@ private fun ColumnScope.ExportPreview(
     change: (ExportRequest) -> Unit,
     refresh: () -> Unit,
     back: () -> Unit,
-    onShareOpened: () -> Unit,
+    onShareRequested: suspend () -> Unit,
+    onShareFailed: suspend () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var failed by remember(request) { mutableStateOf(false) }
+    var renderFailed by remember(request) { mutableStateOf(false) }
+    var shareFailed by remember(request) { mutableStateOf(false) }
+    var previewAttempt by remember(request) { mutableIntStateOf(0) }
     // Re-filter so something hidden or deleted since the request was made is not shown.
     val allowed = request.filtered(snapshot)
-    val bitmap by produceState<Bitmap?>(null, allowed) {
+    val bitmap by produceState<Bitmap?>(null, allowed, previewAttempt) {
         value = null
+        renderFailed = false
         if (allowed != null) {
             value = runCatching { render(context, allowed) }
-                .onFailure { if (it is CancellationException) throw it; failed = true }
+                .onFailure { if (it is CancellationException) throw it; renderFailed = true }
                 .getOrNull()
         }
     }
@@ -631,20 +637,32 @@ private fun ColumnScope.ExportPreview(
     }
     val image = bitmap
     when {
-        failed -> Text("The preview couldn’t be made. Go back and try again.")
+        renderFailed -> {
+            Text("The preview couldn’t be made.")
+            RositTextButton("Retry preview", { previewAttempt++ }, Modifier.fillMaxWidth())
+        }
         image == null -> RositLoadingState("Preparing preview")
         else -> {
             Image(image.asImageBitmap(), "Keepsake preview: ${request.title}", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
             Text("This is exactly what will be shared. Photos may be cropped.")
+            if (shareFailed) Text("Couldn’t prepare sharing. Try again.", color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             RositPrimaryButton("Share", {
                 scope.launch {
-                    // Check again at the moment of sharing; if anything changed, redraw instead.
-                    runCatching {
-                        if (request.filtered(snapshot(context)) == allowed) {
-                            KeepsakeExport.share(context, image)
-                            if (request.postcardId != null) onShareOpened()
-                        } else refresh()
-                    }.onFailure { if (it is CancellationException) throw it; failed = true }
+                    shareFailed = false
+                    try {
+                        // Recheck content and persist the guide request before Android's chooser opens.
+                        if (request.filtered(snapshot(context)) != allowed) {
+                            refresh()
+                            return@launch
+                        }
+                        if (request.postcardId != null) onShareRequested()
+                        KeepsakeExport.share(context, image)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (request.postcardId != null) onShareFailed()
+                        shareFailed = true
+                    }
                 }
             }, Modifier.fillMaxWidth())
         }

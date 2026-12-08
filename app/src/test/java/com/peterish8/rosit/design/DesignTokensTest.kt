@@ -11,6 +11,7 @@ class DesignTokensTest {
     fun normalTextMeetsAaInBothThemes() = themes.forEach { c ->
         listOf(
             "ink/canvas" to contrastRatio(c.ink, c.canvas),
+            "ink/onboardingCanvas" to contrastRatio(c.ink, c.onboardingCanvas),
             "ink/surface" to contrastRatio(c.ink, c.surface),
             "muted/canvas" to contrastRatio(c.mutedInk, c.canvas),
             "muted/surface" to contrastRatio(c.mutedInk, c.surface),

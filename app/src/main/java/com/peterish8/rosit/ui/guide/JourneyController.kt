@@ -68,13 +68,34 @@ class JourneyController internal constructor(context: Context, private val scope
     }
 
     /** Explicit opt-in; also reopens a guide hidden for later. */
-    fun start() = change { it.copy(enabled = true, remindAfter = 0) }
+    fun start() = change { it.copy(enabled = true, remindAfter = 0, minimized = false) }
     /** Hides the guide for 24 hours; no notification is scheduled. */
     fun remindMeLater() = change { it.remindLater(System.currentTimeMillis()) }
-    fun stop() = change { it.copy(enabled = false, remindAfter = 0) }
+    fun minimize() = change { if (it.enabled) it.copy(minimized = true) else it }
+    fun show() = change { if (it.enabled) it.copy(minimized = false, remindAfter = 0) else it }
+    fun finish() = change { it.copy(enabled = false, remindAfter = 0, minimized = false) }
     fun skipOptionalMedia() = change { it.copy(mediaSkipped = true) }
-    /** Call only after Android's share chooser has actually opened successfully. */
-    fun recordChooserOpened() = change { if (it.enabled) it.copy(chooserOpened = true) else it }
+
+    /** Persist the user's request before handing off to Android; this never means it was sent. */
+    suspend fun recordShareOptionsRequested() = updateShareRequest(requested = true)
+
+    /** Undo the guide milestone if Android cannot open the chooser. */
+    suspend fun rollbackShareOptionsRequest() = updateShareRequest(requested = false)
+
+    private suspend fun updateShareRequest(requested: Boolean) {
+        initialized.await()
+        mutex.withLock {
+            if (!ready || !preferences.enabled || preferences.shareOptionsRequested == requested) return@withLock
+            try {
+                val next = preferences.copy(shareOptionsRequested = requested)
+                services.setSetting(JOURNEY_KEY, next.encode())
+                preferences = next
+                now = System.currentTimeMillis()
+                error = null
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "Guide progress could not be saved. You can still share; try again later." }
+        }
+    }
     val visible: Boolean get() = ready && preferences.visible(now)
     internal fun updateClock() { now = System.currentTimeMillis() }
 }

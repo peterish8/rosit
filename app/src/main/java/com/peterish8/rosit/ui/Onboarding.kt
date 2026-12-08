@@ -2,10 +2,8 @@
 
 package com.peterish8.rosit.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -56,7 +57,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.design.PetalBurst
+import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositFeatureTile
+import com.peterish8.rosit.design.RositFlower
+import com.peterish8.rosit.design.RositInfoButton
 import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
@@ -139,48 +143,50 @@ fun AppLockEntry(enabled: Boolean, modifier: Modifier = Modifier) {
 
 @Composable
 fun WelcomeScreen(lockEnabled: Boolean, onStart: () -> Unit, onSkip: () -> Unit, onRestore: () -> Unit = {}, atmosphereProvided: Boolean = false) {
-    var choosing by rememberSaveable { mutableStateOf(false) }
     val reducedMotion = LocalReducedMotion.current
     val colors = RositTheme.colors
-    BackHandler(choosing) { choosing = false }
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) rotation.snapTo(0f)
+        else if (rotation.value < 360f) rotation.animateTo(360f, tween(36_000, easing = LinearEasing))
+    }
     Box(Modifier.fillMaxSize()) {
         if (!atmosphereProvided) OnboardingAtmosphere()
-        Text("rosit", Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 20.dp),
-            style = MaterialTheme.typography.headlineSmall, color = colors.accent)
-        AnimatedContent(
-            targetState = choosing,
-            transitionSpec = { if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0)) else fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
-            label = "welcomeStep",
-            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-        ) { showChoices ->
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val compact = maxHeight < 700.dp || maxWidth < 360.dp
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(horizontal = RositSpace.gutter, vertical = RositSpace.xs),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = if (showChoices) Arrangement.Center else Arrangement.Bottom,
-                ) {
-                    if (showChoices) {
-                        Text("Welcome to rosit", Modifier.padding(top = 24.dp).semantics { heading() },
-                            style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
-                            color = colors.ink, textAlign = TextAlign.Center)
-                        Text("New here, or returning with a library?", Modifier.padding(top = 8.dp, bottom = 20.dp),
-                            style = MaterialTheme.typography.bodyMedium, color = colors.mutedInk, textAlign = TextAlign.Center)
-                        RositPrimaryButton("Let’s start", onStart, Modifier.widthIn(max = 280.dp).fillMaxWidth())
-                        RositTextButton("Already have a library? Restore", onRestore)
-                        RositTextButton("Skip for now", onSkip)
-                        RositTextButton("Back", { choosing = false })
-                    } else {
-                        Text("A place for the little things.", style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
-                            color = colors.ink, textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(bottom = 8.dp).semantics { heading() })
-                        Text("A private scrapbook for your little moments.", style = MaterialTheme.typography.bodyMedium,
-                            color = colors.mutedInk, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
-                        RositPrimaryButton("Get started", { choosing = true }, Modifier.widthIn(max = 280.dp).fillMaxWidth())
-                        AppLockEntry(lockEnabled)
-                    }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val compact = maxHeight < 700.dp || maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.3f
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                    .padding(horizontal = RositSpace.gutter, vertical = if (compact) RositSpace.xs else RositSpace.m),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (compact) RositSpace.xs else RositSpace.s),
+            ) {
+                Spacer(Modifier.height(if (compact) RositSpace.xs else RositSpace.m))
+                Text("rosit", style = MaterialTheme.typography.headlineLarge, color = colors.accent)
+                RositFlower(
+                    Modifier.size(if (compact) 68.dp else 80.dp).graphicsLayer { rotationZ = rotation.value },
+                    petalColor = colors.accent,
+                    heartColor = colors.buttercream,
+                )
+                Text(
+                    "A place for the little things.",
+                    style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    "A private scrapbook for little moments.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(if (compact) RositSpace.xs else RositSpace.m))
+                RositPrimaryButton("Get started", onStart, Modifier.widthIn(max = 320.dp).fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+                    RositTextButton("Restore library", onRestore, Modifier.weight(1f))
+                    RositTextButton("Skip for now", onSkip, Modifier.weight(1f))
                 }
+                AppLockEntry(lockEnabled)
             }
         }
     }
@@ -193,23 +199,27 @@ fun FirstCaptureScreen(lockEnabled: Boolean, hasDraft: Boolean, onBack: () -> Un
     val active = mode ?: if (hasDraft) CaptureMode.Note else null
     if (active == null) {
         BackHandler(onBack = onBack)
-        OnboardingColumn(topSpacer = 180.dp) {
+        OnboardingColumn {
             Text(
                 "Let’s keep a little moment.",
                 style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() },
             )
-            Text(
-                "Choose how you’d like to begin. You can add details later.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = RositTheme.colors.mutedInk,
-                textAlign = TextAlign.Center,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Start with what you have. Add more later.",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RositTheme.colors.ink,
+                    textAlign = TextAlign.Center,
+                )
+                RositInfoButton(InfoTopic.FirstMemory)
+            }
             val context = LocalContext.current
             val choices = buildList {
                 add(FirstCaptureChoice("Photo", "From your gallery", RositIcons.Photo, RositTint.Home, CaptureMode.Photo))
-                add(FirstCaptureChoice("Note", "Write a few words", RositIcons.Notes, RositTint.Diary, CaptureMode.Note))
+                add(FirstCaptureChoice("Note", "A few words", RositIcons.Notes, RositTint.Diary, CaptureMode.Note))
                 add(FirstCaptureChoice("Voice", "Say it out loud", RositIcons.Microphone, RositTint.Keepsakes, CaptureMode.Audio))
                 if (hasCamera(context)) add(FirstCaptureChoice("Camera", "Take one now", RositIcons.Camera, RositTint.Buckets, CaptureMode.Camera))
             }
@@ -301,10 +311,16 @@ fun ReceiptScreen(
         } else if (loaded.first) {
             Text("Your saved memory is no longer in the library.")
         }
-        Text("Keep an encrypted recovery copy in a folder you choose. You’ll need its password if you reinstall the app.")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Keep a recovery copy", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            RositInfoButton(InfoTopic.Backup)
+        }
         RositSecondaryButton("Choose a recovery folder", onProtectLibrary, Modifier.fillMaxWidth())
-        Text("Google is optional. Add selected notes and files to a shared bucket to sync them with invited members. Your other personal memories stay on this device.", color = RositTheme.colors.mutedInk)
-        RositSecondaryButton("Set up sharing with Google", onSetUpSharing, Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Shared buckets are optional", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            RositInfoButton(InfoTopic.SharedBuckets)
+        }
+        RositSecondaryButton("Continue with Google", onSetUpSharing, Modifier.fillMaxWidth())
         RositPrimaryButton("Continue", onContinue, Modifier.fillMaxWidth())
     }
 }
@@ -326,7 +342,7 @@ fun PersonalizeScreen(onDone: () -> Unit) {
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.semantics { heading() },
         )
-        Text("What would you like to remember more often?")
+        Text("Choose a few themes, or skip.")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(RositSpace.xs),
             verticalArrangement = Arrangement.spacedBy(RositSpace.xs),

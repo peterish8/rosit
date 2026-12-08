@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PointMode
 
 /** A static, low-contrast wash and paper grain behind screen content. */
-fun Modifier.rositPaper(colors: RositColors): Modifier = drawWithCache {
+fun Modifier.rositPaper(colors: RositColors, canvas: Color = colors.canvas): Modifier = drawWithCache {
     val rose = if (colors.isDark) Color(0xFF8C5365) else Color(0xFFEAB8C6)
     val wash = Brush.radialGradient(
         colors = listOf(rose.copy(alpha = if (colors.isDark) 0.23f else 0.26f), Color.Transparent),
@@ -27,7 +27,7 @@ fun Modifier.rositPaper(colors: RositColors): Modifier = drawWithCache {
     }
     val grain = List(1800) { Offset(random() * size.width, random() * size.height) }
     onDrawBehind {
-        drawRect(colors.canvas)
+        drawRect(canvas)
         drawRect(wash)
         drawRect(lowerWash)
         drawPoints(grain, PointMode.Points, color = colors.ink.copy(alpha = if (colors.isDark) 0.035f else 0.045f), strokeWidth = 1f)

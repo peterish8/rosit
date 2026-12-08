@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.luminance
 data class RositColors(
     val isDark: Boolean,
     val canvas: Color,
+    /** Colored canvas reserved for the first-run scrapbook atmosphere. */
+    val onboardingCanvas: Color,
     val surface: Color,
     val softSurface: Color,
     val accent: Color,
@@ -41,6 +43,7 @@ data class RositColors(
 val CherryLetters = RositColors(
     isDark = false,
     canvas = Color(0xFFFFF8F0),
+    onboardingCanvas = Color(0xFFF8E8EC),
     surface = Color(0xFFFFFCF8),
     softSurface = Color(0xFFF5DCE3),
     accent = Color(0xFFA8324B),
@@ -67,6 +70,7 @@ val CherryLetters = RositColors(
 val MidnightLetters = RositColors(
     isDark = true,
     canvas = Color(0xFF1E181C),
+    onboardingCanvas = Color(0xFF2A2026),
     surface = Color(0xFF2A2026),
     softSurface = Color(0xFF502936),
     accent = Color(0xFFF0A9BC),
