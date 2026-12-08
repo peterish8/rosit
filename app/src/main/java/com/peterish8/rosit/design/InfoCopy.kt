@@ -130,8 +130,8 @@ fun infoContent(topic: InfoTopic): InfoContent = when (topic) {
         RositIcons.Microphone to "Record a voice memory if you prefer.",
     )
     InfoTopic.SharedBuckets -> content(
-        "Shared buckets", RositTint.Buckets, "Sign in with Google to use shared buckets.",
-        RositIcons.Bucket to "Notes and files you add there sync with invited members.",
-        RositIcons.Lock to "Personal memories stay on this device.",
+        "Shared buckets", RositTint.Buckets, "Sign in with Google for shared buckets.",
+        RositIcons.Bucket to "Shared items sync with invited members.",
+        RositIcons.Lock to "Personal memories stay here.",
     )
 }

@@ -281,7 +281,7 @@ private fun RositInfoCard(copy: InfoContent, onDismiss: () -> Unit) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(copy.sentence, textAlign = TextAlign.Center, color = colors.mutedInk)
+                RositSupportText(copy.sentence, textAlign = TextAlign.Center)
                 copy.rows.forEach { row ->
                     Row(
                         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
@@ -289,7 +289,7 @@ private fun RositInfoCard(copy: InfoContent, onDismiss: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
                     ) {
                         RositSticker(row.icon, copy.tint, size = 36)
-                        Text(row.text, Modifier.weight(1f))
+                        RositSupportText(row.text, Modifier.weight(1f))
                     }
                 }
                 RositPrimaryButton("Got it", onDismiss, Modifier.fillMaxWidth().padding(top = RositSpace.xs))
