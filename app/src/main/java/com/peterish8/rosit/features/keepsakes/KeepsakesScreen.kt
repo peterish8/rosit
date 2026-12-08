@@ -70,6 +70,7 @@ import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSecondaryButton
 import com.peterish8.rosit.design.RositSelectionCard
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositSupportText
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
 import com.peterish8.rosit.design.RositTint
@@ -354,7 +355,7 @@ fun ReminderSettings() {
                 }
             }, Modifier.fillMaxWidth(), singleChoice = true)
         }
-        Text("Reminders never show names, photos or words from your memories.")
+        RositSupportText("Reminders never show memory content.")
         if (blocked || (mode != ReminderMode.Quiet && !permitted)) {
             Text("Notifications are off for rosit, so no reminders will arrive.", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             RositTextButton("Open notification settings", {
