@@ -5,6 +5,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,17 +47,21 @@ fun RositSelectionCard(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     singleChoice: Boolean = false,
+    supportingText: String? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = RositTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     val container by animateColorAsState(
         if (selected) colors.softSurface else colors.surface,
         RositMotion.spec(RositMotion.SELECTION, LocalReducedMotion.current),
         label = "selection",
     )
     val interaction = if (singleChoice) {
-        Modifier.selectable(selected, enabled, Role.RadioButton) { onSelectedChange(true) }
+        Modifier.selectable(selected, enabled, Role.RadioButton, interactionSource = interactionSource) { onSelectedChange(true) }
     } else {
-        Modifier.toggleable(selected, enabled, Role.Checkbox, onValueChange = onSelectedChange)
+        Modifier.toggleable(selected, enabled, Role.Checkbox, interactionSource = interactionSource, onValueChange = onSelectedChange)
     }
     Surface(
         shape = RositShape.memoryCard,
@@ -65,8 +72,8 @@ fun RositSelectionCard(
             else -> colors.ink
         },
         border = BorderStroke(
-            if (selected) 2.dp else 1.dp,
-            if (selected) colors.accent else colors.outline,
+            when { focused -> 3.dp; selected -> 2.dp; else -> 1.dp },
+            when { focused -> colors.focus; selected -> colors.accent; else -> colors.outline },
         ),
         modifier = modifier,
     ) {
@@ -78,7 +85,60 @@ fun RositSelectionCard(
             if (selected) {
                 Icon(painterResource(RositIcons.Check), contentDescription = null, Modifier.size(20.dp))
             }
-            Text(withTamilFallback(text))
+            leadingContent?.invoke()
+            if (supportingText == null) {
+                Text(withTamilFallback(text))
+            } else {
+                Column(
+                    if (leadingContent != null) Modifier.weight(1f) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(RositSpace.xxs),
+                ) {
+                    Text(withTamilFallback(text), style = MaterialTheme.typography.bodyLarge)
+                    Text(withTamilFallback(supportingText), style = MaterialTheme.typography.bodySmall, color = colors.mutedInk)
+                }
+            }
+        }
+    }
+}
+
+/** Clickable content choice whose semantics stay a button rather than a selection control. */
+@Composable
+fun RositActionCard(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    supportingText: String? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
+) {
+    val colors = RositTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
+        shape = RositShape.memoryCard,
+        color = colors.surface,
+        contentColor = if (enabled) colors.ink else colors.mutedInk,
+        border = BorderStroke(
+            if (focused) 3.dp else 1.dp,
+            if (focused) colors.focus else colors.outline,
+        ),
+        modifier = modifier,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = RositSize.minTarget).padding(horizontal = RositSpace.m, vertical = RositSpace.s),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RositSpace.xs),
+        ) {
+            leadingContent?.invoke()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RositSpace.xxs)) {
+                Text(withTamilFallback(text), style = MaterialTheme.typography.bodyLarge)
+                supportingText?.let {
+                    Text(withTamilFallback(it), style = MaterialTheme.typography.bodySmall, color = colors.mutedInk)
+                }
+            }
         }
     }
 }

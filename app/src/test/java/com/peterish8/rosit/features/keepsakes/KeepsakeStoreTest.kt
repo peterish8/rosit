@@ -43,6 +43,14 @@ class KeepsakeStoreTest {
         second.close()
     }
 
+    @Test fun postcardPhotoAndDecorationsSurviveCodecRoundTripAndOldDraftsRemainReadable() {
+        val sticker = StickerPlacement("sticker-1", StickerKind.Heart, 0.12f, 0.88f, 1.2f, 30f, flipped = true)
+        val draft = PostcardDraft("p", KeepsakeTemplate.Letter, "hello", "m", 3, stickers = listOf(sticker), photoAssetId = "photo-2")
+        assertEquals(draft, KeepsakeCodec.decode(KeepsakeCodec.encode(KeepsakeData(postcards = listOf(draft)))).postcards.single())
+        val old = """{"postcards":[{"id":"p","template":"Letter","message":"hello","memory":"m","at":3}]}"""
+        assertEquals(null, KeepsakeCodec.decode(old).postcards.single().photoAssetId)
+    }
+
     @Test fun preparingRecapsTwiceSavesOneDraftPerEndedMonth() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RositDatabase::class.java).allowMainThreadQueries().build()
         val memories = listOf("2026-02-01", "2026-02-02", "2026-02-03").map { date ->

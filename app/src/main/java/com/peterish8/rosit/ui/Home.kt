@@ -99,6 +99,7 @@ fun HomeScreen(
     onImports: () -> Unit,
     onBucketMenu: (String) -> Unit,
     onDismissHint: () -> Unit,
+    guide: (@Composable () -> Unit)? = null,
 ) {
     val prompt = LocalRositSlots.current.homePrompt
     val context = LocalContext.current
@@ -132,6 +133,7 @@ fun HomeScreen(
                 }
             }
         }
+        if (guide != null) item { guide() }
         if (state.pendingImports > 0) {
             item {
                 RositSecondaryButton("${state.pendingImports} shared item(s) need attention", onImports, Modifier.fillMaxWidth())

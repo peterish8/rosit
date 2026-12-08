@@ -127,6 +127,7 @@ fun SettingsScreen(
     onBackup: () -> Unit,
     onImports: () -> Unit,
     onFolderBackup: () -> Unit = {},
+    onGettingStarted: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -209,6 +210,7 @@ fun SettingsScreen(
         LocalRositSlots.current.settingsExtras?.invoke()
 
         SettingsCard("Library") {
+            RositListRow("Getting started", RositIcons.Flower, onGettingStarted, subtitle = "Open the optional five-step guide")
             RositListRow(
                 "Trash",
                 RositIcons.Trash,

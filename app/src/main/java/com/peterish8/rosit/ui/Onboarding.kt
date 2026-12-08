@@ -90,6 +90,7 @@ object OnboardingStep {
     const val FIRST_SAVE = "first_save"
     const val FOLDER_SETUP = "folder_setup"
     const val FOLDER_RESTORE = "folder_restore"
+    const val SHARED_BUCKETS = "shared_buckets"
     const val PERSONALIZE = "personalize"
     const val HOME = "home"
 }
@@ -331,7 +332,12 @@ private data class FirstCaptureChoice(
 )
 
 @Composable
-fun ReceiptScreen(memoryId: String?, onContinue: () -> Unit, onProtectLibrary: () -> Unit = {}) {
+fun ReceiptScreen(
+    memoryId: String?,
+    onContinue: () -> Unit,
+    onProtectLibrary: () -> Unit = {},
+    onSetUpSharing: () -> Unit = {},
+) {
     val context = LocalContext.current
     val loaded by produceState<Pair<Boolean, MemoryRecord?>>(false to null, memoryId) {
         value = true to memoryId?.let { Services(context).repo.memory(it) }
@@ -369,6 +375,8 @@ fun ReceiptScreen(memoryId: String?, onContinue: () -> Unit, onProtectLibrary: (
         }
         Text("Keep an encrypted recovery copy in a folder you choose. You’ll need its password if you reinstall the app.")
         RositSecondaryButton("Choose a recovery folder", onProtectLibrary, Modifier.fillMaxWidth())
+        Text("Google is optional. Add selected notes and files to a shared bucket to sync them with invited members. Your other personal memories stay on this device.", color = RositTheme.colors.mutedInk)
+        RositSecondaryButton("Set up sharing with Google", onSetUpSharing, Modifier.fillMaxWidth())
         RositPrimaryButton("Continue", onContinue, Modifier.fillMaxWidth())
     }
 }

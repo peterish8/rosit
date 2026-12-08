@@ -23,17 +23,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -86,10 +87,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -97,7 +95,7 @@ private val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val dayFormat = DateTimeFormatter.ofPattern("d MMMM")
 
 /** What every page reads. Rebuilt after each change so exclusions apply immediately. */
-private class Snapshot(
+internal class Snapshot(
     val memories: List<MemoryRecord>,
     val people: List<PersonEntity>,
     val data: KeepsakeData,
@@ -110,13 +108,15 @@ private class Snapshot(
 }
 
 /** [postcardId] and [recapMonth] name the saved draft that a template change belongs to. */
-private data class ExportRequest(
+internal data class ExportRequest(
     val template: KeepsakeTemplate,
     val title: String,
     val message: String,
     val memories: List<MemoryRecord>,
     val postcardId: String? = null,
     val recapMonth: YearMonth? = null,
+    val photoAssetId: String? = null,
+    val stickers: List<StickerPlacement> = emptyList(),
 )
 
 /** The request limited to what is allowed right now, or null when it may no longer be exported. */
@@ -127,7 +127,7 @@ private fun ExportRequest.filtered(snapshot: Snapshot): ExportRequest? {
     return copy(memories = allowed)
 }
 
-private class Host(
+internal class Host(
     val context: Context,
     val snapshot: Snapshot,
     val openMemory: (String) -> Unit,
@@ -145,15 +145,24 @@ private suspend fun snapshot(context: Context): Snapshot {
     return Snapshot(memories, repo.people(), data, exclusionsFor(context, data))
 }
 
-private fun MemoryRecord.caption(): String = listOfNotNull(body, story, title).firstOrNull { it.isNotBlank() }.orEmpty()
+internal fun MemoryRecord.caption(): String = listOfNotNull(body, story, title).firstOrNull { it.isNotBlank() }.orEmpty()
 
-private suspend fun render(context: Context, request: ExportRequest): Bitmap = withContext(Dispatchers.IO) {
+internal suspend fun render(context: Context, request: ExportRequest, outputWidth: Int = KeepsakeExport.WIDTH): Bitmap = withContext(Dispatchers.IO) {
     val repo = RositData.repository(context)
-    val tiles = request.memories.take(KeepsakeExport.MAX_TILES).map { memory ->
-        val photo: File? = memory.assets.firstOrNull { it.mimeType.startsWith("image/") }?.let { repo.assetFile(it.id) }
-        KeepsakeTile(photo, memory.caption())
+    val tiles = request.memories.take(KeepsakeExport.MAX_TILES).mapNotNull { memory ->
+        val images = memory.assets.filter { it.mimeType.startsWith("image/") }
+        val selected = request.photoAssetId?.let { id -> images.firstOrNull { it.id == id } } ?: if (request.photoAssetId == null) images.firstOrNull() else null
+        val photo: File? = selected?.let { repo.assetFile(it.id) }
+        if (request.postcardId != null && photo == null) null
+        else KeepsakeTile(photo, if (request.postcardId != null) "" else memory.caption())
     }
-    KeepsakeExport.render(context, request.template, KeepsakePage(request.title, request.message, tiles))
+    KeepsakeExport.render(
+        context,
+        request.template,
+        KeepsakePage(request.title, request.message, tiles),
+        stickers = request.stickers,
+        outputWidth = outputWidth,
+    )
 }
 
 private fun pickDate(context: Context, initial: LocalDate, onPick: (LocalDate) -> Unit) {
@@ -171,11 +180,12 @@ fun KeepsakesScreen(
     modifier: Modifier = Modifier,
     postcardMemoryId: String? = null,
     onPostcardReturn: () -> Unit = {},
+    onShareOpened: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by rememberSaveable { mutableStateOf("hub") }
-    var version by remember { mutableStateOf(0) }
+    var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf<Result<Snapshot>?>(null) }
     var export by remember { mutableStateOf<ExportRequest?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -197,14 +207,14 @@ fun KeepsakesScreen(
             return@LaunchedEffect
         }
         try {
-            val photo = memory.assets.firstOrNull { it.mimeType.startsWith("image/") }
-            val hasPhoto = photo != null && RositData.repository(context).assetFile(photo.id) != null
+            val photos = memory.assets.filter { it.mimeType.startsWith("image/") }
+            val photo = photos.firstOrNull { RositData.repository(context).assetFile(it.id)?.isFile == true }
             val draft = PostcardDraft(UUID.randomUUID().toString(), KeepsakeTemplate.Letter,
-                if (hasPhoto) "" else memory.caption(), if (hasPhoto) memory.id else null, System.currentTimeMillis())
+                if (photo == null) memory.caption() else "", memory.id, System.currentTimeMillis(), photoAssetId = photo?.id)
             KeepsakeStore(context).update { it.copy(postcards = it.postcards + draft) }
             handoffStarted = true
             page = "postcards:${draft.id}"
-            if (photo != null && !hasPhoto) error = "The photo file is unavailable. You can write a message or choose another photo."
+            if (photos.isNotEmpty() && photo == null) error = "The photo file is unavailable. You can write a message or choose another photo."
             version++
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "The postcard draft could not be created. Go back and try again."; handoffStarted = true }
@@ -233,8 +243,11 @@ fun KeepsakesScreen(
         val snapshot = result?.getOrNull()
         if (snapshot == null) {
             KeepsakesHeader()
-            if (result == null) RositLoadingState("Opening your keepsakes")
-            else RositErrorState("Keepsakes couldn’t be opened.", "Nothing has been removed.", { version++ }, Modifier.fillMaxWidth())
+            if (result == null) {
+                RositLoadingState("Opening your keepsakes")
+            } else {
+                RositErrorState("Keepsakes couldn’t be opened.", "Nothing has been removed.", { version++ }, Modifier.fillMaxWidth())
+            }
             return@Column
         }
         val host = Host(
@@ -267,7 +280,7 @@ fun KeepsakesScreen(
                         recaps = data.recaps.map { if (it.month == next.recapMonth) it.copy(template = next.template) else it },
                     )
                 }
-            }, host.refresh, ::back)
+            }, host.refresh, ::back, onShareOpened)
             return@Column
         }
         val argument = page.substringAfter(':', "")
@@ -363,8 +376,12 @@ private fun ColumnScope.Hub(host: Host) {
     KeepsakeRules.birthdaySuggestions(s.data.birthdays, s.eligible, s.names, s.exclusions, s.today).forEach { suggestion ->
         Text("${suggestion.name}’s birthday is on ${suggestion.date.format(dayFormat)}.")
         RositTextButton("Make a birthday postcard", {
-            val photo = suggestion.memories.firstOrNull { m -> m.assets.any { it.mimeType.startsWith("image/") } }
-            val draft = PostcardDraft(UUID.randomUUID().toString(), KeepsakeTemplate.Polaroid, "", (photo ?: suggestion.memories.first()).id, System.currentTimeMillis())
+            val memory = suggestion.memories.firstOrNull { m -> m.assets.any { it.mimeType.startsWith("image/") } } ?: suggestion.memories.first()
+            val photo = memory.assets.firstOrNull { it.mimeType.startsWith("image/") }
+            val draft = PostcardDraft(
+                UUID.randomUUID().toString(), KeepsakeTemplate.Polaroid,
+                if (photo == null) memory.caption() else "", memory.id, System.currentTimeMillis(), photoAssetId = photo?.id,
+            )
             host.save { it.copy(postcards = it.postcards + draft) }
             host.go("postcards:${draft.id}")
         })
@@ -587,6 +604,7 @@ private fun ColumnScope.ExportPreview(
     change: (ExportRequest) -> Unit,
     refresh: () -> Unit,
     back: () -> Unit,
+    onShareOpened: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -622,7 +640,10 @@ private fun ColumnScope.ExportPreview(
                 scope.launch {
                     // Check again at the moment of sharing; if anything changed, redraw instead.
                     runCatching {
-                        if (request.filtered(snapshot(context)) == allowed) KeepsakeExport.share(context, image) else refresh()
+                        if (request.filtered(snapshot(context)) == allowed) {
+                            KeepsakeExport.share(context, image)
+                            if (request.postcardId != null) onShareOpened()
+                        } else refresh()
                     }.onFailure { if (it is CancellationException) throw it; failed = true }
                 }
             }, Modifier.fillMaxWidth())
@@ -638,7 +659,7 @@ private fun ColumnScope.CapsulesPage(host: Host, back: () -> Unit) {
     var openOn by rememberSaveable { mutableStateOf(s.today.plusYears(1).toString()) }
     var memory by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<TimeCapsule?>(null) }
-    var shown by rememberSaveable { mutableStateOf(6) }
+    var shown by rememberSaveable { mutableIntStateOf(6) }
     val date = LocalDate.parse(openOn)
     ScreenHeader("Time capsules", back)
     RositTextField(title, { title = it.take(80) }, "Title", singleLine = true)
@@ -700,81 +721,6 @@ private fun ColumnScope.PostcardsPage(host: Host, draftId: String, back: () -> U
     }
     s.data.postcards.sortedByDescending { it.updatedAt }.forEach {
         RositSecondaryButton(it.message.lineSequence().first().take(40).ifBlank { "Untitled postcard" }, { host.go("postcards:${it.id}") }, Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
-private fun ColumnScope.PostcardEditor(host: Host, saved: PostcardDraft, back: () -> Unit) {
-    val s = host.snapshot
-    val context = host.context.applicationContext
-    var message by rememberSaveable(saved.id) { mutableStateOf(saved.message) }
-    var shown by rememberSaveable(saved.id) { mutableStateOf(8) }
-    var memoryId by rememberSaveable(saved.id) { mutableStateOf(saved.memoryId) }
-    var deleted by remember(saved.id) { mutableStateOf(false) }
-    // The template is not local state: the preview can change it too, so it is always read from storage.
-    val current = saved.copy(message = message, memoryId = memoryId)
-
-    // A deleted draft must not be written back, so this only replaces an existing one.
-    fun replace(draft: PostcardDraft): (KeepsakeData) -> KeepsakeData = { data ->
-        data.copy(postcards = data.postcards.map {
-            if (it.id == draft.id) it.copy(message = draft.message, memoryId = draft.memoryId, updatedAt = System.currentTimeMillis()) else it
-        })
-    }
-    LaunchedEffect(current) {
-        if (current != saved) {
-            delay(500)
-            host.save(replace(current))
-        }
-    }
-    // Only unsaved edits are flushed, so an editor showing a stale copy never writes it back.
-    val latest = remember(saved.id) { arrayOf(current, saved) }
-    latest[0] = current
-    latest[1] = saved
-    fun flush() {
-        val (draft, stored) = latest
-        if (deleted || draft == stored) return
-        // Outlives the composition so the last keystrokes survive leaving the screen.
-        @OptIn(DelicateCoroutinesApi::class)
-        GlobalScope.launch(Dispatchers.Main.immediate) {
-            runCatching { KeepsakeStore(context).update(replace(draft)) }.onSuccess { host.refresh() }
-        }
-    }
-    DisposableEffect(saved.id) { onDispose { flush() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { flush() }
-
-    ScreenHeader("Postcard", back)
-    RositTextField(message, { message = it.take(600) }, "Message", minLines = 3)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
-        KeepsakeTemplate.entries.forEach { option ->
-            RositSelectionCard(option.label, saved.template == option, {
-                host.save { data -> data.copy(postcards = data.postcards.map { if (it.id == saved.id) it.copy(template = option) else it }) }
-            }, singleChoice = true)
-        }
-    }
-    val photos = s.eligible.filter { memory -> memory.assets.any { it.mimeType.startsWith("image/") } }
-    val chosen = photos.firstOrNull { it.id == memoryId }
-    if (memoryId != null && chosen == null) Text("The chosen photo is hidden or no longer available.")
-    if (photos.isEmpty()) {
-        Text("Save a photo memory to put a picture on your postcard.")
-    } else {
-        Text("Photo")
-        photos.filterIndexed { index, item -> index < shown || item.id == memoryId }.forEach { memory ->
-            RositSelectionCard("${memory.displayTitle} · ${KeepsakeRules.dateOf(memory, s.zone).display()}", memoryId == memory.id,
-                { memoryId = if (memoryId == memory.id) null else memory.id }, Modifier.fillMaxWidth())
-        }
-    }
-    if (photos.size > shown) RositTextButton("Show more photos", { shown += 24 })
-    RositPrimaryButton("Preview", {
-        host.export(ExportRequest(saved.template, "A little postcard", message, listOfNotNull(chosen), postcardId = saved.id))
-    }, Modifier.fillMaxWidth(), enabled = message.isNotBlank() || chosen != null)
-    var confirming by remember { mutableStateOf(false) }
-    RositTextButton("Delete draft", { confirming = true })
-    if (confirming) {
-        ConfirmDialog("Delete this draft?", "Your memories stay in the library.", "Delete", {
-            deleted = true
-            host.save { it.copy(postcards = it.postcards.filter { p -> p.id != saved.id }) }
-            host.go("postcards")
-        }, { confirming = false })
     }
 }
 

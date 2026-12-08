@@ -57,6 +57,8 @@ data class PostcardDraft(
     val memoryId: String?,
     val updatedAt: Long,
     val stickers: List<StickerPlacement> = emptyList(),
+    // Null preserves the original draft behaviour (the first photo) for older drafts.
+    val photoAssetId: String? = null,
 )
 
 /** The saved Life Lately draft for an ended month. Holds IDs only; content is re-read each time. */

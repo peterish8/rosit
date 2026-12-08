@@ -211,7 +211,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
         if (!configured) item { Text("Shared buckets are not configured for this build.") }
         else if (!signedIn) {
             item { Text("Share only the memories you choose. Members can see anything added to a shared bucket; your personal library stays on this device.") }
-            item { RositPrimaryButton("Sign in with Google", { perform {
+            item { RositPrimaryButton("Continue with Google", { perform {
                 LockSession.shared.expectExternal()
                 account.signIn(checkNotNull(context.findActivity()))
                 signedIn = account.currentUser != null

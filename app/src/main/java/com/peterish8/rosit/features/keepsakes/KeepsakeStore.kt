@@ -86,6 +86,7 @@ internal object KeepsakeCodec {
         .put("postcards", array(data.postcards) {
             JSONObject().put("id", it.id).put("template", it.template.name).put("message", it.message)
                 .put("memory", it.memoryId).put("at", it.updatedAt).put("stickers", encodeStickers(it.stickers))
+                .put("photoAsset", it.photoAssetId)
         })
         .put("recaps", array(data.recaps) {
             JSONObject().put("month", it.month.toString()).put("selected", JSONArray(it.selectedIds)).put("template", it.template.name)
@@ -106,7 +107,7 @@ internal object KeepsakeCodec {
                 TimeCapsule(it.getString("id"), it.getString("title"), it.getString("message"), LocalDate.parse(it.getString("openOn")), it.text("memory"), it.getLong("at"))
             },
             postcards = list(root, "postcards") {
-                PostcardDraft(it.getString("id"), KeepsakeTemplate.valueOf(it.getString("template")), it.getString("message"), it.text("memory"), it.getLong("at"), decodeStickers(it.optJSONArray("stickers")))
+                PostcardDraft(it.getString("id"), KeepsakeTemplate.valueOf(it.getString("template")), it.getString("message"), it.text("memory"), it.getLong("at"), decodeStickers(it.optJSONArray("stickers")), it.text("photoAsset"))
             },
             recaps = list(root, "recaps") {
                 val selected = it.getJSONArray("selected")

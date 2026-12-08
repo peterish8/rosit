@@ -27,7 +27,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -69,6 +71,12 @@ import com.peterish8.rosit.features.intelligence.WhatRositKnows
 import com.peterish8.rosit.features.keepsakes.KEEPSAKES_ROUTE
 import com.peterish8.rosit.features.keepsakes.KeepsakesScreen
 import com.peterish8.rosit.features.keepsakes.KeepsakesSettings
+import com.peterish8.rosit.features.keepsakes.KeepsakeStore
+import com.peterish8.rosit.ui.guide.JourneyCard
+import com.peterish8.rosit.ui.guide.JourneyController
+import com.peterish8.rosit.ui.guide.JourneyFacts
+import com.peterish8.rosit.ui.guide.JourneyStep
+import com.peterish8.rosit.ui.guide.rememberJourneyController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -172,12 +180,13 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
             val ready by app.ready.collectAsStateWithLifecycle()
             val preferences = loaded
             if (preferences == null || !ready) return@RositGate
+            val journey = rememberJourneyController()
             val lock = preferences.appLockEnabled
             when (preferences.onboardingStep) {
                 OnboardingStep.WELCOME -> WelcomeScreen(
                     lock,
                     onStart = { app.setStep(OnboardingStep.CAPTURE) },
-                    onSkip = { app.setStep(OnboardingStep.HOME) },
+                    onSkip = { journey.start(); app.setStep(OnboardingStep.HOME) },
                     onRestore = { app.setStep(OnboardingStep.FOLDER_RESTORE) },
                 )
                 OnboardingStep.CAPTURE -> {
@@ -189,7 +198,7 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
                             lock,
                             hasDraft,
                             onBack = { app.setStep(OnboardingStep.WELCOME) },
-                            onSkip = { app.setStep(OnboardingStep.HOME) },
+                            onSkip = { journey.start(); app.setStep(OnboardingStep.HOME) },
                             // saveFirstMemory already persisted the receipt and step.
                             onSaved = { app.recordFirstSave() },
                         )
@@ -199,6 +208,10 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
                     preferences.firstSaveReceiptId,
                     onContinue = { app.setStep(OnboardingStep.PERSONALIZE) },
                     onProtectLibrary = { app.setStep(OnboardingStep.FOLDER_SETUP) },
+                    onSetUpSharing = { app.setStep(OnboardingStep.SHARED_BUCKETS) },
+                )
+                OnboardingStep.SHARED_BUCKETS -> com.peterish8.rosit.features.sharing.SharedBucketsScreen(
+                    onBack = { app.setStep(OnboardingStep.FIRST_SAVE) },
                 )
                 OnboardingStep.FOLDER_SETUP -> LibraryFolderScreen(
                     restore = false,
@@ -210,8 +223,8 @@ fun RositRoot(app: AppViewModel = viewModel(), slots: RositSlots = remember { Ro
                     onDone = { app.setStep(OnboardingStep.HOME) },
                     onBack = { app.setStep(OnboardingStep.WELCOME) },
                 )
-                OnboardingStep.PERSONALIZE -> PersonalizeScreen { app.setStep(OnboardingStep.HOME) }
-                else -> MainShell(app, preferences)
+                OnboardingStep.PERSONALIZE -> PersonalizeScreen { journey.start(); app.setStep(OnboardingStep.HOME) }
+                else -> MainShell(app, preferences, journey)
             }
         }
     }
@@ -234,7 +247,7 @@ private fun editorRoute(
 ) = "editor?mode=${mode?.name?.lowercase().orEmpty()}&memory=$memory&draft=$draft&bucket=$bucket&details=${if (details) "1" else ""}"
 
 @Composable
-private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
+private fun MainShell(app: AppViewModel, preferences: RositPreferences, journey: JourneyController) {
     val library: LibraryViewModel = viewModel()
     val state by library.state.collectAsStateWithLifecycle()
     val navigation = rememberNavController()
@@ -256,10 +269,21 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
     var capture by rememberSaveable { mutableStateOf(false) }
     var captureBucket by rememberSaveable { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val slots = LocalRositSlots.current
     val reduced = LocalReducedMotion.current
     val context = LocalContext.current
     val contextStore = remember { ContextPreferenceStore(context) }
+    val hasPostcard by produceState<Boolean?>(null, route, state.memories) {
+        value = try {
+            KeepsakeStore(context).load().postcards.any { draft ->
+                draft.message.isNotBlank() || state.memories.any { memory ->
+                    memory.id == draft.memoryId && memory.assets.any { it.mimeType.startsWith("image/") }
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
     var storyFor by rememberSaveable { mutableStateOf<String?>(null) }
     var photoTuckFor by rememberSaveable { mutableStateOf<String?>(null) }
     var photoTuckBucket by rememberSaveable { mutableStateOf<String?>(null) }
@@ -357,10 +381,24 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         onImports = { navigation.navigate("imports") },
                         onBucketMenu = { bucketMenu = it },
                         onDismissHint = { library.setSetting(SettingKeys.HOLD_HINT, "1") },
+                        guide = if (!state.loading && hasPostcard != null) ({
+                            JourneyCard(journey, JourneyFacts.from(state, hasPostcard == true), onStep = { step ->
+                                val firstBucket = state.buckets.firstOrNull()
+                                val filed = state.memories.firstOrNull { m -> m.buckets.any { id -> state.buckets.any { it.id == id } } }
+                                val hint = when (step) {
+                                    JourneyStep.CreateBucket -> { navigation.openTab("buckets"); "Tap New bucket and give it a name." }
+                                    JourneyStep.AddMemory -> if (firstBucket != null) { navigation.navigate("bucket/${firstBucket.id}"); "Tap Add memory to keep a note here." } else { navigation.openTab("buckets"); "Create a bucket first." }
+                                    JourneyStep.AddMedia -> if (filed != null) { navigation.navigate(editorRoute(memory = filed.id)); "Choose Add photo or Record audio, then save." } else { navigation.openTab("buckets"); "Add a memory to a bucket first." }
+                                    JourneyStep.MakePostcard -> if (filed != null) { navigation.navigate("memory/${filed.id}"); postcardFor = filed.id; navigation.navigate(KEEPSAKES_ROUTE); "Write your postcard and preview it." } else { navigation.openTab("buckets"); "Add a memory to a bucket first." }
+                                    JourneyStep.SharePostcard -> { navigation.openTab(KEEPSAKES_ROUTE); "Open Postcards, choose one, then preview and share." }
+                                }
+                                scope.launch { snackbar.showSnackbar(hint) }
+                            })
+                        }) else null,
                     )
                 }
                 composable(KEEPSAKES_ROUTE) {
-                    KeepsakesScreen(memory, postcardMemoryId = postcardFor, onPostcardReturn = {
+                    KeepsakesScreen(memory, postcardMemoryId = postcardFor, onShareOpened = journey::recordChooserOpened, onPostcardReturn = {
                         postcardFor = null
                         navigation.popBackStack()
                     })
@@ -443,6 +481,7 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences) {
                         onBackup = { navigation.navigate("backup") },
                         onImports = { navigation.navigate("imports") },
                         onFolderBackup = { navigation.navigate("library-folder-backup") },
+                        onGettingStarted = { journey.start(); navigation.openTab("home") },
                     )
                 }
                 composable("trash") { TrashScreen(state, library, back) }
