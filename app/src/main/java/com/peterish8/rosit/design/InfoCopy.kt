@@ -6,7 +6,7 @@ import androidx.annotation.DrawableRes
 
 enum class InfoTopic {
     Home, Buckets, BucketDetail, Diary, Keepsakes, Postcards, Capsules, LifeLately, Stories, Quotes, Settings, MemoryDetail,
-    Search, Trash, Backup, Imports, FirstMemory, SharedBuckets,
+    Search, Trash, Backup, Imports, FirstMemory, SharedBuckets, AppUpdates,
 }
 
 data class InfoRow(@DrawableRes val icon: Int, val text: String)
@@ -133,5 +133,10 @@ fun infoContent(topic: InfoTopic): InfoContent = when (topic) {
         "Shared buckets", RositTint.Buckets, "Sign in with Google for shared buckets.",
         RositIcons.Bucket to "Shared items sync with invited members.",
         RositIcons.Lock to "Personal memories stay here.",
+    )
+    InfoTopic.AppUpdates -> content(
+        "App updates", RositTint.Utility, "rosit checks the official GitHub release only when you tap.",
+        RositIcons.Warning to "For v1.1–v1.3 test builds, verify an encrypted backup before switching.",
+        RositIcons.Lock to "Keep the installed app. Android updates it in place.",
     )
 }

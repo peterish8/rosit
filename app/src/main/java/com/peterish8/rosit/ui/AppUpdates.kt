@@ -2,6 +2,7 @@ package com.peterish8.rosit.ui
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -21,11 +23,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peterish8.rosit.BuildConfig
+import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositIcons
+import com.peterish8.rosit.design.RositInfoButton
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSpace
+import com.peterish8.rosit.design.RositSupportText
 import com.peterish8.rosit.design.RositTextButton
-import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.features.updates.ApkVerdict
 import com.peterish8.rosit.features.updates.Upgrade
 import com.peterish8.rosit.features.updates.UpgradeProblem
@@ -35,7 +39,6 @@ import com.peterish8.rosit.features.updates.download
 import com.peterish8.rosit.features.updates.fetchUpgrade
 import com.peterish8.rosit.features.updates.formatSize
 import com.peterish8.rosit.features.updates.isNewer
-import com.peterish8.rosit.features.updates.notesLines
 import com.peterish8.rosit.features.updates.openInstallSettings
 import com.peterish8.rosit.features.updates.openInstaller
 import com.peterish8.rosit.features.updates.openReleasePage
@@ -188,15 +191,9 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     Column(Modifier.fillMaxWidth()) {
-        Text(
-            "This copy · rosit ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-            color = RositTheme.colors.mutedInk,
-            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-        )
-        Text(
-            "GitHub is the only place rosit looks, and only when you tap.",
-            color = RositTheme.colors.mutedInk,
-            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+        RositSupportText("This device · rosit ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        RositSupportText(
+            "Checks the official GitHub release only when you tap.",
             modifier = Modifier.padding(top = RositSpace.xs),
         )
         when (val state = viewModel.state) {
@@ -207,7 +204,7 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
                 icon = RositIcons.Download,
             )
             is UpdateState.Checking -> Column(Modifier.fillMaxWidth().padding(top = RositSpace.s)) {
-                Text("Looking for a newer build…", color = RositTheme.colors.mutedInk)
+                RositSupportText("Checking for a newer build…")
             }
             is UpdateState.UpToDate -> Column(Modifier.fillMaxWidth().padding(top = RositSpace.s)) {
                 Text("You’re up to date · rosit ${state.version}")
@@ -215,16 +212,19 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
             }
             is UpdateState.Available -> Column(Modifier.fillMaxWidth().padding(top = RositSpace.s)) {
                 val upgrade = state.upgrade
-                Text(upgradeTitle(upgrade))
-                Text(upgradeSubtitle(upgrade), color = RositTheme.colors.mutedInk)
-                notesLines(upgrade.notes).take(6).forEach { line ->
-                    Text(
-                        line,
-                        color = RositTheme.colors.mutedInk,
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = RositSpace.xxs),
+                Text(upgradeTitle(upgrade), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                RositSupportText(upgradeSubtitle(upgrade))
+                Row(
+                    Modifier.fillMaxWidth().padding(top = RositSpace.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RositSupportText(
+                        "Test builds need a verified encrypted backup before switching.",
+                        modifier = Modifier.weight(1f),
                     )
+                    RositInfoButton(InfoTopic.AppUpdates)
                 }
+                RositTextButton("Release notes", viewModel::openPage)
                 RositPrimaryButton(
                     "Download update",
                     viewModel::download,
@@ -241,7 +241,7 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
                 RositTextButton("Cancel", viewModel::cancel, Modifier.padding(top = RositSpace.xs))
             }
             is UpdateState.Ready -> Column(Modifier.fillMaxWidth().padding(top = RositSpace.s)) {
-                Text("Ready to install. Android will update rosit without removing your library.")
+                RositSupportText("Ready to install. Android updates rosit in place.")
                 RositPrimaryButton(
                     "Install update",
                     viewModel::install,
@@ -250,7 +250,7 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
                 )
             }
             is UpdateState.Permit -> Column(Modifier.fillMaxWidth().padding(top = RositSpace.s)) {
-                Text("Android has to let rosit install its own update first.")
+                RositSupportText("Allow rosit updates in Android settings to continue.")
                 RositPrimaryButton(
                     "Open Android settings",
                     viewModel::install,
@@ -260,7 +260,7 @@ fun AppUpdatesContent(viewModel: AppUpdatesViewModel = viewModel()) {
                 RositTextButton("Not now", viewModel::cancel, Modifier.padding(top = RositSpace.xs))
             }
             is UpdateState.Stopped -> Column(Modifier.fillMaxWidth().padding(top = RositSpace.s)) {
-                Text(state.problem.message ?: "The update stopped.", color = RositTheme.colors.mutedInk)
+                RositSupportText(state.problem.message ?: "The update stopped.")
                 RositTextButton("Try again", viewModel::check, Modifier.padding(top = RositSpace.xs))
                 if (state.problem == UpgradeProblem.WrongSigner) {
                     RositTextButton("Open the release page", viewModel::openPage)
