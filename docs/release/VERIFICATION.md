@@ -152,3 +152,13 @@ Fill these fields only after testing the artifact built from the selected source
 - Follow-up after overlapping onboarding edits: corrected the Android player aspect ratio and accessibility description to match the 720 × 800 photo-and-envelope video currently selected by the Remotion composition. `:app:assembleDebug :app:testDebugUnitTest` passed, and both targeted API 26 welcome-motion smoke tests passed on the rebuilt app. Lint was not rerun after this two-line correction.
 
 Correction: the selected Android resources are the 720 × 1280 art-directed clips and posters, not the separate photo-and-envelope exports. Playback aspect and description were aligned with the selected assets before commit; the last two-line correction requires fresh runtime verification.
+
+## v1.3.8 (12) production candidate · 2026-12-21
+
+- Source `30e86d158d88deab6e16c7276a0b483de8351741`. [Production signing run](https://github.com/peterish8/rosit/actions/runs/50841720938) passed with publication disabled.
+- APK SHA-256 `e82e2e1aca9e0628bd92f16dcedf8f571315355bfc01448bc57e766cb6b02a71`. Package `com.peterish8.rosit`, version 1.3.8 (12), non-debuggable, signer SHA-256 `68d6c0aa366ce74dfa88391486bd945462f791f17398584c94b251748c4b30f2` matches v1.3.7. Workflow validated production service configuration.
+- Revyl Android 14 Pixel 7 emulator: installed the signed candidate over public v1.3.7 (11) without clearing data. Reopened the seeded note, photo and bucket membership, and the unfinished draft with its staged photo and title. This covers the synthetic fixtures, not every possible user library.
+- On the signed candidate, captured two photos, typed a caption, saved, and reopened one memory showing two photos. Dictate returned “Dictation couldn’t finish. Try again or type your caption.” Spoken recognition and physical-device dictation remain unverified. The emulator did not provide a working speech input test.
+- A separate debug build on Revyl verified a five-digit Rosit PIN, incorrect-PIN rejection when changing screenshot access, both screenshot toggle states, and unlocking after process restart with the custom PIN. These checks do not establish system screenshot enforcement. Device credential and physical screen-off behavior remain unverified.
+- Screenshots use synthetic test data. [Camera](evidence/v1.3.8/quick-camera.png), [typed caption](evidence/v1.3.8/typed-caption.png), [dictation error](evidence/v1.3.8/dictation-error.png), [saved memory](evidence/v1.3.8/two-photo-memory.png), [upgraded draft](evidence/v1.3.8/upgraded-draft.png), [privacy settings on debug](evidence/v1.3.8/privacy-settings-debug.png).
+- Publication remains pending successful spoken dictation verification or explicit approval to ship with that limitation.
