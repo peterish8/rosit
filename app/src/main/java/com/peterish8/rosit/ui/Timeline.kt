@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -49,6 +52,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 
@@ -84,7 +88,10 @@ fun TimelineScreen(
     val selection = LocalSelection.current
 
     val filtered = state.memories.filter(filter::matches)
-    val shown = filtered.filter { day == null || it.eventDate.toLocalDate().toString() == day }
+    val shown = filtered.filter {
+        val date = it.eventDate.toLocalDate()
+        !calendar || (YearMonth.from(date).toString() == month && (day == null || date.toString() == day))
+    }
     val groups = shown.groupBy { it.eventDate.toLocalDate() }
 
     LazyColumn(
@@ -160,7 +167,7 @@ fun TimelineScreen(
 }
 
 @Composable
-private fun Calendar(
+internal fun Calendar(
     month: YearMonth,
     marked: Set<LocalDate>,
     selected: LocalDate?,
@@ -180,42 +187,54 @@ private fun Calendar(
             RositTextButton("Later", { onMonth(month.plusMonths(1)) })
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth < 336.dp || LocalDensity.current.fontScale >= 1.4f) {
-                Column {
-                    val dates = marked.filter { YearMonth.from(it) == month }.sorted()
-                    if (dates.isEmpty()) Text("No memories in this month.")
-                    dates.forEach { date ->
-                        RositSelectionCard(date.display(), date == selected, { onDay(date) }, Modifier.fillMaxWidth())
+            // Keep weekday columns aligned on narrow devices and at large text sizes.
+            // Scroll only when the available width cannot fit readable day numbers.
+            val minimumWidth = (7 * maxOf(36f, 24f * LocalDensity.current.fontScale)).dp
+            val gridWidth = maxOf(maxWidth, minimumWidth)
+            val scroll = rememberScrollState()
+            val scrolling = if (maxWidth < minimumWidth) Modifier.horizontalScroll(scroll) else Modifier
+            Box(scrolling) {
+                Column(Modifier.width(gridWidth)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        repeat(7) { offset ->
+                            val weekday = firstDay.plus(offset.toLong())
+                            Box(
+                                Modifier.weight(1f).heightIn(min = 40.dp)
+                                    .semantics { contentDescription = weekday.getDisplayName(TextStyle.FULL, Locale.getDefault()) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(weekday.getDisplayName(TextStyle.NARROW_STANDALONE, Locale.getDefault()),
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
-                }
-            } else {
-        monthCells(month, firstDay).chunked(7).forEach { week ->
-            Row(Modifier.fillMaxWidth()) {
-                (0 until 7).forEach { i ->
-                    val date = week.getOrNull(i)
-                    if (date == null) {
-                        Box(Modifier.weight(1f))
-                    } else {
-                        val has = date in marked
-                        val isSelected = date == selected
-                        Box(
-                            Modifier.weight(1f)
-                                .heightIn(min = 48.dp)
-                                .then(if (has) Modifier.background(RositTheme.colors.softSurface, RositShape.photo) else Modifier)
-                                .then(if (isSelected) Modifier.border(2.dp, RositTheme.colors.accent, RositShape.photo) else Modifier)
-                                .selectable(isSelected, enabled = has) { onDay(date) }
-                                .semantics { contentDescription = date.display() + if (has) ", has memories" else "" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                if (has) "${date.dayOfMonth}•" else "${date.dayOfMonth}",
-                                color = if (has) RositTheme.colors.onSoftSurface else RositTheme.colors.mutedInk,
-                            )
+                    monthCells(month, firstDay).chunked(7).forEach { week ->
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(7) { index ->
+                                val date = week.getOrNull(index)
+                                if (date == null) {
+                                    Box(Modifier.weight(1f).heightIn(min = 48.dp))
+                                } else {
+                                    val has = date in marked
+                                    val isSelected = date == selected
+                                    Box(
+                                        Modifier.weight(1f).heightIn(min = 48.dp)
+                                            .then(if (has) Modifier.background(RositTheme.colors.softSurface, RositShape.photo) else Modifier)
+                                            .then(if (isSelected) Modifier.border(2.dp, RositTheme.colors.accent, RositShape.photo) else Modifier)
+                                            .selectable(isSelected, enabled = has) { onDay(date) }
+                                            .semantics { contentDescription = date.display() + if (has) ", has memories" else "" },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            date.dayOfMonth.toString(),
+                                            color = if (has) RositTheme.colors.onSoftSurface else RositTheme.colors.mutedInk,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
             }
         }
     }

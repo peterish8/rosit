@@ -29,6 +29,7 @@ fun RositTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val message = errorText ?: supportingText
     OutlinedTextField(
@@ -38,6 +39,7 @@ fun RositTextField(
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,
+        maxLines = maxLines,
         isError = errorText != null,
         trailingIcon = if (errorText != null) {
             { Icon(painterResource(RositIcons.Warning), contentDescription = null) }

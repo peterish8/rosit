@@ -25,6 +25,10 @@ describe("private media gateway", () => {
     const unavailable = await handle(new Request(`https://example.test/media/${id}`, { headers: token }), env, async () => { throw new Error(); }, async () => {});
     expect(unavailable.status).toBe(503);
     expect(unavailable.headers.get("X-Rosit-Error")).toBe("authorization_unavailable");
+    const expired = await handle(new Request(`https://example.test/media/${id}`, { headers: token }), env,
+      async () => { throw new Error('{"code":"InvalidAuthHeader","message":"Invalid JWT"}'); }, async () => {});
+    expect(expired.status).toBe(401);
+    expect(expired.headers.get("X-Rosit-Error")).toBe("authentication_required");
     expect((await handle(new Request(`https://example.test/media/${id}`, { method: "DELETE", headers: token }), env, async () => info, async () => {})).status).toBe(405);
   });
   test("checks size and type, prevents overwrites, and reauthorizes reads", async () => {

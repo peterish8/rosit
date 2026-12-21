@@ -46,6 +46,10 @@ private fun httpFailure(connection: HttpURLConnection, status: Int) = SharedRequ
 internal fun sharedErrorMessage(reason: String): String = when (reason) {
     "not_configured" -> "Shared buckets aren’t enabled in this build. Install the latest app update and try again."
     "google_sign_in" -> "Google sign-in couldn’t open. Check Google Play services and your internet connection, then try again."
+    "google_cancelled" -> "Google sign-in was canceled. Try again to choose your account."
+    "google_provider" -> "Google sign-in isn’t available on this device. Update Google Play services and try again."
+    "google_no_credential" -> "No Google account was available. Check the accounts on this device and try again."
+    "google_session" -> "Rosit couldn’t save the Google session securely. Try signing in again."
     "authentication" -> "Your sign-in expired. Sign in again, then retry."
     "account_changed" -> "This upload belongs to a different Google account. Sign in with the account that selected it."
     "access" -> "You no longer have access to this bucket. Ask a member for a new invitation."

@@ -109,3 +109,5 @@ Bug reports, product feedback, and focused pull requests are welcome. For larger
 The repository is public, but it does not currently contain a license file. Reuse and redistribution terms have not been declared yet.
 
 <p align="center"><sub>Made for the little things you never want to lose. 🌸</sub></p>
+
+Quick Camera from the swipe-down tile captures up to 20 new photos without a Rosit PIN. Unlock Rosit to browse existing memories. On Samsung, use Edit in the swipe-down panel to add the tile.

@@ -7,3 +7,5 @@ In particular, when the user asks for the real app or an update, produce the pro
 For Quick Camera, use the [design, acceptance checks, and lessons](.planning/docs/QUICK_CAMERA.md). Keep candidate device evidence distinct from signed upgrade evidence and preserve keyboard caption entry wherever on-device dictation is unavailable.
 
 For App lock and screen capture, use the privacy rules in [AGENTS.md](AGENTS.md). Verify PIN authorization in both directions and keep screenshot policy independent of the selected unlock method.
+
+Quick Camera tile capture must never load existing memories or drafts while Rosit is locked. Allow up to 20 new photos and a caption without a Rosit PIN.

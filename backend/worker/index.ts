@@ -14,6 +14,14 @@ type Env = { MEDIA: Bucket; CONVEX_URL: string };
 type Authorize = (token: string, id: string, operation: "read" | "write") => Promise<Media | null>;
 const maximum = 20 * 1024 * 1024;
 
+// ConvexHttpClient reports a rejected JWT as a JSON error message.
+function invalidAuthHeader(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  try { return JSON.parse(error.message).code === "InvalidAuthHeader"; }
+  catch { return false; }
+}
+
+
 async function limitedBody(request: Request, size: number): Promise<ArrayBuffer | null> {
   if (!request.body) return null;
   const reader = request.body.getReader();
@@ -67,7 +75,10 @@ export async function handle(request: Request, env: Env, authorize: Authorize, c
   if (!auth) return errorResponse(401, "authentication_required", "Unauthorized", requestId);
   let media: Media | null;
   try { media = await authorize(auth[1], match[1], request.method === "GET" ? "read" : "write"); }
-  catch { return errorResponse(503, "authorization_unavailable", "Authorization temporarily unavailable", requestId); }
+  catch (error) {
+    if (invalidAuthHeader(error)) return errorResponse(401, "authentication_required", "Sign in again", requestId);
+    return errorResponse(503, "authorization_unavailable", "Authorization temporarily unavailable", requestId);
+  }
   if (!media) return errorResponse(404, "media_not_found", "Not found", requestId);
   if (!/^[a-f0-9]{64}$/.test(media.sha256) || !Number.isSafeInteger(media.size) || media.size < 1 || media.size > maximum || typeof media.mimeType !== "string") {
     return errorResponse(503, "invalid_media_record", "Media record unavailable", requestId);

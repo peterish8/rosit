@@ -288,7 +288,7 @@ fun SettingsScreen(
             SettingsCard("Accessibility") {
                 SettingsToggle(
                     "Quick Camera shortcut",
-                    "Open the camera from Android Quick Settings",
+                    "Open the camera from your swipe-down panel",
                     RositIcons.Camera,
                     RositTint.Utility,
                     preferences.quickCameraShortcut,

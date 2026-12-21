@@ -15,6 +15,7 @@ import com.peterish8.rosit.data.PersonEntity
 import com.peterish8.rosit.data.SaveReceipt
 import com.peterish8.rosit.data.StagedMedia
 import com.peterish8.rosit.data.TagEntity
+import com.peterish8.rosit.features.craft.MAX_QUICK_PHOTOS
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -81,6 +82,25 @@ class EditorViewModel(application: Application, private val handle: SavedStateHa
         set(value) { handle["saveKey"] = value }
 
     val isEdit: Boolean get() = memoryId != null
+
+    /** A tile capture can only see its own newly created photos and caption. */
+    fun openFreshCapture() {
+        if (opened) return
+        opened = true
+        draftId = UUID.randomUUID().toString()
+        saveKey = UUID.randomUUID().toString()
+        state = EditorState(loading = false)
+    }
+
+    /** Keep an unfinished capture before leaving the capture-only activity. */
+    fun closeFreshCapture(onClosed: () -> Unit) {
+        autosave?.cancel()
+        viewModelScope.launch {
+            state = state.copy(message = null)
+            persistDraft()
+            if (state.message == null) onClosed()
+        }
+    }
 
     /**
      * @param resumeLatest first run only: pick up the newest unfinished draft after a relaunch.
@@ -209,6 +229,10 @@ class EditorViewModel(application: Application, private val handle: SavedStateHa
 
     /** Moves a camera temp file through the same validated staging path as other media. */
     fun addCameraPhoto(file: java.io.File) {
+        if (state.importing || state.saving || state.media.size >= MAX_QUICK_PHOTOS) {
+            file.delete()
+            return
+        }
         state = state.copy(importing = true, message = null)
         viewModelScope.launch {
             try {

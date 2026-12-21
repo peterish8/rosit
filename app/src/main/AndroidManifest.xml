@@ -59,6 +59,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Capture only. No library, draft picker or external entry is available here. -->
+        <activity
+            android:name=".features.craft.QuickCaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".features.craft.QuickCameraTile"
             android:exported="true"

@@ -8,6 +8,8 @@ import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.peterish8.rosit.BuildConfig
 
@@ -25,15 +27,26 @@ class SharedAccount(context: Context) {
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = try {
             CredentialManager.create(activity).getCredential(activity, request).credential
-        } catch (cancelled: GetCredentialCancellationException) {
-            throw cancelled
+        } catch (_: GetCredentialCancellationException) {
+            throw SharedRequestException("google_cancelled")
+        } catch (_: GetCredentialProviderConfigurationException) {
+            throw SharedRequestException("google_provider")
+        } catch (_: NoCredentialException) {
+            throw SharedRequestException("google_no_credential")
         } catch (failure: GetCredentialException) {
             throw SharedRequestException("google_sign_in")
         }
         require(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
             "Unsupported sign-in credential"
         }
-        store.save(GoogleIdTokenCredential.createFrom(credential.data).idToken, expectedUid)
+        try {
+            store.save(GoogleIdTokenCredential.createFrom(credential.data).idToken, expectedUid)
+            if (store.user() == null) throw SharedRequestException("google_session")
+        } catch (failure: SharedRequestException) {
+            throw failure
+        } catch (_: Exception) {
+            throw SharedRequestException("google_session")
+        }
     }
 
     fun idToken(expectedUid: String): String = store.validToken(expectedUid)

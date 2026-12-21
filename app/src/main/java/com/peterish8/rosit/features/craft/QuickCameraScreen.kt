@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -43,12 +45,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -79,8 +83,9 @@ import com.peterish8.rosit.design.RositTextField
 import com.peterish8.rosit.design.RositTheme
 import com.peterish8.rosit.ui.EditorViewModel
 import com.peterish8.rosit.ui.Services
+import kotlinx.coroutines.launch
 
-private const val maxQuickPhotos = 20
+internal const val MAX_QUICK_PHOTOS = 20
 
 @Composable
 internal fun QuickCameraScreen(
@@ -146,8 +151,8 @@ internal fun QuickCameraScreen(
                         }
                         preview(Modifier.fillMaxWidth().weight(1f).clip(RositShape.photo)
                             .background(colors.surface))
-                        val status = state.message ?: cameraMessage ?: if (count >= maxQuickPhotos) {
-                            "This memory has $maxQuickPhotos photos. Tap Done to review."
+                        val status = state.message ?: cameraMessage ?: if (count >= MAX_QUICK_PHOTOS) {
+                            "This memory has $MAX_QUICK_PHOTOS photos. Tap Done to review."
                         } else null
                         status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodySmall) }
@@ -179,7 +184,7 @@ internal fun QuickCameraScreen(
                                 Text(photoCount, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                     style = MaterialTheme.typography.labelMedium)
                             }
-                            val ready = shoot != null && !busy && !state.loading && count < maxQuickPhotos
+                            val ready = shoot != null && !busy && !state.loading && count < MAX_QUICK_PHOTOS
                             Box(
                                 Modifier.size(76.dp).clip(CircleShape)
                                     .border(2.dp, colors.accent, CircleShape)
@@ -205,7 +210,16 @@ internal fun QuickCameraScreen(
     BackHandler { if (!state.saving) reviewing = false }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = state.media.firstOrNull { it.stagingId == selectedId } ?: state.media.lastOrNull()
+    val photoStrip = rememberLazyListState()
+    LaunchedEffect(selected?.stagingId, count, reduced) {
+        val index = state.media.indexOfFirst { it == selected }
+        if (index >= 0 && photoStrip.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+            if (reduced) photoStrip.scrollToItem(index) else photoStrip.animateScrollToItem(index)
+        }
+    }
     var dictating by remember { mutableStateOf(false) }
+    val reviewScroll = rememberScrollState()
+    val reviewScope = rememberCoroutineScope()
     val entrance = remember { Animatable(if (reduced) 1f else 0f) }
     val lift = with(LocalDensity.current) { 12.dp.toPx() }
     LaunchedEffect(reduced) {
@@ -217,29 +231,61 @@ internal fun QuickCameraScreen(
         verticalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            Modifier.weight(1f).verticalScroll(reviewScroll),
             verticalArrangement = Arrangement.spacedBy(RositSpace.s),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RositIconButton(RositIcons.Back, "Back to camera", { reviewing = false }, enabled = !state.saving)
-                Text("Review memory", Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall)
+                Column(Modifier.weight(1f)) {
+                    Text("Review memory", Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall)
+                    Text(if (count == 1) "1 photo · One memory" else "$count photos · One memory",
+                        style = MaterialTheme.typography.bodySmall, color = RositTheme.colors.mutedInk)
+                }
+            }
+            RositTextField(
+                state.body, { body -> editor.edit { it.copy(body = body) } },
+                "Caption (optional)",
+                Modifier.fillMaxWidth().onFocusChanged { focus ->
+                    if (focus.hasFocus) reviewScope.launch {
+                        if (reduced) reviewScroll.scrollTo(0) else reviewScroll.animateScrollTo(0)
+                    }
+                },
+                enabled = !state.saving, minLines = 3, maxLines = 6,
+            )
+            CameraDictation(enabled = !state.saving, onListening = { dictating = it }) { words ->
+                editor.edit { it.copy(body = listOf(it.body.trimEnd(), words).filter(String::isNotBlank).joinToString(" ")) }
             }
             selected?.let { photo ->
                 val index = state.media.indexOf(photo) + 1
-                AsyncImage(media.stagedFile(photo.stagingId), "Photo $index of $count",
-                    Modifier.fillMaxWidth().height(192.dp).graphicsLayer {
+                Box(
+                    Modifier.fillMaxWidth().height(220.dp).graphicsLayer {
                         alpha = entrance.value
                         translationY = (1f - entrance.value) * lift
-                    }.clip(RositShape.photo).background(RositTheme.colors.paperShade).padding(6.dp),
-                    contentScale = ContentScale.Fit)
+                    }.clip(RositShape.photo).background(RositTheme.colors.paperShade)
+                        .border(1.dp, RositTheme.colors.outline, RositShape.photo).padding(8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (reduced) {
+                        AsyncImage(media.stagedFile(photo.stagingId), "Photo $index of $count",
+                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    } else {
+                        Crossfade(selected, animationSpec = tween(160), label = "Photo preview") { current ->
+                            current?.let {
+                                val position = state.media.indexOf(it) + 1
+                                AsyncImage(media.stagedFile(it.stagingId), "Photo $position of $count",
+                                    Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                            }
+                        }
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(photoCount, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    Text("Photo $index of $count", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                     RositTextButton("Remove photo $index", { editor.removeMedia(photo) }, enabled = !state.saving)
                 }
             }
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+            androidx.compose.foundation.lazy.LazyRow(state = photoStrip, horizontalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
                 items(count, key = { state.media[it].stagingId }) { index ->
                     val photo = state.media[index]
                     val chosen = photo == selected
@@ -255,11 +301,6 @@ internal fun QuickCameraScreen(
                             contentScale = ContentScale.Crop)
                     }
                 }
-            }
-            RositTextField(state.body, { body -> editor.edit { it.copy(body = body) } },
-                "Caption (optional)", Modifier.fillMaxWidth(), enabled = !state.saving, minLines = 2)
-            CameraDictation(enabled = !state.saving, onListening = { dictating = it }) { words ->
-                editor.edit { it.copy(body = listOf(it.body.trimEnd(), words).filter(String::isNotBlank).joinToString(" ")) }
             }
         }
         state.message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },

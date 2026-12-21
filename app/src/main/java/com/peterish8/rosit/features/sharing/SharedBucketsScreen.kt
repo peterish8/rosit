@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.peterish8.rosit.BuildConfig
 import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.design.RositHeader
@@ -59,6 +58,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val configured = BuildConfig.SHARED_CONVEX_URL.isNotBlank() && BuildConfig.SHARED_WORKER_URL.isNotBlank()
     var signedIn by remember { mutableStateOf(account.currentUser != null) }
+    var sessionRevision by remember { mutableStateOf(0) }
     val activeUid = if (signedIn) account.currentUser?.uid else null
     val service = remember(configured, activeUid) {
         if (configured && activeUid != null) SharedService(SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) {
@@ -154,7 +154,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
         if (busy) return
         scope.launch {
             busy = true; error = null
-            try { action() } catch (e: CancellationException) { throw e } catch (_: GetCredentialCancellationException) { /* The user dismissed the account chooser. */ } catch (e: SharedRequestException) { error = sharedErrorMessage(e.reason) }
+            try { action() } catch (e: CancellationException) { throw e } catch (e: SharedRequestException) { error = sharedErrorMessage(e.reason) }
             catch (e: IllegalArgumentException) { error = sharedErrorMessage("invalid") }
             catch (e: java.io.IOException) { error = sharedErrorMessage("network") }
             catch (_: Exception) { error = sharedErrorMessage("service") }
@@ -167,7 +167,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
             queue.enqueue(checkNotNull(bucketId), type, uri)
         }
     }
-    LaunchedEffect(signedIn, bucketId) {
+    LaunchedEffect(signedIn, bucketId, sessionRevision) {
         if (signedIn && service != null) {
             try {
                 refresh()
@@ -212,11 +212,21 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
         else if (!signedIn) {
             item { Text("Share only the memories you choose. Members can see anything added to a shared bucket; your personal library stays on this device.") }
             item { RositPrimaryButton("Continue with Google", { perform {
-
-                account.signIn(checkNotNull(context.findActivity()))
-                signedIn = account.currentUser != null
+                val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
+                account.signIn(activity)
+                if (account.currentUser == null) throw SharedRequestException("google_session")
+                signedIn = true
+                sessionRevision++
             } }, Modifier.fillMaxWidth(), loading = busy) }
         } else {
+            item { Text("Signed in with Google") }
+            if (error == sharedErrorMessage("authentication")) item {
+                RositTextButton("Sign in again", { perform {
+                    val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
+                    account.signIn(activity, expectedUid = checkNotNull(account.currentUser).uid)
+                    sessionRevision++
+                } }, enabled = !busy)
+            }
             if (initialLoading) item { Text("Loading shared content...") }
             if (offlineCopy) item { Text("Showing up to 30 saved items. Membership and shared content may have changed since this offline copy was saved.") }
             if (bucketId == null) {
@@ -277,7 +287,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
             item { RositTextButton("Refresh", { perform { refresh() } }, enabled = !busy) }
         }
     }
-    if (accountDialog) SharedAccountDialog { accountDialog = false; signedIn = account.currentUser != null; if (!signedIn) { bucketId = null; buckets = emptyList(); contributions = emptyList(); members = emptyList(); offlineCopy = false } }
+    if (accountDialog) SharedAccountDialog { accountDialog = false; signedIn = account.currentUser != null; sessionRevision++; if (!signedIn) { bucketId = null; buckets = emptyList(); contributions = emptyList(); members = emptyList(); offlineCopy = false } }
     if (dialog in setOf("create", "join", "note")) {
         val current = dialog
         AlertDialog(onDismissRequest = { if (!busy) dialog = null }, title = { Text(when (current) { "create" -> "New shared bucket"; "join" -> "Join a shared bucket"; else -> "Add a note" }) }, text = {

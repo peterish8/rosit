@@ -44,3 +44,7 @@ Candidate evidence belongs in the review notes. Production upgrade evidence belo
 ### 25-point review
 
 **9 / 24 applicable verified, 1 inapplicable.** Passed on the exercised path: 1, 3, 4, 5, 7, 12, 15, 17, 24. Item 23 is inapplicable because the flow offers no suggestions. Remaining items have partial or pending evidence. In particular, the large-text check covers English on one emulator, and the speech error path does not establish positive recognition. The [full checklist](UX_QUALITY_CHECKLIST.md) defines the acceptance for those items.
+
+## Capture-only review
+
+The tile opens a fresh capture without loading existing memories or drafts. Save up to 20 photos with a caption. The caption field appears above the preview and returns to the top on focus. Unlock Rosit to browse the library. On Samsung, add the tile from Edit in the swipe-down panel.

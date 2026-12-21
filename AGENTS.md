@@ -18,7 +18,7 @@
 
 ## Product and craft
 
-- Keep [Quick Camera](.planning/docs/QUICK_CAMERA.md) camera-first. The shutter stages each photo in the same local draft. Review, optional on-device dictation, and explicit Save produce one memory. Gate the Android Quick Settings tile on its opt-in preference and route it through the same App lock as in-app capture. Do not bind extra permissions or claim a universal hardware-button shortcut.
+- Keep [Quick Camera](.planning/docs/QUICK_CAMERA.md) camera-first. The shutter stages each photo in the same local draft. Review, optional on-device dictation, and explicit Save produce one memory. Gate the Android Quick Settings tile on its opt-in preference. The tile opens a private, capture-only activity without a Rosit PIN prompt, with up to 20 new photos and a caption. Keep library and existing drafts behind App lock. Preserve Android device unlock when the phone is locked. Do not bind extra permissions or claim a universal hardware-button shortcut.
 - App lock begins locked on a new process and ends an unlocked session on screen-off. Ordinary app switching preserves the unlocked session and current draft. Keep OS unlock protection on Quick Settings launches from the lock screen.
 - Keep the **Allow screenshots** setting independent of App lock. Both directions require the separate Rosit PIN, and the lock screen and PIN dialogs always use secure windows. Preserve the selected unlock method across updates. Never log, back up, or export PIN material.
 

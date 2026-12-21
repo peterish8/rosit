@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import com.peterish8.rosit.MainActivity
 import com.peterish8.rosit.R
 import com.peterish8.rosit.data.RositPreferenceStore
 import com.peterish8.rosit.design.RositSupportText
@@ -59,9 +58,8 @@ class QuickCameraTile : TileService() {
         val open = Runnable {
             scope.launch {
                 if (!RositPreferenceStore(applicationContext).current().quickCameraShortcut) return@launch
-                val launch = Intent(this@QuickCameraTile, MainActivity::class.java)
-                    .setAction(QUICK_CAMERA_ACTION)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val launch = Intent(this@QuickCameraTile, QuickCaptureActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (Build.VERSION.SDK_INT >= 34) {
                     startActivityAndCollapse(PendingIntent.getActivity(
                         this@QuickCameraTile, 0, launch, PendingIntent.FLAG_IMMUTABLE,
@@ -89,6 +87,7 @@ class QuickCameraTile : TileService() {
 internal fun QuickCameraTileSetup() {
     val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
+    RositSupportText("Swipe down from the top of your screen to see the tile. On Samsung, swipe down again or from the top right, then tap Edit to add Quick Camera.")
     if (Build.VERSION.SDK_INT >= 33) {
         RositTextButton("Add Quick Settings tile", {
             val manager = context.getSystemService(StatusBarManager::class.java)
@@ -101,12 +100,12 @@ internal fun QuickCameraTileSetup() {
                 message = when (result) {
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Quick Camera is in Android Quick Settings."
-                    else -> "Open Android Quick Settings, choose Edit, and add Quick Camera."
+                    else -> "Swipe down to open your panel, tap Edit, and add Quick Camera."
                 }
             }
         })
         message?.let { RositSupportText(it) }
     } else {
-        RositSupportText("Open Android Quick Settings, choose Edit, and add Quick Camera.")
+        RositSupportText("In the swipe-down panel, tap Edit and add Quick Camera.")
     }
 }
