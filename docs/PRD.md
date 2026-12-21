@@ -6,6 +6,7 @@ rosit is a private Android scrapbook for people who want to keep everyday photos
 | --- | --- | --- |
 | First run | Capture something meaningful before setting up a profile | Dear You offers real capture, Skip, optional App lock, and folder recovery. Confirm a first save only after persistence. Keep interests and starter buckets optional. |
 | Personal library | Collect and find memories offline | Capture notes, photos and voice. Receive supported shares through Smart Drop. Browse Home and Diary, search, organize into local Buckets, and recover items from Trash. Titles, people, tags, and bucket assignment are optional. |
+| Quick Camera | Keep several views of one moment without leaving the camera | Open from Add or the opt-in Android Quick Settings tile. Capture multiple shots, review them, add an optional caption, and save one private memory. Use on-device dictation when supported and keep typing available. |
 | Privacy and recovery | Control who can open the app and recover the library on a new installation | Offer native App lock, manual password-protected export and import, and rolling copies in a chosen Android folder. Explain merge or replacement before restore, and request the folder grant again after reinstall. |
 | Revisit | Return to relevant moments on the user’s terms | Ground suggestions in saved data and preferences. Respect resurfacing exclusions, provide a typed fallback for speech, and keep reminders opt-in. |
 | Keepsakes | Create something from the personal library | Offer local stories, postcards, recap drafts, capsules, and other keepsakes as available. Share a rendered export through Android’s share sheet at the user’s request. |
@@ -18,6 +19,8 @@ Home, Buckets, Diary, and Keepsakes are the primary destinations. The center Add
 
 - Personal memories stay in app-private storage. Export, keepsake sharing, folder backup, and cloud contribution each require a user action. Folder providers may sync the user’s encrypted copy under their own settings.
 - Memory Whisper prefers an on-device recognizer when available. Its optional device-service fallback may process speech off-device. The editable text route remains available.
+- Quick Camera only uses on-device speech recognition. With App lock enabled, app switching preserves the current session. Screen-off or a new app process ends it. App lock can use the device's credential or a separate four- to six-digit Rosit PIN.
+- Screen capture starts blocked in private windows. The Rosit PIN authorizes changes to the screenshot preference. PIN confirmation and locked screens remain secure.
 - Shared buckets use a separate cloud library. Offline shared snapshots may outlive a remote membership change until the app reconnects. Shared content does not have end-to-end encryption.
 
 ## Availability and launch acceptance

@@ -22,7 +22,6 @@ import android.text.TextUtils
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.peterish8.rosit.R
-import com.peterish8.rosit.ui.LockSession
 import java.io.File
 import java.util.UUID
 
@@ -240,7 +239,7 @@ object KeepsakeExport {
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, uri)
-        LockSession.shared.expectExternal()
+
         context.startActivity(Intent.createChooser(send, "Share keepsake"))
     }
 

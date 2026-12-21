@@ -99,7 +99,7 @@ fun EditorScreen(
     }
 
     fun pickPhotos() {
-        LockSession.shared.expectExternal()
+
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
@@ -108,7 +108,7 @@ fun EditorScreen(
             micDenied = false
             viewModel.startRecording()
         } else {
-            LockSession.shared.expectExternal()
+
             permission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }

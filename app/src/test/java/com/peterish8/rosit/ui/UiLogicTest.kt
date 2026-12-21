@@ -10,66 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiLogicTest {
-    private var now = 1_000L
-    private val session = LockSession { now }
-
     @Test
-    fun newProcessStartsLockedAndLeavingLocksAgain() {
+    fun lockSessionEndsOnScreenOffOrProcessRestart() {
+        val session = LockSession()
         assertFalse(session.unlocked.value)
         session.unlock()
         assertTrue(session.unlocked.value)
-        session.onBackground()
-        assertFalse(session.unlocked.value)
-    }
-
-    @Test
-    fun ownPickerKeepsSessionOnlyWithinGrace() {
-        session.unlock()
-        session.expectExternal()
-        session.onBackground()
-        now += 1_000
-        session.onForeground()
-        assertTrue(session.unlocked.value)
-
-        // The exemption is used up: the next departure locks.
-        session.onBackground()
-        assertFalse(session.unlocked.value)
-
-        session.unlock()
-        session.expectExternal()
-        session.onBackground()
-        now += LockSession.EXTERNAL_GRACE_MS + 1
-        session.onForeground()
-        assertFalse(session.unlocked.value)
-    }
-
-    @Test
-    fun overlayThatNeverStoppedTheAppDoesNotExemptTheNextDeparture() {
-        session.unlock()
-        session.expectExternal()
-        session.onWindowFocused()
-        session.onBackground()
-        assertFalse(session.unlocked.value)
-
-        session.expectExternal()
-        session.unlock()
-        session.onBackground()
-        assertFalse(session.unlocked.value)
-    }
-
-    @Test
-    fun idleLocksUnlessInteractingOrRecording() {
-        session.unlock()
-        now += LockSession.IDLE_MS - 1
-        session.lockIfIdle()
-        assertTrue(session.unlocked.value)
-        session.onInteraction()
-        session.busy = true
-        now += LockSession.IDLE_MS
-        session.lockIfIdle()
-        assertTrue(session.unlocked.value)
-        session.busy = false
-        session.lockIfIdle()
+        assertFalse(LockSession().unlocked.value)
+        session.lock()
         assertFalse(session.unlocked.value)
     }
 

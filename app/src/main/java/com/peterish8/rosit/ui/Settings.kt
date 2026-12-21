@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -50,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peterish8.rosit.data.EncryptedBackup
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.data.RestoreMode
+import com.peterish8.rosit.data.RositPinStore
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.design.InfoTopic
 import com.peterish8.rosit.design.RositHeader
@@ -107,7 +111,9 @@ private fun SettingsToggle(
     onChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = RositSpace.xxs),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = RositSpace.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(RositSpace.s),
     ) {
@@ -116,9 +122,11 @@ private fun SettingsToggle(
             Text(withTamilFallback(title))
             RositSupportText(subtitle)
         }
-        Switch(checked, onChange)
+        Switch(checked, onCheckedChange = null)
     }
 }
+
+private data class PrivacyPinRequest(val mode: RositPinMode, val title: String, val approved: () -> Unit)
 
 @Composable
 fun SettingsScreen(
@@ -139,6 +147,70 @@ fun SettingsScreen(
     fun update(change: (RositPreferences) -> RositPreferences) {
         scope.launch { Services(context).preferences.update(change) }
     }
+    val pinStore = remember(context) { RositPinStore(context) }
+    var hasPin by remember(pinStore) { mutableStateOf(pinStore.isConfigured()) }
+    var pinRequest by remember { mutableStateOf<PrivacyPinRequest?>(null) }
+    var chooseMethod by remember { mutableStateOf(false) }
+
+    fun requirePhone(title: String, approved: () -> Unit) {
+        lockMessage = null
+        DeviceUnlock.prompt(context as FragmentActivity, title, approved) { lockMessage = it }
+    }
+
+    fun requirePin(title: String, allowSetup: Boolean, phoneVerified: Boolean = false, approved: () -> Unit) {
+        lockMessage = null
+        if (hasPin) {
+            pinRequest = PrivacyPinRequest(RositPinMode.Verify, title, approved)
+            return
+        }
+        if (!allowSetup) {
+            lockMessage = "A Rosit PIN is required."
+            return
+        }
+        val setup = { pinRequest = PrivacyPinRequest(RositPinMode.Create, "Set up Rosit PIN", approved) }
+        if (!phoneVerified && DeviceUnlock.isAvailable(context)) requirePhone("Set up Rosit PIN", setup)
+        else setup()
+    }
+
+    fun changeMethod(usePin: Boolean) {
+        chooseMethod = false
+        if (usePin == preferences.useRositPin) return
+        val apply = {
+            LockSession.shared.unlock()
+            update { it.copy(useRositPin = usePin) }
+        }
+        val title = "Change unlock method"
+        if (usePin && preferences.appLockEnabled) {
+            requirePhone(title) { requirePin(title, allowSetup = true, phoneVerified = true, approved = apply) }
+        } else if (usePin) {
+            requirePin(title, allowSetup = true, approved = apply)
+        } else if (preferences.appLockEnabled) {
+            requirePin(title, allowSetup = false) { requirePhone(title, apply) }
+        } else {
+            requirePhone(title, apply)
+        }
+    }
+
+    pinRequest?.let { request ->
+        RositPinDialog(request.mode, request.title, onDismiss = { pinRequest = null }) {
+            hasPin = true
+            pinRequest = null
+            request.approved()
+        }
+    }
+    if (chooseMethod) {
+        AlertDialog(
+            onDismissRequest = { chooseMethod = false },
+            title = { Text("App unlock method") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(RositSpace.xs)) {
+                    RositSelectionCard("Phone screen lock", !preferences.useRositPin, { changeMethod(false) }, singleChoice = true)
+                    RositSelectionCard("Rosit PIN", preferences.useRositPin, { changeMethod(true) }, singleChoice = true)
+                }
+            },
+            confirmButton = { RositTextButton("Done", { chooseMethod = false }) },
+        )
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = RositSpace.gutter),
@@ -149,18 +221,42 @@ fun SettingsScreen(
         SettingsCard("Privacy") {
             SettingsToggle(
                 "App lock",
-                "Uses your device screen lock",
+                "Unlock once until you lock your phone or restart rosit",
                 RositIcons.Lock,
                 RositTint.Utility,
                 preferences.appLockEnabled,
             ) { on ->
-                // Both directions require the device owner.
-                lockMessage = null
-                DeviceUnlock.prompt(context as FragmentActivity, if (on) "Turn on App lock" else "Turn off App lock", {
-                    LockSession.shared.unlock()
+                val title = if (on) "Turn on App lock" else "Turn off App lock"
+                val apply = {
+                    if (on) LockSession.shared.unlock()
                     update { it.copy(appLockEnabled = on) }
-                }, { lockMessage = it })
+                }
+                if (preferences.useRositPin) requirePin(title, allowSetup = false, approved = apply)
+                else requirePhone(title, apply)
             }
+            RositTextButton(
+                if (preferences.useRositPin) "Unlock method: Rosit PIN" else "Unlock method: Phone screen lock",
+                { chooseMethod = true },
+            )
+            SettingsToggle(
+                "Allow screenshots",
+                "A Rosit PIN is required to change this",
+                RositIcons.Camera,
+                RositTint.Utility,
+                preferences.screenshotsAllowed,
+            ) { allow ->
+                requirePin(if (allow) "Allow screenshots" else "Block screenshots", allowSetup = true) {
+                    update { it.copy(screenshotsAllowed = allow) }
+                }
+            }
+            RositTextButton(if (hasPin) "Change Rosit PIN" else "Set up Rosit PIN", {
+                if (hasPin) {
+                    lockMessage = null
+                    pinRequest = PrivacyPinRequest(RositPinMode.Change, "Change Rosit PIN") {}
+                } else {
+                    requirePin("Set up Rosit PIN", allowSetup = true) {}
+                }
+            })
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -186,6 +282,21 @@ fun SettingsScreen(
                 RositTint.Utility,
                 preferences.reducedMotionOverride == true,
             ) { on -> update { it.copy(reducedMotionOverride = if (on) true else null) } }
+        }
+
+        if (hasCamera(context)) {
+            SettingsCard("Accessibility") {
+                SettingsToggle(
+                    "Quick Camera shortcut",
+                    "Open the camera from Android Quick Settings",
+                    RositIcons.Camera,
+                    RositTint.Utility,
+                    preferences.quickCameraShortcut,
+                ) { on -> update { it.copy(quickCameraShortcut = on) } }
+                if (preferences.quickCameraShortcut) {
+                    com.peterish8.rosit.features.craft.QuickCameraTileSetup()
+                }
+            }
         }
 
         SettingsCard("Appearance") {
@@ -385,7 +496,7 @@ fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = viewModel()) {
         )
         RositPrimaryButton(
             "Create backup",
-            { LockSession.shared.expectExternal(); create.launch("rosit-backup.rosit") },
+            { create.launch("rosit-backup.rosit") },
             Modifier.fillMaxWidth(),
             enabled = password.length >= MIN_PASSWORD && password == confirm && !viewModel.working,
         )
@@ -395,7 +506,7 @@ fun BackupScreen(onBack: () -> Unit, viewModel: BackupViewModel = viewModel()) {
         RositSelectionCard("Replace this library", replace, { replace = true }, Modifier.fillMaxWidth(), singleChoice = true)
         RositSecondaryButton(
             "Choose backup file",
-            { LockSession.shared.expectExternal(); open.launch(arrayOf("*/*")) },
+            { open.launch(arrayOf("*/*")) },
             Modifier.fillMaxWidth(),
             enabled = password.length >= MIN_PASSWORD && !viewModel.working,
         )

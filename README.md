@@ -44,13 +44,23 @@ Most of the app works offline. Shared spaces are optional and use separate onlin
 
 > **Sharing status.** The v1.3.2 prerelease test APK uses development services. Production Convex and the media gateway are deployed, with a scoped Backblaze key configured. Signed two-account sharing and live cleanup checks are still pending.
 
+### Quick Camera from source
+
+From **Add → Camera**, take several photos, then tap **Done** to review them and add an optional caption. On supported devices, **Dictate** adds editable text using on-device speech recognition. **Save memory** keeps the photos and caption together in one private memory. Enable **Settings → Accessibility → Quick Camera shortcut** to add a Rosit tile to Android Quick Settings. With App lock enabled, switching apps keeps the session open until the phone screen turns off or Rosit starts a new process.
+
+See the [Quick Camera design and test notes](.planning/docs/QUICK_CAMERA.md) for candidate evidence.
+
+### Privacy controls from source
+
+In **Settings → Privacy**, choose **Phone screen lock** or a **Rosit PIN** for App lock. The Rosit PIN has four to six digits and is set separately from your phone's credential. Screenshots start blocked. Changing **Allow screenshots** in either direction requires the Rosit PIN. An app screen that is waiting for unlock always stays protected.
+
 ### Moving to a fresh install
 
 The original production signer can upgrade v1.0.0 in place. Moving from the test-signed v1.1.0–v1.3.0 builds to the production signer requires a fresh install. Before uninstalling, use **Settings → Backup and restore** to export a `.rosit` archive and verify you can restore it with its recovery password. Folder recovery requires selecting the same folder again after reinstalling.
 
 ## Get Rosit
 
-The latest stable APK is the [v1.3.3 production-signed release](https://github.com/peterish8/rosit/releases/tag/v1.3.3). Versions 1.1.0 through 1.3.2 are test-signed prereleases. Live sign-in, sharing, media and the Settings updater remain to be verified on a device. The earlier production-signed 1.3.1 APK remains a [GitHub Actions candidate](https://github.com/peterish8/rosit/actions/runs/47808538656). To install an APK, allow installs from your browser or file manager when Android prompts you.
+Get the production-signed APK from [Latest release](https://github.com/peterish8/rosit/releases/latest). Versions 1.1.0 through 1.3.2 are test-signed prereleases. See the [release verification notes](docs/release/VERIFICATION.md) for evidence and open checks. To install an APK, allow installs from your browser or file manager when Android prompts you.
 
 The app supports Android 8.0 (API 26) and newer. **Settings → App updates** checks GitHub Releases on request. GitHub Actions builds and verifies the production APK using the original Rosit signing key.
 

@@ -176,7 +176,7 @@ fun ImportScreen(viewModel: ImportViewModel, doneLabel: String, onDone: () -> Un
                 Text("Item ${i + 1} couldn’t be saved. Choose it again.")
                 RositSecondaryButton("Choose item ${i + 1} again", {
                     target = "${item.batchId}#${item.ordinal}"
-                    LockSession.shared.expectExternal()
+
                     picker.launch(arrayOf("image/*", "audio/*"))
                 }, Modifier.fillMaxWidth(), enabled = !state.working)
             }
@@ -212,6 +212,7 @@ class ShareActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) imports.ingest(intent)
         setContent {
@@ -219,13 +220,4 @@ class ShareActivity : FragmentActivity() {
         }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) LockSession.shared.onWindowFocused()
-    }
-
-    override fun onUserInteraction() {
-        super.onUserInteraction()
-        LockSession.shared.onInteraction()
-    }
 }

@@ -47,7 +47,6 @@ import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
 import com.peterish8.rosit.design.RositTint
-import com.peterish8.rosit.ui.LockSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -213,7 +212,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
         else if (!signedIn) {
             item { Text("Share only the memories you choose. Members can see anything added to a shared bucket; your personal library stays on this device.") }
             item { RositPrimaryButton("Continue with Google", { perform {
-                LockSession.shared.expectExternal()
+
                 account.signIn(checkNotNull(context.findActivity()))
                 signedIn = account.currentUser != null
             } }, Modifier.fillMaxWidth(), loading = busy) }
@@ -231,7 +230,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                 item { Text("Members can see the memories you add here.") }
                 item { RositPrimaryButton("Add a note", { openDialog("note") }, Modifier.fillMaxWidth(), enabled = !busy) }
                 if (offlineCopy) item { Text("New notes and selected files will wait on this device until they can upload.") }
-                item { RositSecondaryButton("Add photo or voice file", { LockSession.shared.expectExternal(); picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/webm")) }, Modifier.fillMaxWidth(), enabled = !busy) }
+                item { RositSecondaryButton("Add photo or voice file", { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/webm")) }, Modifier.fillMaxWidth(), enabled = !busy) }
                 val pending = work.filter { "bucket:$bucketId" in it.tags }
                     .groupBy { item -> item.tags.firstOrNull { it.startsWith("operation:") } ?: item.id.toString() }
                     .values.map { attempts ->
@@ -256,7 +255,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
                         if (item.state == WorkInfo.State.FAILED && operation != null) RositTextButton(when (item.outputData.getString("reason")) { "expired" -> "Start upload again"; "authentication" -> "Sign in and retry"; else -> "Retry upload" }, { perform {
                             if (item.outputData.getString("reason") == "authentication") {
                                 val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
-                                LockSession.shared.expectExternal()
+
                                 account.signIn(activity, expectedUid = checkNotNull(activeUid))
                             }
                             if (item.outputData.getString("reason") == "expired") queue.restartExpired(operation) else queue.retry(operation)
@@ -300,7 +299,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
     }
     if (dialog == "invite") AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Invite someone") }, text = { Text("This one-use code expires in seven days. Anyone who accepts it can see this bucket.\n\n$inviteToken") }, confirmButton = { RositTextButton("Share code", {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteToken)
-        LockSession.shared.expectExternal(); context.startActivity(Intent.createChooser(send, "Share invitation"))
+        context.startActivity(Intent.createChooser(send, "Share invitation"))
     }) }, dismissButton = { RositTextButton("Close", { dialog = null; inviteToken = "" }) })
     if (dialog == "leave") AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Leave this bucket?") }, text = { Text("You’ll lose access to its shared memories.") }, confirmButton = { RositTextButton("Leave", { perform { checkNotNull(service).leave(checkNotNull(bucketId)); dialog = null; bucketId = null } }, enabled = !busy) }, dismissButton = { RositTextButton("Cancel", { dialog = null }) })
     if (dialog == "members") AlertDialog(onDismissRequest = { if (!busy) dialog = null }, title = { Text("Members") }, text = {

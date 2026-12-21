@@ -75,7 +75,6 @@ import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTextField
 import com.peterish8.rosit.design.RositTint
 import com.peterish8.rosit.ui.ConfirmDialog
-import com.peterish8.rosit.ui.LockSession
 import com.peterish8.rosit.ui.MemoryItem
 import com.peterish8.rosit.ui.ScreenHeader
 import com.peterish8.rosit.ui.SectionTitle
@@ -348,7 +347,7 @@ fun ReminderSettings() {
                     option == ReminderMode.Quiet || KeepsakeReminders.permitted(context) -> mode = KeepsakeReminders.choose(context, option)
                     Build.VERSION.SDK_INT >= 33 -> {
                         wanted = option
-                        LockSession.shared.expectExternal()
+
                         ask.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                     else -> blocked = true
@@ -359,7 +358,7 @@ fun ReminderSettings() {
         if (blocked || (mode != ReminderMode.Quiet && !permitted)) {
             Text("Notifications are off for rosit, so no reminders will arrive.", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             RositTextButton("Open notification settings", {
-                LockSession.shared.expectExternal()
+
                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             })
         }

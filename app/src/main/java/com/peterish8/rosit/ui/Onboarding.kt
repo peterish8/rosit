@@ -122,22 +122,37 @@ private fun OnboardingColumn(topSpacer: androidx.compose.ui.unit.Dp = 0.dp, cont
     }
 }
 
-/** Optional OS app lock, offered before anything private is captured. Never blocks the flow. */
+/** Optional App lock using the selected method, offered before private capture. */
 @Composable
 fun AppLockEntry(enabled: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var message by rememberSaveable { mutableStateOf<String?>(null) }
+    var askForPin by remember { mutableStateOf(false) }
     if (enabled) {
         Text("App lock is on.", modifier)
         return
     }
+    fun enable() {
+        LockSession.shared.unlock()
+        scope.launch { Services(context).preferences.update { it.copy(appLockEnabled = true) } }
+    }
+    if (askForPin) {
+        RositPinDialog(RositPinMode.Verify, "Turn on App lock", { askForPin = false }) {
+            askForPin = false
+            enable()
+        }
+    }
     RositTextButton("Set up App lock", {
-        val activity = context as FragmentActivity
-        DeviceUnlock.prompt(activity, "Turn on App lock", {
-            LockSession.shared.unlock()
-            scope.launch { Services(context).preferences.update { it.copy(appLockEnabled = true) } }
-        }, { message = "$it You can continue without App lock." })
+        scope.launch {
+            if (Services(context).preferences.current().useRositPin) {
+                askForPin = true
+            } else {
+                DeviceUnlock.prompt(context as FragmentActivity, "Turn on App lock", ::enable) {
+                    message = "$it You can continue without App lock."
+                }
+            }
+        }
     }, modifier)
     message?.let { Text(it, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
 }

@@ -115,6 +115,8 @@ Returning launches go to Home or the native unlock gate when enabled. Photo and 
 
 ## Core screens and flows
 
+**Quick Camera.** Let the viewfinder fill the available height within a Midnight Letters frame. Use a porcelain shutter, two compact navigation actions and a small stack that reflects the real photo count. Review uses paper-edged prints, an optional editable caption and one Save memory action. The latest print connects capture and review. [Design and acceptance notes](.planning/docs/QUICK_CAMERA.md)
+
 | Surface | Mobile design contract |
 | --- | --- |
 | Home | Lead with a greeting and one meaningful memory or capture invitation. Follow with a compact bucket section and recent entries. On a populated Home, include at most one contextual question. On an empty Home, show one usable next action. |

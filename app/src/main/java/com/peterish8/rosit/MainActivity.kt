@@ -2,12 +2,14 @@ package com.peterish8.rosit
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.fragment.app.FragmentActivity
+import com.peterish8.rosit.features.craft.QUICK_CAMERA_ACTION
+import com.peterish8.rosit.features.craft.QUICK_CAMERA_ROUTE
 import com.peterish8.rosit.ui.AppViewModel
-import com.peterish8.rosit.ui.LockSession
 import com.peterish8.rosit.ui.RositRoot
 import com.peterish8.rosit.ui.RositRoutes
 
@@ -17,9 +19,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
-        // Create the session before the first stop so leaving the app always locks it.
-        LockSession.shared
         if (savedInstanceState == null) offer(intent)
         setContent { RositRoot(app) }
     }
@@ -30,18 +31,11 @@ class MainActivity : FragmentActivity() {
         offer(intent)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) LockSession.shared.onWindowFocused()
-    }
-
-    override fun onUserInteraction() {
-        super.onUserInteraction()
-        LockSession.shared.onInteraction()
-    }
-
     /** Routes are validated here and only followed once the lock gate has opened. */
     private fun offer(intent: Intent) {
-        app.offerRoute(RositRoutes.parse(intent.dataString ?: intent.getStringExtra(RositRoutes.EXTRA)))
+        app.offerRoute(
+            if (intent.action == QUICK_CAMERA_ACTION) QUICK_CAMERA_ROUTE
+            else RositRoutes.parse(intent.dataString ?: intent.getStringExtra(RositRoutes.EXTRA)),
+        )
     }
 }

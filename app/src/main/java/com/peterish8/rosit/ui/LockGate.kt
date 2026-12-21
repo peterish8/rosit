@@ -1,9 +1,10 @@
 package com.peterish8.rosit.ui
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
@@ -14,9 +15,12 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,87 +37,46 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.design.RositFlower
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositSpace
 import com.peterish8.rosit.design.RositTextButton
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Process-wide unlock state shared by every private entry point. A new process always starts locked.
- * Leaving the app locks it, except for a bounded window while a system picker or permission screen
- * that we opened ourselves is in front.
- */
-class LockSession(private val clock: () -> Long) {
+/** Shared by private entry points until the phone screen turns off or the process exits. */
+class LockSession {
     private val unlockedState = MutableStateFlow(false)
     val unlocked = unlockedState.asStateFlow()
-
-    private var externalSince: Long? = null
-    private var lastInteraction = 0L
-
-    /** Set while recording, so a quiet hands-off recording is not interrupted by the idle lock. */
-    var busy = false
+    private var watchingScreen = false
 
     fun unlock() {
-        externalSince = null
-        lastInteraction = clock()
         unlockedState.value = true
     }
 
     fun lock() {
-        externalSince = null
         unlockedState.value = false
     }
 
-    /** Call right before opening a picker, permission dialog or document chooser. */
-    fun expectExternal() {
-        externalSince = clock()
-    }
-
-    /**
-     * One of our windows has focus again, so any overlay we opened is gone. Without this, a dialog
-     * that never stopped the app would leave the exemption in place for the next real departure.
-     */
-    fun onWindowFocused() {
-        externalSince = null
-    }
-
-    fun onBackground() {
-        if (externalSince == null) lock()
-    }
-
-    fun onForeground() {
-        val since = externalSince ?: return
-        externalSince = null
-        if (clock() - since > EXTERNAL_GRACE_MS) lock() else lastInteraction = clock()
-    }
-
-    fun onInteraction() {
-        lastInteraction = clock()
-    }
-
-    fun lockIfIdle() {
-        if (!busy && unlockedState.value && clock() - lastInteraction >= IDLE_MS) lock()
+    fun watchScreen(context: Context) {
+        if (watchingScreen) return
+        ContextCompat.registerReceiver(
+            context.applicationContext,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action == Intent.ACTION_SCREEN_OFF) lock()
+                }
+            },
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        watchingScreen = true
     }
 
     companion object {
-        const val EXTERNAL_GRACE_MS = 3 * 60_000L
-        const val IDLE_MS = 2 * 60_000L
-
-        val shared: LockSession by lazy {
-            LockSession(SystemClock::elapsedRealtime).also { session ->
-                ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-                    override fun onStart(owner: LifecycleOwner) = session.onForeground()
-                    override fun onStop(owner: LifecycleOwner) = session.onBackground()
-                })
-            }
-        }
+        val shared = LockSession()
     }
 }
 
@@ -142,54 +105,54 @@ object DeviceUnlock {
             .setSubtitle("Use your screen lock")
             .setAllowedAuthenticators(AUTHENTICATORS)
             .build()
-        // Older devices confirm the credential on a separate screen.
-        LockSession.shared.expectExternal()
         BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback).authenticate(info)
     }
 }
 
 /**
- * Renders [content] only when app lock is off or the session is unlocked. [lockEnabled] null means
+ * Renders [content] only when app lock is off or the session is unlocked. Null preferences mean
  * preferences are still loading: nothing private is composed until the answer is known.
  */
 @Composable
-fun LockGate(lockEnabled: Boolean?, content: @Composable () -> Unit) {
-    if (lockEnabled == null) return
+fun LockGate(preferences: RositPreferences?, content: @Composable () -> Unit) {
+    if (preferences == null) return
     val activity = LocalActivity.current as FragmentActivity
     val session = LockSession.shared
     val unlocked by session.unlocked.collectAsStateWithLifecycle()
     val saved = rememberSaveableStateHolder()
+    val locked = preferences.appLockEnabled && !unlocked
+    val secure = locked || !preferences.screenshotsAllowed
 
-    DisposableEffect(lockEnabled) {
-        if (lockEnabled) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    DisposableEffect(activity, preferences.appLockEnabled, secure) {
+        if (preferences.appLockEnabled) session.watchScreen(activity)
+        if (secure) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { }
     }
-    LaunchedEffect(lockEnabled, unlocked) {
-        while (lockEnabled && unlocked) {
-            delay(5_000)
-            session.lockIfIdle()
-        }
-    }
 
-    if (lockEnabled && !unlocked) LockScreen(activity) else saved.SaveableStateProvider("private") { content() }
+    if (locked) LockScreen(activity, preferences.useRositPin) else saved.SaveableStateProvider("private") { content() }
 }
 
 @Composable
-private fun LockScreen(activity: FragmentActivity) {
+private fun LockScreen(activity: FragmentActivity, useRositPin: Boolean) {
     var message by remember { mutableStateOf<String?>(null) }
     fun unlock() {
         message = null
         DeviceUnlock.prompt(activity, "Unlock rosit", { LockSession.shared.unlock() }, { message = it })
     }
-    LaunchedEffect(Unit) { unlock() }
+    LaunchedEffect(useRositPin) { if (!useRositPin) unlock() }
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(RositSpace.gutter),
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(RositSpace.gutter),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RositSpace.m, Alignment.CenterVertically),
     ) {
         RositFlower(Modifier.size(72.dp))
         Text("rosit is locked", style = MaterialTheme.typography.titleLarge)
+        if (useRositPin) {
+            RositPinForm(RositPinMode.Verify, LockSession.shared::unlock)
+            return@Column
+        }
         message?.let { Text(it, textAlign = TextAlign.Center) }
         RositPrimaryButton("Unlock", { unlock() })
         if (!DeviceUnlock.isAvailable(activity)) {

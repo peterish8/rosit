@@ -241,7 +241,6 @@ class EditorViewModel(application: Application, private val handle: SavedStateHa
             state = state.copy(message = "Recording isn’t available right now. You can write a note or add a photo.")
             return
         }
-        LockSession.shared.busy = true
         state = state.copy(recording = true, recordingSeconds = 0, message = null)
         ticker = viewModelScope.launch {
             var ticks = 0
@@ -258,7 +257,6 @@ class EditorViewModel(application: Application, private val handle: SavedStateHa
         if (!recorder.isRecording) return
         ticker?.cancel()
         val file = recorder.stop()
-        LockSession.shared.busy = false
         state = state.copy(recording = false, level = 0, importing = file != null)
         if (file == null) {
             state = state.copy(message = "That recording was too short. Try again.")
@@ -347,7 +345,6 @@ class EditorViewModel(application: Application, private val handle: SavedStateHa
 
     override fun onCleared() {
         recorder.stop()?.delete()
-        LockSession.shared.busy = false
     }
 
     private companion object {

@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.peterish8.rosit.design.RositTextButton
-import com.peterish8.rosit.ui.LockSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -52,7 +51,7 @@ fun SharedAccountDialog(onDismiss: () -> Unit) {
             try {
                 if (signIn) {
                     val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
-                    LockSession.shared.expectExternal()
+
                     account.signIn(activity, expectedUid = user?.uid)
                 } else {
                     account.signOut(context)

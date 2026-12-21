@@ -2,7 +2,7 @@
 
 Pushes to `main` run Android validation. Run **Publish Android update** manually from `main` to build and inspect a production candidate. Enable **Publish the verified production APK to GitHub Releases** after checking the candidate on a device and verifying the production backend.
 
-The [1.3.1 production-signed candidate](https://github.com/peterish8/rosit/actions/runs/47808538656) passed APK verification. [v1.3.0](https://github.com/peterish8/rosit/releases/tag/v1.3.0) remains the public test release. See the [release verification record](docs/release/VERIFICATION.md#production-audit-2026-12-07) for rollout gates and migration evidence.
+Use [Latest release](https://github.com/peterish8/rosit/releases/latest) for the current stable build. See the [release verification record](docs/release/VERIFICATION.md) for past signing evidence and outstanding checks. Before publishing Quick Camera, verify successful spoken dictation on a physical phone and check that an in-place production-signed upgrade preserves the seeded library and its unfinished drafts.
 
 Build a test APK from PowerShell at the repository root:
 

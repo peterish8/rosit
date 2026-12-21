@@ -59,6 +59,17 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".features.craft.QuickCameraTile"
+            android:exported="true"
+            android:icon="@drawable/ic_quick_camera_tile"
+            android:label="@string/quick_camera_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Smart Drop. Runs in the sharing app's task so Done returns there. -->
         <activity
             android:name=".ui.ShareActivity"

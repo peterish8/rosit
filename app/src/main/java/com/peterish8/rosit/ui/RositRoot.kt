@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -157,7 +159,7 @@ fun RositGate(
     RositTheme(darkTheme = dark, reducedMotion = reduced) {
         Surface(Modifier.fillMaxSize(), color = RositTheme.colors.canvas, contentColor = RositTheme.colors.ink) {
             Box(Modifier.fillMaxSize().rositPaper(RositTheme.colors)) {
-                LockGate(preferences?.appLockEnabled, content)
+                LockGate(preferences, content)
             }
         }
     }
@@ -278,6 +280,7 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences, journey:
     var bucketDeleting by rememberSaveable { mutableStateOf<String?>(null) }
     var postcardFor by rememberSaveable { mutableStateOf<String?>(null) }
     val tab = RositDestination.entries.firstOrNull { it.route == route }
+    val quickCamera = entry?.arguments?.getString("mode") == "camera"
     val pending by app.pendingRoute.collectAsStateWithLifecycle()
     var capture by rememberSaveable { mutableStateOf(false) }
     var captureBucket by rememberSaveable { mutableStateOf("") }
@@ -335,6 +338,15 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences, journey:
         val target = pending ?: return@LaunchedEffect
         if (entry == null) return@LaunchedEffect
         app.consumeRoute()
+        if (target == com.peterish8.rosit.features.craft.QUICK_CAMERA_ROUTE) {
+            if (preferences.quickCameraShortcut && hasCamera(context) &&
+                entry?.arguments?.getString("mode") != "camera"
+            ) {
+                capture = false
+                navigation.navigate(editorRoute(CaptureMode.Camera))
+            }
+            return@LaunchedEffect
+        }
         if (RositDestination.entries.any { it.route == target }) navigation.openTab(target) else navigation.navigate(target)
     }
     LaunchedEffect(currentMemoryId, photoTuckFor, photoTuckPresented) {
@@ -351,6 +363,7 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences, journey:
     CompositionLocalProvider(LocalRositSlots provides featureSlots, LocalSelection provides selection) {
     Scaffold(
         containerColor = Color.Transparent,
+        contentWindowInsets = if (quickCamera) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             val picked = state.memories.filter { it.id in selection.ids }
@@ -468,7 +481,12 @@ private fun MainShell(app: AppViewModel, preferences: RositPreferences, journey:
                     LaunchedEffect(editor) {
                         editor.open(args?.getString("memory"), args?.getString("draft"), args?.getString("bucket"))
                     }
-                    EditorScreen(
+                    if (mode == CaptureMode.Camera) {
+                        com.peterish8.rosit.features.craft.QuickCameraScreen(editor, back) { receipt ->
+                            navigation.popBackStack()
+                            navigation.navigate("memory/${receipt.memoryId}")
+                        }
+                    } else EditorScreen(
                         editor,
                         mode,
                         back,
