@@ -1,5 +1,6 @@
 package com.peterish8.rosit.features.craft
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.content.ComponentName
@@ -66,13 +67,17 @@ class QuickCameraTile : TileService() {
                         this@QuickCameraTile, 0, launch, PendingIntent.FLAG_IMMUTABLE,
                     ))
                 } else {
-                    @Suppress("DEPRECATION")
-                    startActivityAndCollapse(launch)
+                    launchBeforeAndroid14(launch)
                 }
             }
         }
         if (isLocked) unlockAndRun(open) else open.run()
     }
+
+    // Android 8–13 expose only the Intent overload. The caller uses PendingIntent on Android 14+.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun launchBeforeAndroid14(launch: Intent) = startActivityAndCollapse(launch)
 
     override fun onDestroy() {
         scope.cancel()
