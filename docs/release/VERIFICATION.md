@@ -79,7 +79,7 @@ The v1.3.0 test APK can update v1.1.0 and v1.2.0 using the same workstation test
 | Instrumentation, API 26 x86_64 | [Hosted run](https://github.com/peterish8/rosit/actions/runs/47538189273) | 5 passed |
 | Instrumentation, API 35 x86_64 | [Hosted run](https://github.com/peterish8/rosit/actions/runs/47538189273) | 5 passed |
 | Room migration coverage | Instrumentation test and Room schema history | Room 5→6 passed on the candidate API 35 emulator. Earlier migration paths still need validation. |
-| 25-point UX review | `.planning/docs/UX_QUALITY_CHECKLIST.md` | Partial candidate review below |
+| 25-point UX review | `archive/v1/.planning/docs/UX_QUALITY_CHECKLIST.md` | Partial candidate review below |
 | Accessibility on running build | Emulator/device evidence | Home at 150% text and dark mode passed on the candidate API 35 emulator. Full TalkBack and mixed-language traversal are open. |
 | Performance budget | Device, dataset, build, sample count, latency/frame timing | Pending measurement |
 | Signed APK, signer, checksum, install smoke | v1.0.0 asset | Passed on API 26 and 35 emulators |
@@ -121,7 +121,7 @@ Use one row per major flow and attach evidence. Score the 25 applicable checklis
 
 ## Performance record
 
-Measure on a named device with build type, OS, dataset/library size, cold or warm state, sample count, median and tail latency, and frame timing where applicable. Targets in `.planning/docs/PERFORMANCE_BUDGET.md` are hypotheses until measured.
+Measure on a named device with build type, OS, dataset/library size, cold or warm state, sample count, median and tail latency, and frame timing where applicable. Targets in `archive/v1/.planning/docs/PERFORMANCE_BUDGET.md` are hypotheses until measured.
 
 | Interaction | Device / OS / build | Dataset and state | Samples | Measurement | Target | Result |
 | --- | --- | --- | --- | --- | --- | --- |

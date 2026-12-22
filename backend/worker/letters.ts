@@ -118,7 +118,7 @@ export default {
     return letter(request, env, async token => {
       const client = new ConvexHttpClient(env.CONVEX_URL, { logger: false });
       client.setAuth(token);
-      await client.query(makeFunctionReference<"query">("buckets:listMine"), { paginationOpts: { cursor: null, numItems: 1 } });
+      await client.query(makeFunctionReference<"query">("letters:authorize"), {});
     });
   }
 };

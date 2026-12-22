@@ -17,13 +17,16 @@ class ShareImportCoordinator(context: Context, private val db: RositDatabase, pr
     private val dao = db.memoryDao()
 
     suspend fun importIntent(intent: Intent): ImportResult {
-        val uris = when (intent.action) {
-            Intent.ACTION_SEND -> (listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri, intent.data) + clipUris(intent)).distinct()
-            Intent.ACTION_SEND_MULTIPLE -> ((intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: arrayListOf()) + listOfNotNull(intent.data) + clipUris(intent)).distinct()
-            else -> throw IllegalArgumentException("Unsupported share action")
-        }.distinct()
+        val uris = sharedUris(intent)
         require(uris.isNotEmpty()) { "The share did not include a file" }
         return importUris(uris)
+    }
+
+    /** Collect every standard Android share location so mixed attachments stay in one capture. */
+    fun sharedUris(intent: Intent): List<Uri> = when (intent.action) {
+        Intent.ACTION_SEND -> (listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri, intent.data) + clipUris(intent)).distinct()
+        Intent.ACTION_SEND_MULTIPLE -> ((intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: arrayListOf()) + listOfNotNull(intent.data) + clipUris(intent)).distinct()
+        else -> emptyList()
     }
 
     suspend fun importUris(uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {

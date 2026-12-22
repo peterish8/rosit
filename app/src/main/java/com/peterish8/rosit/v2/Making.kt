@@ -1,0 +1,290 @@
+package com.peterish8.rosit.v2
+
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.peterish8.rosit.BuildConfig
+import com.peterish8.rosit.features.sharing.SharedAccount
+import java.io.File
+import java.time.LocalTime
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+
+private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.toSet(); return { it.s in set } }
+
+/* ---------- picking ---------- */
+@Composable fun PickPage(f: Flow) {
+    val st = f.st; val on = { s: Stage -> s.s == "pick" }
+    Kid(st, "p-close", 0, on = shown("pick", "talk", "call", "write")) { Round(Icon.Close, "Close", 326f) { f.close() } }
+    Kid(st, "p-grid", 1, Modifier.at(0f, 128f).box(390f, st.h + st.foot - 128), on = on) {
+        val glass = Color.White.copy(alpha = .16f); val ask = !f.sees && !f.canSee()
+        Box(Modifier.fillMaxSize().verticalScroll(st.scroll("pick"))) {
+            Box(Modifier.width(390.dp).height((18f + 146 * ((st.roll.size + 2 + 2 + (if (ask) 1 else 0)) / 3) + 130).dp)) {
+                Tap("Take an instant", { f.camera() }, Modifier.at(24f, 18f).box(110f, 138f), RoundedCornerShape(22.dp), glass) { Glyph(Icon.Camera, 32f) }
+                Tap(null, { f.openGallery() }, Modifier.at(140f, 18f).box(110f, 138f), RoundedCornerShape(22.dp), glass) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Glyph(Icon.Photo, 32f); T("From your\nphone", 15f, 19f, align = TextAlign.Center, most = 1.15f) } }
+                st.roll.forEachIndexed { i, shot ->
+                    val (x, y) = st.gridAt(i + 2); val n = st.chosen.indexOf(shot.key)
+                    Tap("Photo ${i + 1}" + if (n >= 0) ", picked" else "", { f.choose(shot.key) }, Modifier.at(x, y - 128).box(110f, 138f), RoundedCornerShape(22.dp), give = false) {
+                        if (n >= 0) Box(Modifier.align(Alignment.TopEnd).offset((-10).dp, 10.dp).size(28.dp).background(Color.White, CircleShape), Alignment.Center) { T("${n + 1}", 15f, 20f, color = WHITE_INK, tabular = true, most = 1.1f) }
+                    }
+                }
+                if (ask) { val (x, y) = st.gridAt(st.roll.size + 2); Tap(null, { f.askPhotos() }, Modifier.at(x, y - 128).box(110f, 138f), RoundedCornerShape(22.dp), Color.White.copy(alpha = .1f)) { T("Show my recent photos here", 15f, 19f, Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, most = 1.15f) } }
+            }
+        }
+    }
+    Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) { T("Pick the moment", 35f, 44f, track = -.025f, lines = 1, most = 1f) }
+    Kid(st, "p-type", 2, Modifier.at(0f, 690f + st.dy).width(390.dp), on = { on(it) && it.roll.isEmpty() && !it.c.state.call }) { Pill("Write without a photo", Modifier.align(Alignment.Center)) { f.type() } }
+}
+
+/* ---------- the camera ---------- */
+@Composable fun CamPage(f: Flow) {
+    val st = f.st; val on = { s: Stage -> s.s == "cam" }; val cam = remember { Lens() }
+    f.shoot = cam::take; f.lensReady = cam.ready
+    if (st.s == "cam") Box(Modifier.at(8f, 96f).box(374f, 468f + st.dy).clip(RoundedCornerShape(38.dp)).background(Color(0xFF05060C)), Alignment.Center) {
+        if (!LocalInspectionMode.current) Lens(cam, f)
+        if (cam.error.isNotEmpty()) T(cam.error, 18f, 26f, Modifier.padding(28.dp).semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
+    }
+    Kid(st, "c-title", 0, Modifier.at(24f, 50f), on = on) { T("Instant", 24f, 48f, track = -.02f, most = 1.1f) }
+    Kid(st, "c-close", 0, on = on) { Round(Icon.Close, if (f.quick) "Save and close" else "Close", 326f) { if (f.quick) f.close() else f.back() } }
+    Kid(st, "c-flip", 1, on = on) { Round(Icon.Flip, "Switch camera", 294f, 670f + st.dy) { cam.front = !cam.front } }
+    Kid(st, "c-count", 1, Modifier.at(24f, 670f + st.dy), on = { on(it) && f.c.state.photos.isNotEmpty() }) { Pill("${f.c.state.photos.size} kept") { f.a.swap("read") } }
+}
+class Lens {
+    var front by mutableStateOf(false); var error by mutableStateOf(""); var ready by mutableStateOf(false); var busy by mutableStateOf(false)
+    internal val capture = ImageCapture.Builder().build(); internal var fire: () -> Unit = {}
+    fun take() = fire()
+}
+@Composable private fun Lens(cam: Lens, f: Flow) {
+    val context = LocalContext.current; val owner = LocalLifecycleOwner.current; val executor = remember { ContextCompat.getMainExecutor(context) }
+    val view = remember { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
+    DisposableEffect(cam.front, owner) {
+        var alive = true; val future = ProcessCameraProvider.getInstance(context); val preview = Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider }
+        future.addListener({
+            if (alive) runCatching { future.get().bindToLifecycle(owner, if (cam.front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, cam.capture); cam.ready = true; cam.error = "" }
+                .onFailure { cam.error = "This camera is not available. Try the other one." }
+        }, executor)
+        cam.fire = fun() {
+            if (!cam.ready || cam.busy) return
+            if (f.c.state.photos.size + f.c.state.adding >= MOST_PHOTOS) { f.a.say("One memory holds $MOST_PHOTOS photos"); return }
+            cam.busy = true; val file = File(context.cacheDir, "shot-${System.nanoTime()}.jpg")
+            cam.capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), executor, object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) { cam.busy = false; if (alive) f.shot(file) else file.delete() }
+                override fun onError(e: ImageCaptureException) { file.delete(); cam.busy = false; cam.error = ""; f.a.say("That photo did not take. Try once more.") }
+            })
+        }
+        onDispose { alive = false; cam.ready = false; cam.busy = false; cam.fire = {}; if (future.isDone) runCatching { future.get().unbind(preview, cam.capture) } }
+    }
+    AndroidView({ view }, Modifier.fillMaxSize())
+}
+
+/* ---------- talking, and what becomes of it ---------- */
+private class Word(val text: String, val made: TextLayoutResult) { var x = Float.NaN; var y = 0f; var tx = 0f; var ty = 0f; var row = 0 }
+@Composable fun TalkPage(f: Flow) {
+    val st = f.st; val m = st.m; val c = f.c; val on = { s: Stage -> s.s == "talk" || s.s == "call" }
+    Kid(st, "t-shade", 0, Modifier.at(0f, 260f).box(390f, 270f), on = { it.s == "talk" }) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(40, 14, 40, 0), .4f to Color(40, 14, 40, 107), 1f to Color(40, 14, 40, 0)))) }
+    Kid(st, "t-night", 0, Modifier.at(0f, 240f).box(390f, 300f), on = { it.s == "call" }) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(5, 10, 34, 0), .4f to Color(5, 10, 34, 128), 1f to Color(5, 10, 34, 0)))) }
+    val measurer = rememberTextMeasurer(256); val unit = remember { Density(1f, 1f) }; val k = min(LocalText.current, 1.3f)
+    val list = remember { ArrayList<Word>() }; val line = 30f * k; val clean = remember { intArrayOf(0) }
+    val text = if (on(st) || st.s == "write") (c.state.said + " " + c.state.forming).trim() else ""
+    remember(text, k) {
+        val parts = if (text.isEmpty()) emptyList() else text.split(Regex("\\s+")); val gap = 4.1f * k
+        for (i in parts.indices) if (list.getOrNull(i)?.text != parts[i]) { val w = Word(parts[i], measurer.measure(parts[i], style(22f * k, line, track = -.015f), maxLines = 1, softWrap = false, density = unit)); if (i < list.size) { w.x = list[i].x; w.y = list[i].y; list[i] = w } else list += w }
+        while (list.size > parts.size) { m.forget("word${list.size - 1}"); list.removeAt(list.size - 1) }
+        var from = 0; var row = 0
+        while (from < list.size) {
+            var to = from; var wide = 0f
+            while (to < list.size) { val w = list[to].made.size.width; if (to > from && wide + gap + w > 334) break; wide += (if (to > from) gap else 0f) + w; to++ }
+            var x = 195 - wide / 2; for (i in from until to) { list[i].tx = x; list[i].row = row; x += list[i].made.size.width + gap }
+            from = to; row++
+        }
+        val rows = row; for (w in list) w.ty = 310f + line * (w.row - max(0, rows - 5)); clean[0] = max(0, rows - 5); rows
+    }
+    LaunchedEffect(list.size, text) { list.indices.filter { !m.knows("word$it") }.forEachIndexed { n, i -> m.jump("word$i", 0f); m.to("word$i", 1f, 9f, 1f, min(.9f, .05f * n)) } }
+    val tags = remember(st.s == "write", c.state.said, c.state.bucketName, k) { if (st.s != "write") emptyList() else noticed(c.state).map { measurer.measure(it.first, style(it.second * k, it.second * 1.3f * k, track = -.02f), maxLines = 1, softWrap = false, density = unit) } }
+    val before = remember { doubleArrayOf(0.0) }
+    if (list.isNotEmpty() || tags.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
+        m.beat; val t = m.t; val dt = (t - before[0]).toFloat().coerceIn(0f, .1f); before[0] = t; val near = if (st.still) 1f else 1 - exp(-dt * 11)
+        val quiet = 1 - .24f * m["hz"].coerceIn(0f, 1f); val fell = f.fell; val low = clean[0]
+        scale(density, density, Offset.Zero) {
+            for ((i, w) in list.withIndex()) {
+                if (w.x.isNaN()) { w.x = w.tx; w.y = w.ty } else { w.x += (w.tx - w.x) * near; w.y += (w.ty - w.y) * near }
+                if (w.row < low - 1) continue
+                val inn = m["word$i"]; var a = inn * quiet * ((w.y - 310 + line * .6f) / (line * .6f)).coerceIn(0f, 1f); var y = w.y + (1 - inn) * 10; var s = 1f
+                if (fell >= 0) { val u = ((t - fell - .1 - ((i * 53) % 640) / 900.0) / 1.05).toFloat().coerceIn(0f, 1f); val e = u * u * u; a *= 1 - max(0f, (u - .7f) / .3f); y += e * (250 - (i % 9) * 6); s = 1 - .55f * e; if (st.still) a = 0f }
+                if (a > .01f) translate(w.x, y) { scale(s, s, Offset(w.made.size.width / 2f, line / 2)) { drawText(w.made, alpha = a.coerceIn(0f, 1f)) } }
+            }
+            if (f.tags >= 0 && st.s == "write") for ((i, made) in tags.withIndex()) {
+                val u = ((t - f.tags - i * .24) / 2.1).toFloat(); if (u !in 0f..1f) continue
+                val a = if (u < .35f) 1 - (1 - u / .35f).let { it * it * it } else if (u > .86f) (1 - u) / .14f else 1f
+                translate(min(TAG[i * 2], 374f - made.size.width), TAG[i * 2 + 1] + (1 - a.coerceIn(0f, 1f)).let { if (u < .35f) it * 70 else 0f } - u * 14) { drawText(made, alpha = a.coerceIn(0f, 1f)) }
+            }
+        }
+    }
+    Kid(st, "t-first", 2, Modifier.at(28f, 310f).width(334.dp), on = { on(it) && (it.c.state.said + it.c.state.forming).isBlank() && (it.c.state.recording || it.c.state.finishing) }) { T(if (st.hold) "Take your time." else "Go on, I’m listening.", 22f, 30f, Modifier.fillMaxWidth(), color = DIM, track = -.015f, align = TextAlign.Center) }
+    Kid(st, "t-type", 3, on = on) { Round(Icon.Pen, "Write it instead", 16f) { f.type() } }
+    Kid(st, "t-stop", 1, Modifier.at(28f, 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
+    Kid(st, "w-slow", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && it.c.state.slow }) { Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
+        T("This one is taking longer. It carries on by itself, and the letter will wait in Drafts.", 22f, 31f, track = -.015f, align = TextAlign.Center); Pill("Leave it to finish") { f.close() } } }
+    Kid(st, "w-wait", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && !it.c.state.slow && f.late }) { T("Writing it down…", 22f, 31f, Modifier.fillMaxWidth(), color = DIM, align = TextAlign.Center) }
+}
+private val TAG = floatArrayOf(36f, 190f, 196f, 262f, 64f, 344f, 132f, 424f)
+/** Up to four things Rosit really has, each in the place of the design: never something it only imagined. */
+internal fun noticed(s: Create): List<Pair<String, Float>> {
+    val names = Regex("""(?<=[\p{Ll},] )\p{Lu}[\p{Ll}]{2,14}""").findAll(s.said).map { it.value }.distinct().firstOrNull()
+    val long = s.said.split(Regex("[^\\p{L}\\p{M}’']+")).filter { it.length in 5..14 }.maxByOrNull { it.length }
+    val at = java.time.Instant.ofEpochMilli(s.draft.eventDate).atZone(java.time.ZoneId.systemDefault())
+    return listOf((plainTitle(s.said).let { if (it.length > 22) it.take(22).substringBeforeLast(' ') else it }.ifBlank { if (s.photos.size == 1) "One photo" else "${s.photos.size} photos" }) to 28f,
+        (names ?: long ?: "Your voice").replaceFirstChar(Char::uppercase) to 34f, clock(at.hour * 60 + at.minute) to 26f, (s.bucketName?.let { "Into ${it.take(16)}" } ?: "Dear Diary") to 30f)
+}
+
+/* ---------- reading it back ---------- */
+@Composable fun ReadPage(f: Flow) {
+    val st = f.st; val c = f.c; val on = { s: Stage -> s.s == "read" }; val s = held(st.s == "read" || st.s == "file", c.state); val context = LocalContext.current
+    val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density; val low = if (keys > 0) max(110f, st.h + st.foot - keys - 356 - 10) else 210f + min(0f, st.dy).coerceAtLeast(-60f)
+    Kid(st, "r-close", 0, on = on) { Round(Icon.Close, "Leave it in Drafts", 326f) { f.close() } }
+    Kid(st, "r-photos", 2, on = on) {
+        if (s.photos.isEmpty() && st.chosen.isEmpty()) Tap(null, { if (f.quick) f.camera() else { f.recent(); f.a.go("pick") } }, Modifier.at(40f, 128f).box(124f, 154f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Photo, 28f); T("Add a photo", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
+        else Tap(max(s.photos.size, st.chosen.size).let { if (it == 1) "1 photo. Change it" else "$it photos. Change them" }, { if (f.quick) f.camera() else { f.recent(); f.a.go("pick") } }, Modifier.at(36f, 122f).box(318f, 168f), RoundedCornerShape(24.dp), give = false) {
+            if (st.chosen.size > 4) Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).background(Color(7, 10, 30, 190), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { T("+${st.chosen.size - 4}", 15f, 22f, most = 1.2f) } }
+    }
+    val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+    if (!f.quick) Kid(st, "r-title", 4, Modifier.at(36f, 304f).width(318.dp), on = on) { Write(s.draft.title.orEmpty(), { c.edit(title = it.replace("\n", " ").take(120)) }, "Give it a name", Modifier.fillMaxWidth(), fits(s.draft.title), 42f, 600, single = true, track = -.02f, options = sentence) }
+    val top = if (f.quick) 304f else 356f
+    val waiting = s.voice != null && s.said.isBlank() && s.draft.story.isNullOrBlank() && f.mute && !f.quick
+    Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top), on = on) { Write(s.draft.story.orEmpty(), { c.edit(letter = it) }, if (f.quick) "Say a few words about it" else "Dear Diary,", Modifier.fillMaxSize(), options = sentence) }
+    Kid(st, "r-voice", 5, Modifier.at(36f, 408f).width(318.dp), on = { on(it) && waiting && keys == 0f }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val file = remember(s.voice) { s.voice?.let(c::file) }; val signed = remember(st.s) { SharedAccount(context).currentUser != null }
+            var pack by remember { mutableStateOf(Hearing.State.Checking) }; LaunchedEffect(waiting, f.listening) { if (waiting && !f.listening) pack = Hearing.phone.state() }
+            val online = !BuildConfig.DEBUG && signed && (file?.length() ?: 0) <= LONGEST_ONLINE; val fetch = pack == Hearing.State.CanDownload || pack == Hearing.State.Downloading
+            T(when { f.fetching != null -> "${f.fetching}. Your voice is safe in this draft."; f.listening -> "Listening to your recording. It stays in this draft."; pack == Hearing.State.Checking -> "Your voice is kept."
+                fetch -> "Your voice is kept. To turn it into words, this phone needs a speech pack from Google. It downloads once."
+                pack == Hearing.State.Ready -> "Your voice is kept, but no words came out of it. Try again, or write them above."
+                online -> "Your voice is kept, but this phone could not turn it into words. It can be sent once, through Cloudflare to Groq. If Groq fails, Deepgram may receive it."
+                else -> "Your voice is kept, but this phone could not turn it into words. Write them above, or keep it as it is." }, 16f, 24f, weight = 500, color = NIGHT_META, most = 1.25f)
+            if (!f.listening) when { fetch -> Pill("Get it and write my words", fill = Color.White.copy(alpha = .14f)) { f.hear() }
+                pack == Hearing.State.Ready -> Pill("Listen again", fill = Color.White.copy(alpha = .14f)) { f.hear() }
+                pack == Hearing.State.Missing && online -> Pill("Send it once", fill = Color.White.copy(alpha = .14f)) { f.transcribe() } }
+        }
+    }
+    val at = java.time.Instant.ofEpochMilli(s.draft.eventDate).atZone(java.time.ZoneId.systemDefault())
+    Kid(st, "r-meta", 8, Modifier.at(36f, 590f + min(0f, st.dy).coerceAtLeast(-60f)).width(318.dp), on = { on(it) && keys == 0f }) { T(whenText(at) + if (s.voice != null) ", with your voice." else ".", 16f, 24f, color = NIGHT_META, lines = 1, most = 1.2f) }
+    if (!f.quick) Kid(st, "r-bucket", 4, Modifier.at(36f, 628f + min(0f, st.dy)), on = { on(it) && keys == 0f }) { Tap("Bucket: ${s.bucketName ?: "none"}. Change it", { f.a.go("file") }, Modifier.height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(s.bucketName?.take(24) ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } }
+    Kid(st, "r-again", 9, Modifier.at(20f, 744f + st.dy), on = on) { Tap(null, { if (f.quick) f.camera() else f.talk() }, Modifier.box(126f, 60f), RoundedCornerShape(30.dp), enabled = !s.saving) { T(if (f.quick) "Another photo" else if (s.voice == null && s.said.isBlank()) "Say it" else "Say it again", 18f, 26f, lines = 1, most = 1f) } }
+}
+
+@Composable fun FilePage(f: Flow) {
+    val st = f.st; val c = f.c; val a = f.a; val on = { s: Stage -> s.s == "file" }; val moving = held(st.s == "file", st.id)?.let { st.mem(it) }
+    var name by remember(st.s) { mutableStateOf("") }; val calm = LocalCalm.current
+    fun pick(b: com.peterish8.rosit.data.BucketEntity?, new: String?) { if (moving != null) { if (b != null || new != null) a.move(moving, b, new) } else c.choose(b, new); st.m.later(if (calm) 0.0 else .28) { if (st.s == "file") a.back() } }
+    Kid(st, "f-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
+    Kid(st, "f-title", 1, Modifier.at(36f, 362f).width(318.dp), on = on) { T("Which bucket?", 18f, 26f, color = NIGHT_META, most = 1.3f) }
+    if (moving != null) Kid(st, "f-which", 1, Modifier.at(36f, 240f).width(318.dp), on = on) { T(moving.title, 33f, 42f, track = -.02f, lines = 2, most = 1.1f) }
+    Kid(st, "f-list", 2, Modifier.at(36f, 398f).box(318f, 412f + st.dy), on = on) {
+        Column(Modifier.fillMaxSize().verticalScroll(st.scroll("file"))) {
+            @Composable fun row(text: String, chosen: Boolean, go: () -> Unit) = Tap(null, go, Modifier.fillMaxWidth().height(72.dp), RoundedCornerShape(20.dp), give = false, chosen = chosen, align = Alignment.CenterStart) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { T(text, 28f, 36f, Modifier.weight(1f), track = -.02f, lines = 1, most = 1.15f); if (chosen) Glyph(Icon.Check, 28f) } }
+            val fresh = if (moving == null) c.state.newBucket else null
+            if (fresh != null) row(fresh, true) { pick(null, fresh) }
+            a.library.buckets.forEach { b -> row(b.name, if (moving != null) moving.buckets.any { it.id == b.id } else c.state.bucket?.id == b.id) { pick(b, null) } }
+            if (moving == null) row("No bucket", c.state.bucketName == null) { pick(null, null) }
+            Row(Modifier.fillMaxWidth().height(72.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Write(name, { name = it.take(40) }, "A new bucket", Modifier.weight(1f), 28f, 36f, 600, single = true, track = -.02f, options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                if (name.isNotBlank()) Tap("Use this bucket", { pick(null, name.trim()) }, Modifier.size(48.dp), fill = Color.White) { Glyph(Icon.Check, 24f, NIGHT_INK) }
+            }
+        }
+    }
+}
+
+/* ---------- the nightly call ---------- */
+@Composable fun AddPage(f: Flow) {
+    val st = f.st; val on = { s: Stage -> s.s == "add" }; val glass = Color.White.copy(alpha = .14f); val has = st.chosen.isNotEmpty() || st.offered != null
+    Kid(st, "a-title", 1, Modifier.at(24f, 92f).width(342.dp), on = on) { T("Photos from today?", 35f, 44f, track = -.025f, most = 1.05f) }
+    Kid(st, "a-sub", 2, Modifier.at(24f, 142f).width(342.dp), on = on) { T(if (st.offered != null) "Rosit found one. None is fine too." else "None is fine too.", 17f, 26f, weight = 400, color = SOFT, most = 1.25f) }
+    Kid(st, "a-found", 3, on = on) {
+        if (has) { val picked = st.chosen.isNotEmpty(); Tap("The latest photo", { f.found() }, Modifier.at(30f, 210f).box(160f, 202f), RoundedCornerShape(28.dp), give = false) { if (picked) Box(Modifier.align(Alignment.TopEnd).offset((-14).dp, 14.dp).size(32.dp).background(Color.White, CircleShape), Alignment.Center) { if (st.chosen.size > 1) T("${st.chosen.size}", 16f, 22f, color = NIGHT_INK) else Glyph(Icon.Check, 20f, NIGHT_INK) } } }
+        else if (!f.canSee()) Tap(null, { f.askPhotos() }, Modifier.at(30f, 210f).box(160f, 202f), RoundedCornerShape(28.dp), glass) { T("Let Rosit look for today’s photo", 17f, 24f, Modifier.padding(horizontal = 18.dp), align = TextAlign.Center, most = 1.2f) }
+        else Box(Modifier.at(30f, 210f).box(160f, 202f).background(Color.White.copy(alpha = .07f), RoundedCornerShape(28.dp)), Alignment.Center) { T("Nothing from today yet", 17f, 24f, Modifier.padding(horizontal = 18.dp), color = DIM, align = TextAlign.Center, most = 1.2f) }
+    }
+    Kid(st, "a-more", 4, Modifier.at(200f, 210f), on = on) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((text, icon, go) in listOf(Triple("Gallery", Icon.Photo) { f.openGallery() }, Triple("Camera", Icon.Camera) { f.camera() })) Tap(null, go, Modifier.box(160f, 97f), RoundedCornerShape(28.dp), glass) { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, 26f); T(text, 17f, 24f, lines = 1, most = 1.2f) } } } }
+}
+
+@Composable fun CallPages(f: Flow, prefs: V2Prefs, nightly: (Boolean) -> Unit) {
+    val st = f.st; val a = f.a; val context = LocalContext.current; val on = { s: Stage -> s.s == "calltime" }; val white = Color.White.copy(alpha = .86f)
+    fun move(start: Boolean, by: Int) { val (from, until) = shiftWindow(prefs.from, prefs.until, start, by); NightCall.set(context, prefs.nightly, from, until) }
+    Kid(st, "n-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
+    Kid(st, "n-title", 1, Modifier.at(24f, 116f).width(326.dp), on = on) { T(quiet("*One call a night, so* today gets told."), 35f, 43f, track = -.025f, most = 1f) }
+    Kid(st, "n-text", 2, Modifier.at(24f, 218f).width(330.dp), on = on) { T("It rings once, somewhere in that ${lengthText(prefs.until - prefs.from)}. Nobody is on the other side. You talk, you hang up.", 17f, 26f, weight = 400, color = white, most = 1.12f) }
+    Kid(st, "n-on", 3, Modifier.at(24f, 312f), on = on) { Tap(null, { nightly(!prefs.nightly) }, Modifier.height(48.dp), RoundedCornerShape(24.dp), give = false, switch = prefs.nightly) { Row(Modifier.padding(end = 12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Switch(prefs.nightly, NIGHT_INK); T(if (prefs.nightly) "Ringing tonight".takeIf { prefs.callAt > 0 && java.time.Instant.ofEpochMilli(prefs.callAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == java.time.LocalDate.now() } ?: "Every night" else "Not ringing", 18f, 26f, lines = 1, most = 1.25f) } } }
+    Kid(st, "n-time", 4, Modifier.at(24f, 382f), on = on) { Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { for (start in listOf(true, false)) Column(Modifier.width(162.dp)) {
+        val name = if (start) "From" else "Until"; T(name, 17f, 24f, weight = 400, color = white, most = 1.25f)
+        Tap("$name, later", { move(start, 15) }, Modifier.offset((-33).dp).box(92f, 48f), RoundedCornerShape(24.dp)) { Glyph(Icon.Up, 26f) }
+        T(clock(if (start) prefs.from else prefs.until), 34f, 42f, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, track = -.025f, lines = 1, tabular = true, most = 1.05f)
+        Tap("$name, earlier", { move(start, -15) }, Modifier.offset((-33).dp).box(92f, 48f), RoundedCornerShape(24.dp)) { Glyph(Icon.Down, 26f) }
+    } } }
+    Kid(st, "n-note", 5, Modifier.at(24f, 676f + st.dy).width(342.dp), on = { on(it) && prefs.nightly && NightCall.blocked(context) != null }) { T(NightCall.blocked(context).orEmpty(), 16f, 23f, weight = 500, color = Color(0xFFFFD9A0), most = 1.2f) }
+
+    Kid(st, "g-title", 1, Modifier.at(24f, 112f).width(342.dp), on = { it.s == "ring" }) { T("How was today?", 38f, 46f, Modifier.fillMaxWidth(), track = -.025f, align = TextAlign.Center, most = 1.05f) }
+    Kid(st, "g-sub", 3, Modifier.at(24f, 164f).width(342.dp), on = { it.s == "ring" }) { T("Your nightly call", 18f, 26f, Modifier.fillMaxWidth(), weight = 400, color = Color.White.copy(alpha = .84f), align = TextAlign.Center) }
+    Kid(st, "g-later", 6, Modifier.at(0f, 766f + st.dy).width(390.dp), on = { it.s == "ring" }) { Pill("In ten minutes", Modifier.align(Alignment.Center), size = 18f) { f.later(Again(LocalTime.now().toSecondOfDay() / 60 + 10)) } }
+    Kid(st, "g-skip", 0, on = { it.s == "ring" }) { Round(Icon.Close, "Not tonight", 326f) { NightCall.answered(context); a.back() } }
+
+    Kid(st, "o-title", 1, Modifier.at(32f, 190f).width(326.dp), on = { it.s == "later" }) { val again = st.again; T("Okay. " + if (again?.tomorrow == true) "I will ring tomorrow night." else "I will ring again at ${clock(again?.at ?: 0)}.", 38f, 47f, Modifier.fillMaxWidth(), track = -.025f, align = TextAlign.Center, most = 1.05f) }
+    Kid(st, "o-now", 4, Modifier.at(0f, 680f + st.dy).width(390.dp), on = { it.s == "later" }) { Pill("Ring me now instead", Modifier.align(Alignment.Center)) { f.ring() } }
+}

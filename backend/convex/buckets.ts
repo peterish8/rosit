@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { requirePass } from "./door";
 import { paginationOptsValidator } from "convex/server";
 
 export const create = mutation({
@@ -7,6 +8,7 @@ export const create = mutation({
   handler: async (ctx, { name, operationId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const clean = name.trim();
     if (!clean || clean.length > 80) throw new ConvexError("Invalid bucket name");
     if (operationId !== undefined) {
@@ -28,6 +30,7 @@ export const listMine = query({
   handler: async (ctx, { paginationOpts }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const memberships = await ctx.db.query("members").withIndex("by_subject", q => q.eq("subject", identity.tokenIdentifier)).paginate(paginationOpts);
     const page = await Promise.all(memberships.page.map(async m => ({ role: m.role, bucket: await ctx.db.get(m.bucketId) })));
     return { ...memberships, page };
@@ -39,6 +42,7 @@ export const listMembers = query({
   handler: async (ctx, { bucketId, paginationOpts }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (!member) throw new ConvexError("Access denied");
     const result = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId)).paginate(paginationOpts);

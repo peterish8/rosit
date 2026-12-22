@@ -1,20 +1,36 @@
-# Android update releases
+# Making a release
 
-Pushes to `main` run Android validation. Run **Publish Android update** manually from `main` to build and inspect a production candidate. Enable **Publish the verified production APK to GitHub Releases** after checking the candidate on a device and verifying the production backend.
+The order matters. Each step protects memories already on people's phones.
 
-Use [Latest release](https://github.com/peterish8/rosit/releases/latest) for the current stable build. See the [release verification record](docs/release/VERIFICATION.md) for past signing evidence and outstanding checks. Before publishing Quick Camera, verify successful spoken dictation on a physical phone and check that an in-place production-signed upgrade preserves the seeded library and its unfinished drafts.
+1. **Merge to `main`.** "Android checks" and "Shared backend checks" must pass. Merging publishes nothing.
+2. **Choose the version.** `appVersionCode` and `appVersionName` in `app/build.gradle.kts` must be higher than the [latest release](https://github.com/peterish8/rosit/releases/latest). Otherwise the workflow picks the next number itself.
+3. **Deploy the server first** if the app needs it. Published versions must keep working.
+4. **Build:** `gh workflow run release.yml --ref main -f publish=false`. It lints, tests, builds and signs, then stores `rosit.apk` and `rosit.apk.sha256` as an artifact.
+5. **Check the file:** checksum, package `com.peterish8.rosit`, version, and signer SHA-256 `68d6c0aa366ce74dfa88391486bd945462f791f17398584c94b251748c4b30f2`.
+6. **Test the upgrade.** Install the published version, add made-up memories, a draft, a bucket and a lock, then install this file over it. Nothing may be missing.
+7. **Publish that same file:**
 
-Build a test APK from PowerShell at the repository root:
+   ```powershell
+   gh release create v<version> rosit.apk rosit.apk.sha256 -R peterish8/rosit --target <commit> --title "rosit <version> (<code>)" --notes-file <file> --draft
+   ```
+   ```powershell
+   gh release edit v<version> -R peterish8/rosit --draft=false --latest
+   ```
 
-```powershell
-./gradlew.bat --no-daemon assembleDebug
-Get-FileHash app/build/outputs/apk/debug/app-debug.apk -Algorithm SHA256
-```
+8. **Check what people get.** Download the public file, compare the checksum, and update once through Settings.
+9. **Write it down** in [docs/release/VERIFICATION.md](docs/release/VERIFICATION.md), including what was not tested.
 
-The test APK is signed by the local Android debug key at `$env:USERPROFILE\.android\debug.keystore`. GitHub releases 1.1.0 through 1.3.0 use that test certificate. The original production key signs v1.0.0 and the production update line. Android requires the installed version and its update to share a signer.
+Do not run the workflow with `publish=true`. It builds a new file, which would not be the one you tested.
 
-The test build targets development Convex and media Worker deployments. The build embeds the public origins. Keep the B2 application key in the Worker and configure a dedicated private bucket for production.
+Release notes are shown inside the app. Follow the notes rule for shared features in [AGENTS.md](AGENTS.md).
 
-The app checks the latest GitHub Release from **Settings → App updates**, verifies the published checksum if advertised, and checks the APK signer before opening Android’s installer. To move from the 1.1–1.3 test line to the production signer, export an encrypted library archive from **Settings → Backup and restore**. Keep the `.rosit` file and recovery password, and verify that the archive restores on a spare device before uninstalling the test build.
+## What the workflow needs
 
-`.github/workflows/release.yml` reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS` from Actions secrets. It verifies the resulting APK against the `ANDROID_SIGNER_SHA256` repository variable. Set `SHARED_CONVEX_URL` and `SHARED_WORKER_URL` to the production origins, and register the production certificate SHA-1 for the Android OAuth client in the same Google project as the configured web client. Before publication, check sign-in, membership changes, photo and voice playback, the storage cleanup schedule, and an install or upgrade from the resulting APK.
+- Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`
+- Variables: `ANDROID_SIGNER_SHA256`, `SHARED_CONVEX_URL`, `SHARED_WORKER_URL` (production addresses)
+
+It stops if one is missing, if the addresses are development ones, or if the signer, version or package is wrong. Google sign-in also needs the production certificate's SHA-1 registered for the Android OAuth client.
+
+## Old test versions
+
+1.1.0 to 1.3.2 were signed with a test key. Android refuses to update them to the production app. Export an encrypted backup, check that it restores, and only then reinstall.

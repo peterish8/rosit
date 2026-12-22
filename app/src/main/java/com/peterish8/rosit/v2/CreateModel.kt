@@ -1,0 +1,328 @@
+package com.peterish8.rosit.v2
+
+import android.app.Application
+import android.content.Context
+import android.media.ExifInterface
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.label.ImageLabeling
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.peterish8.rosit.data.BucketEntity
+import com.peterish8.rosit.data.LibraryFolderBackup
+import com.peterish8.rosit.data.MemoryDraft
+import com.peterish8.rosit.data.PrivateMediaStore
+import com.peterish8.rosit.data.RositData
+import com.peterish8.rosit.data.StagedMedia
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+const val MOST_PHOTOS = 20
+
+data class Create(
+    val draft: MemoryDraft, val call: Boolean = false, val adding: Int = 0, val problem: String? = null,
+    val said: String = "", val forming: String = "", val recording: Boolean = false, val held: Boolean = false, val finishing: Boolean = false,
+    val slow: Boolean = false, val saving: Boolean = false, val kept: Boolean = false, val bucket: BucketEntity? = null, val newBucket: String? = null, val chosen: Boolean = false, val savedAt: Long = 0,
+) {
+    val photos get() = draft.media.filter { it.mimeType.startsWith("image/") }
+    val voice get() = draft.media.firstOrNull { it.mimeType.startsWith("audio/") }
+    val empty get() = draft.media.isEmpty() && listOf(draft.title, draft.story, draft.body, draft.transcript).all { it.isNullOrBlank() }
+    val bucketName get() = bucket?.name ?: newBucket
+}
+
+/** Makes one memory. From the first photo or word on, everything is also in a draft on disk. */
+class CreateModel(application: Application, private val handle: SavedStateHandle) : AndroidViewModel(application) {
+    private val db by lazy { RositData.database(application) }
+    private val repo by lazy { RositData.repository(application) }
+    private val media = PrivateMediaStore(application)
+    var state by mutableStateOf(Create(MemoryDraft())); private set
+    var level by mutableFloatStateOf(0f); private set
+    var seconds by mutableFloatStateOf(0f); private set
+    private var capture: VoiceCapture? = null
+    private var autosave: Job? = null
+    private var writing: Job? = null
+    private val disk = Mutex()
+    val ready = CompletableDeferred<Unit>()
+
+    /** Android may have ended the app in the background: pick the same draft up again. Only called once the lock is open. */
+    fun resume() {
+        if (resumed) return
+        resumed = true
+        val id = handle.get<String>("draft")?.takeUnless { handle.get<Boolean>("captureOnly") == true || it == state.draft.id }
+        if (id == null) ready.complete(Unit) else viewModelScope.launch { open(id); ready.complete(Unit) }
+    }
+    private var resumed = false
+
+    /** The screen's name for each photo it handed over, and what it became in the draft. */
+    val origin = mutableStateMapOf<String, StagedMedia>()
+    private val inOrder = Mutex()
+
+    fun begin(call: Boolean = false) { leave(); origin.clear(); state = Create(MemoryDraft(), call = call); remember() }
+
+    suspend fun open(id: String): Boolean {
+        val draft = runCatching { repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft }.getOrNull() ?: return false
+        val bucket = draft.bucketIds.firstOrNull()?.let { b -> repo.buckets().firstOrNull { it.id == b } }
+        leave(); origin.clear()
+        val editable=if(draft.story==null && !draft.body.isNullOrBlank()) draft.copy(story=draft.body,body=null) else draft
+        state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis())
+        remember()
+        val job = db.v2Dao().job(id)
+        if (job?.state == LetterJobs.WORKING) await(id) else suggest()
+        return true
+    }
+    private fun remember() { handle["draft"] = state.draft.id }
+
+    private fun set(now: Boolean = false, change: (Create) -> Create) {
+        state = change(state)
+        autosave?.cancel()
+        autosave = viewModelScope.launch { if (!now) delay(350); store() }
+    }
+
+    /** Returns false, with a message on screen, when the phone would not take it. */
+    suspend fun store(): Boolean = disk.withLock {
+        val s = state
+        // While a letter is being written the draft belongs to the job.
+        if (s.kept || writing?.isActive == true) return true
+        try {
+            withContext(NonCancellable) {
+                val draft = s.draft.copy(transcript = s.said.ifBlank { null }, bucketIds = setOfNotNull(s.bucket?.id))
+                if (s.empty && s.said.isBlank()) repo.deleteDraft(draft.id) else repo.saveDraft(draft)
+                state = state.copy(draft = state.draft.copy(transcript = draft.transcript), savedAt = System.currentTimeMillis())
+            }
+            true
+        } catch (e: Exception) { state = state.copy(problem = plainProblem(e)); false }
+    }
+    fun flush() { if (state.recording) hold(true); autosave?.cancel(); viewModelScope.launch(NonCancellable) { store() } }
+    fun calm() { state = state.copy(problem = null) }
+
+    /* ---------- photos ---------- */
+    fun add(uris: List<Uri>, keys: List<String> = uris.map(Uri::toString)) {
+        val room = MOST_PHOTOS - state.photos.size - state.adding
+        if (uris.size > room) state = state.copy(problem = "One memory holds $MOST_PHOTOS photos. The first ${maxOf(0, room)} were added.")
+        uris.take(maxOf(0, room)).forEachIndexed { i, uri -> stage(uri, null, keys[i]) }
+    }
+    fun add(file: File, key: String = file.name) { if (state.photos.size+state.adding < MOST_PHOTOS) stage(Uri.fromFile(file), file, key) else { file.delete(); state = state.copy(problem = "One memory holds $MOST_PHOTOS photos.") } }
+
+    private fun stage(uri: Uri, temporary: File?, key: String) = viewModelScope.launch {
+        val into = state.draft.id
+        state = state.copy(adding = state.adding + 1)
+        // One at a time, so the photos stay in the order they were picked.
+        inOrder.withLock { try {
+            val item = media.stage(getApplication<Application>().contentResolver, uri, temporary?.let { "image/jpeg" })
+            val file = media.stagedFile(item.stagingId)
+            if (!item.mimeType.startsWith("image/") || !opens(file)) { file.delete(); error("Unsupported media type") }
+            val same = state.draft.media.firstOrNull { it.sha256 == item.sha256 }
+            if (state.draft.id != into) file.delete()
+            else if (same != null) { file.delete(); origin[key] = same }
+            else {
+                origin[key] = item
+                val taken = if (state.photos.isEmpty() && temporary == null) takenAt(file) else null
+                set(now = true) { it.copy(draft = it.draft.copy(media = it.draft.media + item, eventDate = taken ?: it.draft.eventDate)) }
+                suggest()
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(problem = plainProblem(e)) } finally {
+            temporary?.delete()
+            if (state.draft.id == into) state = state.copy(adding = state.adding - 1)
+        } }
+    }
+    fun drop(item: StagedMedia) = set { it.copy(draft = it.draft.copy(media = it.draft.media - item)) }
+    fun putBack(item: StagedMedia, at: Int) = set { s -> s.copy(draft = s.draft.copy(media = s.draft.media.toMutableList().apply { if (item !in this) add(at.coerceIn(0, size), item) })) }
+    fun file(item: StagedMedia): File = media.stagedFile(item.stagingId)
+
+    /* ---------- talking ---------- */
+    fun talk() {
+        if (state.recording) return
+        capture?.abandon()
+        level = 0f; seconds = 0f
+        state = state.copy(said = "", forming = "", recording = true, held = false, problem = null)
+        capture = VoiceCapture(getApplication(), voiceFile(getApplication(), state.draft.id).apply { delete() },
+            onWords = { settled, forming -> if (state.recording || state.finishing) { val fresh = settled != state.said; state = state.copy(said = settled, forming = forming); if (fresh) set { it } } },
+            onLevel = { l, s -> level = l; if (s >= 0) seconds = s },
+            onStopped = { text -> state = state.copy(recording = false, held = false, problem = text); viewModelScope.launch { keepVoice(); store() } })
+        try { capture!!.start() } catch (e: Exception) { capture = null; state = state.copy(recording = false, problem = "The microphone is busy or not available. You can write it instead.") }
+    }
+    /** Words came out of the last recording, but the phone stopped listening before it ended. */
+    var cut = false; private set
+    fun hold(value: Boolean) { capture?.pause(value); state = state.copy(held = value) }
+
+    /** The voice is safely in the draft before [then] runs. */
+    fun doneTalking(then: (heard: Boolean) -> Unit) {
+        if (state.finishing) return
+        state = state.copy(finishing = true)
+        val current = capture; cut = false
+        val finish: (String) -> Unit = { words ->
+            cut = current?.cut == true; capture = null
+            viewModelScope.launch {
+                state = state.copy(recording = false, held = false, said = words.trim(), forming = "")
+                keepVoice()
+                store()
+                state = state.copy(finishing = false)
+                then(state.said.isNotBlank())
+            }
+        }
+        if (current == null) finish(state.said) else current.stop(finish)
+    }
+
+    private suspend fun keepVoice() {
+        val file = voiceFile(getApplication(), state.draft.id)
+        if (file.length() < WavFile.HEADER + WavFile.BYTES_PER_SECOND / 2) { file.delete(); return }
+        try {
+            val item = media.stage(getApplication<Application>().contentResolver, Uri.fromFile(file), "audio/wav")
+            val saved = state.draft.copy(media = state.draft.media.filterNot { it.mimeType.startsWith("audio/") } + item)
+            repo.saveDraft(saved.copy(transcript = state.said.ifBlank { null }))
+            state = state.copy(draft = saved)
+            file.delete()
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(problem = plainProblem(e)) }
+    }
+
+    /* ---------- the letter ---------- */
+    fun write(voice: Int, online: Boolean = false, then: () -> Unit = {}) {
+        if (writing?.isActive == true) return
+        state = state.copy(slow = false, draft = state.draft.copy(title = null, story = null))
+        viewModelScope.launch {
+            autosave?.cancel()
+            if (!store()) return@launch
+            val id = state.draft.id
+            try { LetterJobs.start(getApplication(), id, voice, online) } catch (e: Exception) {
+                state=state.copy(problem="Could not write the letter. Your words are in Drafts.")
+                return@launch
+            }
+            await(id)
+            writing?.join()
+            if (state.draft.id == id) then()
+        }
+    }
+
+    private fun await(id: String) {
+        writing = viewModelScope.launch {
+            val slow = launch { delay(LetterJobs.SLOW_AFTER_MS); if (state.draft.id == id) state = state.copy(slow = true) }
+            val job = db.v2Dao().watchJobs().first { all -> all.none { it.draftId == id && it.state == LetterJobs.WORKING } }.firstOrNull { it.draftId == id }
+            slow.cancel()
+            if (state.draft.id != id) return@launch
+            val written = repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft
+            state = if (written?.story != null) state.copy(slow = false, draft = state.draft.copy(title = written.title, story = written.story))
+            else plainLetter(state.said, 0).let { state.copy(slow = false, problem = job?.message, draft = state.draft.copy(title = it.title.ifBlank { null }, story = it.body.ifBlank { null })) }
+        }
+        viewModelScope.launch { writing?.join(); if (state.draft.id == id && !state.saving && !state.kept) { store(); suggest() } }
+    }
+    fun acceptTranscript(id: String, stagingId: String, words: String, whole: Boolean = false): Boolean {
+        if(state.draft.id != id || state.voice?.stagingId != stagingId || state.said.isNotBlank() && !(whole && words.length > state.said.length) ||
+            state.recording || state.finishing || state.saving || state.kept || !state.draft.story.isNullOrBlank()) return false
+        set(now=true) { it.copy(said=words) }
+        return true
+    }
+
+    fun prepareWords() {
+        if(state.draft.story.isNullOrBlank() || state.said.isNotBlank()) return
+        set(now=true) { it.copy(said=it.draft.story.orEmpty(), draft=it.draft.copy(story=null)) }
+    }
+    fun edit(title: String = state.draft.title.orEmpty(), letter: String = state.draft.story.orEmpty()) = set { it.copy(draft = it.draft.copy(title = title.ifEmpty { null }, story = letter.ifEmpty { null })) }
+
+    /* ---------- where it goes ---------- */
+    fun choose(bucket: BucketEntity?, name: String?) = set { it.copy(bucket = bucket, newBucket = name?.ifBlank { null }, chosen = true) }
+
+    var captureOnly=false
+        set(value) { field=value; handle["captureOnly"]=value }
+    private var labels: Pair<String, List<String>>? = null
+    private fun suggest() = viewModelScope.launch {
+        if (captureOnly || state.chosen) return@launch
+        val id = state.draft.id
+        val seen = state.photos.firstOrNull()?.let { p -> labels?.takeIf { it.first == p.sha256 }?.second ?: labelsOf(getApplication(), file(p)).also { labels = p.sha256 to it } }.orEmpty()
+        val words = listOf(state.said, state.draft.story.orEmpty()).joinToString(" ")
+        val found = runCatching { withContext(Dispatchers.Default) { guessBucket(words, seen, repo.buckets(), repo.timeline()) } }.getOrNull()
+        if (state.chosen || state.draft.id != id) return@launch
+        state = state.copy(bucket = found, newBucket = if (found == null) newBucketName(seen)?.takeIf { n -> repo.buckets().none { it.name.equals(n, true) } } else null)
+    }
+
+    /** Says "kept" only after the memory is really in the library. */
+    fun keep(done: (String) -> Unit) {
+        if (state.saving || state.adding>0 || writing?.isActive==true) return
+        state = state.copy(saving = true, problem = null)
+        viewModelScope.launch {
+            try {
+                autosave?.cancel()
+                if (!store()) { state = state.copy(saving = false); return@launch }
+                val into = state.bucket ?: state.newBucket?.let { name -> repo.buckets().find { it.name.equals(name.trim(),true) } ?: repo.createBucket(name) }
+                val receipt = repo.save(state.draft.copy(transcript = state.said.ifBlank { null }, bucketIds = setOfNotNull(into?.id)))
+                state = state.copy(kept = true, saving = false)
+                runCatching { LetterJobs.forget(getApplication(), state.draft.id) }
+                handle.remove<String>("draft")
+                runCatching { LibraryFolderBackup.schedule(getApplication()) }
+                done(receipt.memoryId)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(saving = false, problem = plainProblem(e)) }
+        }
+    }
+
+    /** Leaves the screen; whatever was made stays in Drafts. */
+    fun saveDraft(done: (saved: Boolean) -> Unit) {
+        viewModelScope.launch {
+            if (state.recording) { val wait = CompletableDeferred<Unit>(); doneTalking { wait.complete(Unit) }; withTimeoutOrNull(4_000) { wait.await() } }
+            autosave?.cancel()
+            if (store()) { val had = !state.empty; begin(); handle.remove<String>("draft"); done(had) }
+        }
+    }
+    private fun leave() { capture?.abandon(); capture = null; autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
+    override fun onCleared() { capture?.abandon() }
+}
+
+private fun opens(file: File): Boolean {
+    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(file.path, o)
+    return o.outWidth > 0
+}
+
+/** The day a photo was taken, so an old photo lands on its own day. */
+internal fun takenAt(file: File): Long? = runCatching {
+    val text = ExifInterface(file.path).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: return null
+    SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(text)?.time?.takeIf { it in 1..System.currentTimeMillis() }
+}.getOrNull()
+
+/** What ML Kit sees, on the phone. An empty answer is fine: it only helps to pick a bucket. */
+private suspend fun labelsOf(context: Context, file: File): List<String> = withTimeoutOrNull(6_000) {
+    val answer = CompletableDeferred<List<String>>()
+    runCatching {
+        val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, Uri.fromFile(file)) }
+        val labeler = ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.65f).build())
+        labeler.process(image).addOnCompleteListener { task -> answer.complete(if (task.isSuccessful) task.result.map { it.text } else emptyList()); labeler.close() }
+    }.onFailure { answer.complete(emptyList()) }
+    answer.await()
+}.orEmpty()
+
+internal fun voiceFile(context: Context, draftId: String) = File(context.filesDir, "rosit-voice/$draftId.wav")
+
+/** A voice left behind by a crash or a dead battery goes back into its draft. */
+internal suspend fun recoverVoices(context: Context) {
+    val repo = RositData.repository(context)
+    val media = PrivateMediaStore(context)
+    File(context.filesDir, "rosit-voice").listFiles { f -> f.extension == "wav" }.orEmpty().forEach { file ->
+        if (System.currentTimeMillis() - file.lastModified() < 60_000) return@forEach
+        if (file.length() < WavFile.HEADER + WavFile.BYTES_PER_SECOND) { file.delete(); return@forEach }
+        WavFile(file).close()
+        val item = media.stage(context.contentResolver, Uri.fromFile(file), "audio/wav")
+        val id = file.nameWithoutExtension
+        val old = repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft ?: MemoryDraft(id = id, eventDate = file.lastModified())
+        repo.saveDraft(old.copy(media = old.media.filterNot { it.mimeType.startsWith("audio/") } + item))
+        file.delete()
+    }
+}
+

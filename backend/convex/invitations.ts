@@ -1,11 +1,13 @@
 import { ConvexError, v } from "convex/values";
 import { mutation } from "./_generated/server";
+import { requirePass } from "./door";
 
 export const create = mutation({
   args: { bucketId: v.id("buckets"), tokenHash: v.string() }, returns: v.id("invitations"),
   handler: async (ctx, { bucketId, tokenHash }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const owner = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (owner?.role !== "owner") throw new ConvexError("Access denied");
     if (!/^[a-f0-9]{64}$/.test(tokenHash)) throw new ConvexError("Invalid invite hash");
@@ -23,6 +25,7 @@ export const accept = mutation({
   handler: async (ctx, { token }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     if (!/^[a-f0-9]{64}$/.test(token)) throw new ConvexError("Invalid invitation");
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
     const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
@@ -47,6 +50,7 @@ export const removeMember = mutation({
   handler: async (ctx, { bucketId, subject }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const owner = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (owner?.role !== "owner") throw new ConvexError("Access denied");
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", subject)).unique();
@@ -61,6 +65,7 @@ export const leave = mutation({
   handler: async (ctx, { bucketId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (member?.role === "owner") throw new ConvexError("Owner cannot leave");
     if (member) await ctx.db.delete(member._id);
@@ -73,6 +78,7 @@ export const revoke = mutation({
   handler: async (ctx, { invitationId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const invite = await ctx.db.get(invitationId);
     if (!invite) throw new ConvexError("Invitation unavailable");
     const owner = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", invite.bucketId).eq("subject", identity.tokenIdentifier)).unique();

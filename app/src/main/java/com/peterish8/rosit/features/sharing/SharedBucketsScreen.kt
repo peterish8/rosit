@@ -50,9 +50,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-/** Opt-in cloud content remains separate from the personal, on-device buckets. */
+/** Only [SharedDoor] opens this. Opt-in cloud content remains separate from the personal, on-device buckets. */
 @Composable
-fun SharedBucketsScreen(onBack: () -> Unit) {
+fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit) {
     val context = LocalContext.current
     val account = remember { SharedAccount(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -126,6 +126,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
             offlineCopy = false
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             requireCurrentSelection()
+            if (e is SharedRequestException && e.reason == "password") { onShut(); throw e }
             if (e is SharedRequestException && e.reason == "access") {
                 if (selected == null) { cache.removeBuckets(uid); buckets = emptyList() }
                 else { cache.removeBucket(uid, selected); contributions = emptyList() }
@@ -287,7 +288,7 @@ fun SharedBucketsScreen(onBack: () -> Unit) {
             item { RositTextButton("Refresh", { perform { refresh() } }, enabled = !busy) }
         }
     }
-    if (accountDialog) SharedAccountDialog { accountDialog = false; signedIn = account.currentUser != null; sessionRevision++; if (!signedIn) { bucketId = null; buckets = emptyList(); contributions = emptyList(); members = emptyList(); offlineCopy = false } }
+    if (accountDialog) SharedAccountDialog { accountDialog = false; signedIn = account.currentUser != null; sessionRevision++; if (!signedIn) { onShut(); bucketId = null; buckets = emptyList(); contributions = emptyList(); members = emptyList(); offlineCopy = false } }
     if (dialog in setOf("create", "join", "note")) {
         val current = dialog
         AlertDialog(onDismissRequest = { if (!busy) dialog = null }, title = { Text(when (current) { "create" -> "New shared bucket"; "join" -> "Join a shared bucket"; else -> "Add a note" }) }, text = {

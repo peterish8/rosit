@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { requirePass } from "./door";
 import { paginationOptsValidator } from "convex/server";
 
 export const addNote = mutation({
@@ -8,6 +9,7 @@ export const addNote = mutation({
   handler: async (ctx, { bucketId, text, operationId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const subject = identity.tokenIdentifier;
     const membership = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", subject)).unique();
     if (!membership) throw new ConvexError("Access denied");
@@ -27,6 +29,7 @@ export const list = query({
   handler: async (ctx, { bucketId, paginationOpts }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const membership = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (!membership) throw new ConvexError("Access denied");
     return await ctx.db.query("contributions").withIndex("by_bucket", q => q.eq("bucketId", bucketId)).order("desc").paginate(paginationOpts);
@@ -40,6 +43,7 @@ export const addMedia = mutation({
   handler: async (ctx, { mediaId, text, operationId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const media = await ctx.db.get(mediaId);
     if (!media || media.retiredAt !== undefined || media.author !== identity.tokenIdentifier) throw new ConvexError("Access denied");
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", media.bucketId).eq("subject", identity.tokenIdentifier)).unique();

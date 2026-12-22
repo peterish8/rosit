@@ -4,4 +4,5 @@
     <color name="rosit_icon_background">#FFF5DCE3</color>
     <color name="rosit_icon_petal">#FFA8324B</color>
     <color name="rosit_icon_heart">#FFF7E8BB</color>
+    <color name="night">#FF050A1E</color>
 </resources>

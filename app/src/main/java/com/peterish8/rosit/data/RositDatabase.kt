@@ -5,11 +5,12 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class], version = 7, exportSchema = true)
+@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class], version = 8, exportSchema = true)
 abstract class RositDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun settingsDao(): SettingsDao
     abstract fun sharedCacheDao(): SharedCacheDao
+    abstract fun v2Dao(): V2Dao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -63,6 +64,13 @@ abstract class RositDatabase : RoomDatabase() {
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS shared_cache (uid TEXT NOT NULL, cacheKey TEXT NOT NULL, payload TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(uid, cacheKey))")
+            }
+        }
+        /** v2 only adds tables. Nothing the old app wrote is changed, moved or dropped. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS jobs (draftId TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL, startedAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, voice INTEGER NOT NULL, message TEXT, PRIMARY KEY(draftId))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS photo_tints (assetId TEXT NOT NULL, color INTEGER NOT NULL, PRIMARY KEY(assetId))")
             }
         }
     }
