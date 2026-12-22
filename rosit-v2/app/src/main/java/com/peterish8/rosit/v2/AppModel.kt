@@ -90,19 +90,25 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         if (opened) return
         opened = true
         viewModelScope.launch {
+            try { withContext(Dispatchers.IO) { db.openHelper.writableDatabase.version } }
+            catch(e:Exception) {
+                opened=false
+                library=Library(loaded=true,problem="Could not open the library. Check available storage and retry. Your original files are still on this phone.")
+                return@launch
+            }
             runCatching { ShareImportCoordinator(getApplication(), db, repo).resumeStagedImports() }
             runCatching { withContext(Dispatchers.IO) { recoverVoices(getApplication()) } }
             val v2 = db.v2Dao()
             combine(v2.watchMemoryCount(), v2.watchDrafts(), v2.watchJobs(), refresh.onStart { emit(Unit) }) { _, drafts, jobs, _ -> drafts to jobs }
-                .catch { e -> library = library.copy(loaded = true, problem = plainProblem(e)) }
+                .catch { e -> opened=false; library = library.copy(loaded = true, problem = plainProblem(e)) }
                 .collect { (drafts, jobs) ->
                     library = try { read(drafts.associate { it.id to it.updatedAt }, jobs) } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { library.copy(loaded = true, problem = "Your library could not be opened just now. Nothing was changed.") }
-                    tintNext()
+                    if(library.problem==null) tintNext()
                 }
         }
     }
-    fun reload() { refresh.tryEmit(Unit) }
+    fun reload() { if(opened) refresh.tryEmit(Unit) else { library=Library(); open() } }
     fun close() { opened = opened && library.loaded }
 
     private suspend fun read(times: Map<String, Long>, jobs: List<JobEntity>): Library = withContext(Dispatchers.Default) {

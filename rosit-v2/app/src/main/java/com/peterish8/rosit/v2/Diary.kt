@@ -48,12 +48,12 @@ import com.peterish8.rosit.features.keepsakes.*
     BackHandler { back() }
     if(mode=="card") { CardMaker(a,m,photo){mode="read"};return }
     if(mode=="edit") {
-        var title by rememberSaveable { mutableStateOf(m.title) }
+        var title by rememberSaveable { mutableStateOf(m.record.title.orEmpty()) }
         var letter by rememberSaveable { mutableStateOf(m.letter) }
         Page("Edit memory",::back) {
             Field(title,"Title"){title=it}
             Field(letter,"Dear Diary,"){letter=it}
-            Pill("Save changes",true){a.edit(m,title,letter){mode="read"}}
+            if(title.isNotBlank() || letter.isNotBlank() || m.photos.isNotEmpty() || m.voice!=null) Pill("Save changes",true){a.edit(m,title,letter){mode="read"}}
             Pill("Move to bin"){a.trash(m);a.back()}
         }
         return
@@ -88,12 +88,12 @@ import com.peterish8.rosit.features.keepsakes.*
             val start=height*(.40f-.4f*progress.coerceAtLeast(0f)-.60f*progress.coerceAtMost(0f))
             Column(Modifier.fillMaxSize().padding(top=start).background(Brush.verticalGradient(
                 0f to tint.copy(progress.coerceIn(0f,1f)), .28f to tint,1f to tint))
-                .padding(horizontal=24.dp).navigationBarsPadding().padding(top=if(stage==1) 98.dp else 60.dp,bottom=14.dp),
+                .padding(horizontal=24.dp).navigationBarsPadding().padding(top=if(stage==1) WindowInsets.statusBars.asPaddingValues().calculateTopPadding()+94.dp else 60.dp,bottom=14.dp),
                 Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f).then(if(stage==1) Modifier.verticalScroll(rememberScrollState()) else Modifier.clickable { stage=1 })) {
                     Label(m.title,32,lines=if(stage==1) Int.MAX_VALUE else 2)
                     Spacer(Modifier.height(12.dp))
-                    Label(m.letter,20,lines=if(stage==1) Int.MAX_VALUE else 3)
+                    if(m.letter.isNotBlank() && m.letter!=m.title) Label(m.letter,20,lines=if(stage==1) Int.MAX_VALUE else 3)
                     Spacer(Modifier.height(12.dp))
                     Label(metaText(m),15,paper.copy(.8f))
                 }
@@ -104,7 +104,7 @@ import com.peterish8.rosit.features.keepsakes.*
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp).background(ink.copy(.42f),CircleShape),Arrangement.SpaceBetween,Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp).background(ink.copy(.65f),CircleShape),Arrangement.SpaceBetween,Alignment.CenterVertically) {
             Round(Icon.Back,"Back"){back()}
             if(photo!=null) Pill(if(stage<0) "Show letter" else "Full photo"){stage=if(stage<0) 0 else -1}
             Round(Icon.Share,"Share"){mode=if(mode=="share") "read" else "share"}
@@ -143,7 +143,7 @@ private fun decodePhoto(file:File):android.graphics.Bitmap {
     val pages=rememberPagerState { templates.size }
     val scope=rememberCoroutineScope()
     Page("Share",back) {
-        val layout=KeepsakePage(if(words)m.title else "",if(words)m.letter else "",listOf(KeepsakeTile(photo,if(date) whenText(m.at) else "")))
+        val layout=KeepsakePage(if(words)m.title else "",if(words && m.letter!=m.title)m.letter else "",listOf(KeepsakeTile(photo,if(date) whenText(m.at) else "")))
         val selected=pages.currentPage
         val rendered=remember(layout,selected){ mutableStateOf<android.graphics.Bitmap?>(null) }
         HorizontalPager(pages,Modifier.fillMaxWidth().aspectRatio(.8f)) { index ->

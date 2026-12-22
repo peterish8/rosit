@@ -43,7 +43,7 @@ import androidx.lifecycle.Lifecycle
     LaunchedEffect(Unit) { a.open(); c.ready.await(); ready=true }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if(a.route=="create") c.flush() }
     LaunchedEffect(incoming,lib.loaded,ready,route) {
-        if(!ready || !lib.loaded || incoming==null || route=="create") return@LaunchedEffect
+        if(!ready || !lib.loaded || lib.problem!=null || incoming==null || route=="create") return@LaunchedEffect
         consumed()
         val uri=incoming.data
         when {
@@ -53,17 +53,18 @@ import androidx.lifecycle.Lifecycle
                 if(photos.isEmpty()) a.say("Choose photos from Gallery to try again.")
                 else { c.begin(); c.add(photos); a.go("create") }
             }
+            uri?.scheme=="rosit" && uri.host=="keepsakes" -> a.go("days")
             uri?.scheme=="rosit" && uri.host=="draft" -> a.go("drafts")
             uri?.scheme=="rosit" && uri.host in listOf("ring","call") -> a.go("ring")
         }
     }
     BackHandler(a.stack.size>1) { a.back() }
     Box(Modifier.fillMaxSize().background(ink)) {
-        Sky(p,preview)
+        Sky(p,preview,route=="home")
         key(route) {
             val back:()->Unit={ a.back() }
             when {
-                lib.problem!=null && !lib.loaded -> Page("Library") { Label(lib.problem); Pill("Retry"){a.reload()} }
+                lib.problem!=null && lib.memories.isEmpty() -> Page("Library") { Label(lib.problem); Pill("Retry"){a.reload()} }
                 !ready || !lib.loaded -> Page("Opening your library…") {}
                 route=="create" -> Capture(c,a,p) { a.reset() }
                 route=="home" && prefs.onboardingStep=="welcome" && lib.memories.isEmpty() && lib.drafts.isEmpty() ->
@@ -97,8 +98,8 @@ import androidx.lifecycle.Lifecycle
             }
         }
         a.note?.let { n ->
-            LaunchedEffect(n) { delay(4500); a.hush(n) }
-            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(18.dp).background(ink,RoundedCornerShape(24.dp)).padding(14.dp),
+            LaunchedEffect(n) { delay(if(n.action==null) 2100 else 4500); a.hush(n) }
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start=18.dp,end=18.dp,bottom=100.dp).background(ink,RoundedCornerShape(24.dp)).padding(14.dp),
                 verticalAlignment=Alignment.CenterVertically) {
                 Label(n.text,16,modifier=Modifier.weight(1f))
                 n.action?.let { Pill(it){ a.hush(n); n.run?.invoke() } }

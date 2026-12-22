@@ -103,7 +103,7 @@ import com.peterish8.rosit.features.updates.*
         var x by remember { mutableFloatStateOf(0f) }
         Box(Modifier.fillMaxWidth().height(125.dp).pointerInput(Unit){
             detectHorizontalDragGestures(onDragStart={ x=it.x },onDragEnd={
-                val n=(x/size.width*4).toInt().coerceIn(0,3)
+                val n=(x/size.width*3+.5f).toInt().coerceIn(0,3)
                 V2Store.update(ctx){it.copy(light=n+1)}; preview(null)
             },onDragCancel={preview(null)}) { _,dx ->
                 x=(x+dx).coerceIn(0f,size.width.toFloat()); preview(x/size.width*3)
@@ -114,7 +114,7 @@ import com.peterish8.rosit.features.updates.*
         } }
         Label("Movement",22)
         Strip { listOf("Still","Gentle","Full").forEachIndexed { i,n ->
-            Pill(n,p.movement==i*.5f){ V2Store.update(ctx){it.copy(movement=i*.5f)}; a.set{it.copy(reducedMotionOverride=i==0)} }
+            Pill(n,if(s.reducedMotionOverride==true) i==0 else p.movement==i*.5f){ V2Store.update(ctx){it.copy(movement=i*.5f)}; a.set{it.copy(reducedMotionOverride=i==0)} }
         } }
         Label("Letters sound like",22)
         Strip { listOf("A diary","A text","Just facts").forEachIndexed { i,n ->
@@ -125,6 +125,7 @@ import com.peterish8.rosit.features.updates.*
         Label("Privacy",24)
         Pill("App lock · "+if(s.appLockEnabled) "On" else "Off"){a.go("pin")}
         Pill("Allow screenshots · "+if(s.screenshotsAllowed) "On" else "Off"){a.go("screenshots")}
+        Label("Quick Camera opens capture only after phone unlock. Add the tile from Android Quick Settings.",15)
         Pill("Quick Camera tile · "+if(s.quickCameraShortcut) "On" else "Off"){a.set{it.copy(quickCameraShortcut=!it.quickCameraShortcut)}}
         Pill("Shared buckets"){a.go("shared")}
         Pill("Backup and restore"){a.go("backup")}
@@ -138,7 +139,7 @@ import com.peterish8.rosit.features.updates.*
     var speech by remember { mutableStateOf(SpeechPack.State.Checking) }
     var percent by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { SpeechPack.check(context){ speech=it } }
-    Label("Offline speech · "+speech.name+" "+percent)
+    Label("Offline speech · "+speech.name.replace("CanDownload","Available to download")+" "+percent)
     if(speech==SpeechPack.State.CanDownload) Pill("Download speech pack"){
         speech=SpeechPack.State.Downloading
         runCatching { SpeechPack.download(context,{percent=if(it<0) "Scheduled" else "$it%"},{ok ->
@@ -150,7 +151,7 @@ import com.peterish8.rosit.features.updates.*
     var progress by remember { mutableStateOf("") }
     val scope=rememberCoroutineScope()
     LaunchedEffect(Unit){model=PhoneModel.state()}
-    Label("On-device letters · "+model.name+" "+progress)
+    Label("On-device letters · "+model.name.replace("CanDownload","Available to download")+" "+progress)
     if(model==PhoneModel.State.CanDownload) Pill("Download model"){
         scope.launch {
             model=PhoneModel.State.Downloading

@@ -32,7 +32,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle=androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         window.addFlags(FLAG_SECURE)
         ContextCompat.registerReceiver(this,off,IntentFilter(Intent.ACTION_SCREEN_OFF),ContextCompat.RECEIVER_NOT_EXPORTED)
         if(savedInstanceState==null) incoming=intent

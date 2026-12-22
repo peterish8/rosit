@@ -74,7 +74,8 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     suspend fun open(id: String): Boolean {
         val draft = runCatching { repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft }.getOrNull() ?: return false
         val bucket = draft.bucketIds.firstOrNull()?.let { b -> repo.buckets().firstOrNull { it.id == b } }
-        state = Create(draft, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis())
+        val editable=if(draft.story==null && !draft.body.isNullOrBlank()) draft.copy(story=draft.body,body=null) else draft
+        state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis())
         remember()
         val job = db.v2Dao().job(id)
         if (job?.state == LetterJobs.WORKING) await(id) else suggest()
@@ -206,7 +207,11 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             state = if (written?.story != null) state.copy(slow = false, draft = state.draft.copy(title = written.title, story = written.story))
             else plainLetter(state.said, 0).let { state.copy(slow = false, problem = job?.message, draft = state.draft.copy(title = it.title.ifBlank { null }, story = it.body.ifBlank { null })) }
         }
-        viewModelScope.launch { writing?.join(); if (state.draft.id == id) { store(); suggest() } }
+        viewModelScope.launch { writing?.join(); if (state.draft.id == id && !state.saving && !state.kept) { store(); suggest() } }
+    }
+    fun prepareWords() {
+        if(state.draft.story.isNullOrBlank() || state.said.isNotBlank()) return
+        set(now=true) { it.copy(said=it.draft.story.orEmpty(), draft=it.draft.copy(story=null)) }
     }
     fun edit(title: String = state.draft.title.orEmpty(), letter: String = state.draft.story.orEmpty()) = set { it.copy(draft = it.draft.copy(title = title.ifEmpty { null }, story = letter.ifEmpty { null })) }
 
@@ -234,12 +239,12 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             try {
                 autosave?.cancel()
                 if (!store()) { state = state.copy(saving = false); return@launch }
-                val into = state.bucket ?: state.newBucket?.let { repo.createBucket(it) }
+                val into = state.bucket ?: state.newBucket?.let { name -> repo.buckets().find { it.name.equals(name.trim(),true) } ?: repo.createBucket(name) }
                 val receipt = repo.save(state.draft.copy(transcript = state.said.ifBlank { null }, bucketIds = setOfNotNull(into?.id)))
                 state = state.copy(kept = true, saving = false)
-                LetterJobs.forget(getApplication(), state.draft.id)
+                runCatching { LetterJobs.forget(getApplication(), state.draft.id) }
                 handle.remove<String>("draft")
-                LibraryFolderBackup.schedule(getApplication())
+                runCatching { LibraryFolderBackup.schedule(getApplication()) }
                 done(receipt.memoryId)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(saving = false, problem = plainProblem(e)) }
         }

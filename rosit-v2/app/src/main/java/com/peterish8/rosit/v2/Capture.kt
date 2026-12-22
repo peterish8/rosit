@@ -95,17 +95,17 @@ import androidx.lifecycle.Lifecycle
             else Strip {
                 if(!quick) Pill("Gallery"){ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 Pill("Camera"){cam.launch(android.Manifest.permission.CAMERA)}
-                if(!quick && s.voice==null && s.said.isBlank()) Pill("Talk"){mic.launch(android.Manifest.permission.RECORD_AUDIO)}
+                if(s.voice==null && s.said.isBlank()) Pill("Talk"){mic.launch(android.Manifest.permission.RECORD_AUDIO)}
             }
             s.voice?.let { Playback(c.file(it)) }
             if(s.said.isNotBlank()) {
-                Label(s.said,17)
-                if(s.draft.story.isNullOrBlank() && s.draft.title.isNullOrBlank() && !busy) {
+                Label(s.said,17,lines=5)
+                if(!quick && s.draft.story.isNullOrBlank() && s.draft.title.isNullOrBlank() && !busy) {
                     Strip {
                         Pill("Write on device",true){ writing=true; c.write(p.voice){writing=false} }
                         Pill("Keep my words"){ c.edit(letter=s.said) }
                     }
-                    if(!com.peterish8.rosit.BuildConfig.DEBUG) {
+                    if(!quick && !com.peterish8.rosit.BuildConfig.DEBUG) {
                         Label("Optional · If on-device writing is unavailable, send only this transcript to Cloudflare. Offline, your own words become the letter.",15)
                         if(com.peterish8.rosit.features.sharing.SharedAccount(context).currentUser!=null) {
                             Pill("Allow Cloudflare for this letter"){ writing=true; c.write(p.voice,true){writing=false} }
@@ -121,6 +121,9 @@ import androidx.lifecycle.Lifecycle
             if(!quick) Field(s.draft.title.orEmpty(),"Title (optional)"){ c.edit(title=it) }
             s.draft.body?.let { Label(it) }
             Field(s.draft.story.orEmpty(),if(quick) "Add a caption" else "Dear Diary,"){ c.edit(letter=it) }
+            if(!quick && !busy && s.said.isBlank() && !s.draft.story.isNullOrBlank() && s.draft.title.isNullOrBlank()) {
+                Pill("Turn words into a letter"){ c.prepareWords() }
+            }
             if(!quick) {
                 Label("Which bucket?")
                 Strip {

@@ -98,7 +98,7 @@ internal fun phase(hour:Float):Float = when {
     else -> 3f
 }
 
-@Composable fun Sky(p:V2Prefs, preview:Float?=null) {
+@Composable fun Sky(p:V2Prefs, preview:Float?=null, play:Boolean=false) {
     val time by produceState(LocalTime.now()) { while(true){ delay(30000); value=LocalTime.now() } }
     val now=phase(time.toSecondOfDay()/3600f)
     val target=preview ?: if(p.light==0) now else (p.light-1).toFloat()
@@ -125,6 +125,10 @@ internal fun phase(hour:Float):Float = when {
                     .graphicsLayer { translationY=if(k==3) size.height*1.75f else size.height*.84f; translationX=-size.width*.35f },alpha=alpha)
             Image(painterResource(sea[k]),null,Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.55f),
                 alpha=if(k==i) 1f else blend,contentScale=ContentScale.FillBounds)
+        }
+        if(play && !quiet && p.movement>0 && preview==null && (blend<.04f || blend>.96f)) {
+            val index=if(blend>.96f) j else i
+            Sea(index,Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.55f))
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(ink.copy(.25f),Color.Transparent,ink.copy(.72f)))))
     }
