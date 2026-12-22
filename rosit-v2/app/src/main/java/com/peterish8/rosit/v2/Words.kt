@@ -88,7 +88,7 @@ fun plainLetter(said: String, voice: Int): Letter {
     return Letter(title, text)
 }
 
-/** Words that are only capital because they opened the sentence; a name such as Roshini is left alone. */
+/** Words that are only capital because they opened the sentence; a name such as Meera is left alone. */
 private val COMMON = setOf("We", "The", "A", "An", "It", "Today", "Tonight", "This", "That", "There", "They", "She", "He", "You", "My", "Our", "When", "After", "Then", "Just", "And", "But", "In", "On", "At", "Went", "Had", "Got")
 
 fun plainTitle(text: String): String {

@@ -68,10 +68,14 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.maxHeapSize = "3g"
+            it.maxHeapSize = "2g"
+            it.maxParallelForks = 3
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("rosit.shots", rootProject.layout.buildDirectory.dir("shots").get().asFile.path)
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // Pictures to use in the screen tests; without them plain colours stand in.
+            providers.gradleProperty("rosit.photos").orNull?.let { photos -> it.systemProperty("rosit.photos", photos) }
         }
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }

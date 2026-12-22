@@ -6,6 +6,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -63,17 +64,25 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     private val disk = Mutex()
     val ready = CompletableDeferred<Unit>()
 
-    init {
-        // Android may have ended the app in the background: pick the same draft up again.
-        val id = handle.get<String>("draft")?.takeUnless { handle.get<Boolean>("captureOnly")==true }
+    /** Android may have ended the app in the background: pick the same draft up again. Only called once the lock is open. */
+    fun resume() {
+        if (resumed) return
+        resumed = true
+        val id = handle.get<String>("draft")?.takeUnless { handle.get<Boolean>("captureOnly") == true || it == state.draft.id }
         if (id == null) ready.complete(Unit) else viewModelScope.launch { open(id); ready.complete(Unit) }
     }
+    private var resumed = false
 
-    fun begin(call: Boolean = false) { leave(); state = Create(MemoryDraft(), call = call); remember() }
+    /** The screen's name for each photo it handed over, and what it became in the draft. */
+    val origin = mutableStateMapOf<String, StagedMedia>()
+    private val inOrder = Mutex()
+
+    fun begin(call: Boolean = false) { leave(); origin.clear(); state = Create(MemoryDraft(), call = call); remember() }
 
     suspend fun open(id: String): Boolean {
         val draft = runCatching { repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft }.getOrNull() ?: return false
         val bucket = draft.bucketIds.firstOrNull()?.let { b -> repo.buckets().firstOrNull { it.id == b } }
+        leave(); origin.clear()
         val editable=if(draft.story==null && !draft.body.isNullOrBlank()) draft.copy(story=draft.body,body=null) else draft
         state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis())
         remember()
@@ -107,29 +116,34 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     fun calm() { state = state.copy(problem = null) }
 
     /* ---------- photos ---------- */
-    fun add(uris: List<Uri>) {
+    fun add(uris: List<Uri>, keys: List<String> = uris.map(Uri::toString)) {
         val room = MOST_PHOTOS - state.photos.size - state.adding
         if (uris.size > room) state = state.copy(problem = "One memory holds $MOST_PHOTOS photos. The first ${maxOf(0, room)} were added.")
-        uris.take(maxOf(0, room)).forEach { uri -> stage(uri, null) }
+        uris.take(maxOf(0, room)).forEachIndexed { i, uri -> stage(uri, null, keys[i]) }
     }
-    fun add(file: File) { if (state.photos.size+state.adding < MOST_PHOTOS) stage(Uri.fromFile(file), file) else { file.delete(); state = state.copy(problem = "One memory holds $MOST_PHOTOS photos.") } }
+    fun add(file: File, key: String = file.name) { if (state.photos.size+state.adding < MOST_PHOTOS) stage(Uri.fromFile(file), file, key) else { file.delete(); state = state.copy(problem = "One memory holds $MOST_PHOTOS photos.") } }
 
-    private fun stage(uri: Uri, temporary: File?) = viewModelScope.launch {
+    private fun stage(uri: Uri, temporary: File?, key: String) = viewModelScope.launch {
+        val into = state.draft.id
         state = state.copy(adding = state.adding + 1)
-        try {
+        // One at a time, so the photos stay in the order they were picked.
+        inOrder.withLock { try {
             val item = media.stage(getApplication<Application>().contentResolver, uri, temporary?.let { "image/jpeg" })
             val file = media.stagedFile(item.stagingId)
             if (!item.mimeType.startsWith("image/") || !opens(file)) { file.delete(); error("Unsupported media type") }
-            if (state.draft.media.any { it.sha256 == item.sha256 }) file.delete()
+            val same = state.draft.media.firstOrNull { it.sha256 == item.sha256 }
+            if (state.draft.id != into) file.delete()
+            else if (same != null) { file.delete(); origin[key] = same }
             else {
+                origin[key] = item
                 val taken = if (state.photos.isEmpty() && temporary == null) takenAt(file) else null
                 set(now = true) { it.copy(draft = it.draft.copy(media = it.draft.media + item, eventDate = taken ?: it.draft.eventDate)) }
                 suggest()
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(problem = plainProblem(e)) } finally {
             temporary?.delete()
-            state = state.copy(adding = state.adding - 1)
-        }
+            if (state.draft.id == into) state = state.copy(adding = state.adding - 1)
+        } }
     }
     fun drop(item: StagedMedia) = set { it.copy(draft = it.draft.copy(media = it.draft.media - item)) }
     fun putBack(item: StagedMedia, at: Int) = set { s -> s.copy(draft = s.draft.copy(media = s.draft.media.toMutableList().apply { if (item !in this) add(at.coerceIn(0, size), item) })) }
@@ -209,6 +223,12 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         }
         viewModelScope.launch { writing?.join(); if (state.draft.id == id && !state.saving && !state.kept) { store(); suggest() } }
     }
+    fun acceptTranscript(id: String, stagingId: String, words: String) {
+        if(state.draft.id != id || state.voice?.stagingId != stagingId || state.said.isNotBlank() ||
+            state.saving || state.kept || !state.draft.story.isNullOrBlank()) return
+        set(now=true) { it.copy(said=words) }
+    }
+
     fun prepareWords() {
         if(state.draft.story.isNullOrBlank() || state.said.isNotBlank()) return
         set(now=true) { it.copy(said=it.draft.story.orEmpty(), draft=it.draft.copy(story=null)) }

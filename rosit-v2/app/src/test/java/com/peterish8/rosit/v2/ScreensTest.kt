@@ -1,0 +1,222 @@
+package com.peterish8.rosit.v2
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.SavedStateHandle
+import androidx.work.testing.WorkManagerTestInitHelper
+import com.peterish8.rosit.data.MemoryDraft
+import com.peterish8.rosit.data.PrivateMediaStore
+import com.peterish8.rosit.data.RositData
+import com.peterish8.rosit.data.RositPreferences
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioRecord
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/** One made-up library, and every screen drawn from it at an exact moment, so it can be laid beside the design. */
+abstract class Screens {
+    /** Only debug builds declare the empty activity the screens are drawn in; the release tests need it too. */
+    @get:Rule(order = 0) val host = object : org.junit.rules.ExternalResource() {
+        override fun before() { shadowOf(app.packageManager).addActivityIfNotPresent(android.content.ComponentName(app, ComponentActivity::class.java)) }
+    }
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+    protected lateinit var st: Stage
+    protected val app: Application get() = RuntimeEnvironment.getApplication()
+    protected val ids = HashMap<String, String>()
+    protected val photos = HashMap<String, File>()
+    protected var gate: Gate? = null
+    private val out = File(System.getProperty("rosit.shots") ?: "build/shots").apply { mkdirs() }
+
+    private class Tale(val key: String, val title: String, val back: Long, val time: String, val bucket: String, val letter: String)
+    private val tales = listOf(
+        Tale("train", "Late, but worth it", 3, "11:40", "On the way", "Dear Diary, the train was two hours late, so we got the whole coast in daylight. Meera took the window seat and then slept through the best bridge. I still have not said which one."),
+        Tale("sea", "The sea looked tired", 2, "18:10", "Sea days", "Dear Diary, we only went for ten minutes. Meera said the sea looked tired today, so we just sat there with it. One corn between us, too much chilli, and neither of us would say so first. A small boy came and asked if we had lost something, because we had been looking at the same bit of water for so long. Meera told him yes, a ship. He sat down and helped us look. After a while he said he had found it and it was fine, and he went home. Then we talked about the old house, and the terrace with the broken tap, and how nobody ever fixed it because we all liked complaining about it. Meera remembers the colour of the door as green. It was blue. We have agreed to never check. The wind picked up and the corn man packed his cart, so we were the last two people on the wall. I wanted to say something nice about the day but I could not think of anything better than the day. Then the streetlights came on, all of them together, and we both went, oh. Ten minutes turned out to be almost two hours."),
+        Tale("chai", "One more chai", 5, "16:25", "Chai", "Dear Diary, this was the third glass. We were leaving after the first one. Meera says the second does not count because it was mostly foam."),
+        Tale("rain", "Stuck, happily", 9, "16:40", "On the way", "Dear Diary, forty minutes at one signal and nobody minded. We sang all of it."),
+        Tale("candles", "Too many candles", 16, "20:30", "Big days", "Dear Diary, I bought the big pack, so we used the big pack. Meera wished twice and says that is allowed. The cake was mostly wax by the end. We ate it anyway."),
+        Tale("tree", "Four of us, one tree", 19, "17:00", "Big days", "Dear Diary, four of us and exactly one tree. Nobody brought water and nobody left either."),
+        Tale("walk", "Until the streetlights", -1, "18:20", "Sea days", "Dear Diary, we said one lap of the beach and did four. We only turned back because the streetlights came on."),
+        Tale("", "Rain on the roof", 14, "21:10", "Chai", "Only the rain, and nobody talking over it."), Tale("", "Called home", 11, "13:00", "Big days", "An hour on the phone about nothing."))
+
+    @Before fun seed() = runBlocking {
+        hardwarePictures = false
+        // Coil can not open a Windows path, so on a computer it is handed the bytes.
+        coil3.SingletonImageLoader.setUnsafe(coil3.ImageLoader.Builder(app).components {
+            add(coil3.map.Mapper<File, ByteArray> { f, _ -> f.readBytes() })
+            add(coil3.map.Mapper<Uri, ByteArray> { u, _ -> u.path?.let(::File)?.takeIf(File::isFile)?.readBytes() })
+        }.build())
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        // Every test starts from its own empty library.
+        RositData::class.java.getDeclaredField("instance").apply { isAccessible = true; (get(null) as? com.peterish8.rosit.data.RositDatabase)?.close(); set(null, null) }
+        app.deleteDatabase(RositData.DATABASE_NAME)
+        val given = System.getProperty("rosit.photos")?.let(::File)?.takeIf(File::isDirectory)
+        for ((i, key) in listOf("sea", "walk", "chai", "train", "candles", "auto", "rain", "tree").withIndex()) photos[key] = File(app.cacheDir, "$key.jpg").also { f ->
+            val from = given?.let { File(it, "$key.jpg") }?.takeIf(File::isFile)
+            if (from != null) from.copyTo(f, true) else Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.HSVToColor(floatArrayOf(i * 45f, .5f, .6f))) }.let { b -> f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        }
+        val repo = RositData.repository(app); val media = PrivateMediaStore(app); val zone = ZoneId.systemDefault()
+        val buckets = listOf("Sea days", "Chai", "On the way", "Big days").associateWith { repo.createBucket(it).id }; val her = repo.createPerson("Meera")
+        val voice = File(app.cacheDir, "voice.wav").also { f -> f.delete(); WavFile(f).apply { write(ByteArray(64000), 64000); close() } }
+        for (t in tales) {
+            val day = if (t.back < 0) LocalDate.now().minusYears(1) else LocalDate.now().minusDays(t.back)
+            val kept = listOfNotNull(photos[t.key]?.let { media.stage(app.contentResolver, Uri.fromFile(it), "image/jpeg") }, if (t.key in setOf("sea", "train", "candles", "walk")) media.stage(app.contentResolver, Uri.fromFile(voice), "audio/wav") else null)
+            ids[t.key.ifEmpty { t.title }] = repo.save(MemoryDraft(title = t.title, story = t.letter, eventDate = day.atTime(LocalTime.parse(t.time)).atZone(zone).toInstant().toEpochMilli(), media = kept, bucketIds = setOf(buckets[t.bucket]!!), personIds = setOf(her.id))).memoryId
+        }
+    }
+
+    protected fun open(hour: Float = 18.1f, still: Boolean = false, prefs: V2Prefs = V2Prefs(nightly = true), settings: RositPreferences = RositPreferences(), lock: Boolean = false) {
+        if (lock) gate = Gate(true, true, {}, {}, {})
+        val a = AppModel(app, SavedStateHandle()); val c = CreateModel(app, SavedStateHandle())
+        st = Stage(a, c).apply { clock = { hour } }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Rosit(st, prefs, settings, still, gate, frames = false) }
+        if (!lock) wait { a.library.memories.isNotEmpty() }
+        run(3.0)
+    }
+    protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
+    protected fun run(seconds: Double) { repeat((seconds * 60).toInt().coerceAtLeast(1)) { rule.runOnUiThread { st.step(1 / 60f) }; rule.mainClock.advanceTimeByFrame() }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+    protected fun go(route: String) { rule.runOnUiThread { if (route == "home") st.a.reset() else st.a.go(route) } }
+    /** Presses what a person would press, found by its words or its spoken name. */
+    protected fun tap(label: String, seconds: Double = .1) {
+        val found = rule.onAllNodes((hasContentDescription(label) or hasText(label)) and hasClickAction()); found[0].performSemanticsAction(SemanticsActions.OnClick); run(seconds)
+    }
+    /** What the phone's own speech service would have handed over. */
+    protected fun say(words: String) = rule.runOnUiThread {
+        val voice = CreateModel::class.java.getDeclaredField("capture").apply { isAccessible = true }.get(st.c)!!
+        VoiceCapture::class.java.getDeclaredField("settled").apply { isAccessible = true }.set(voice, words)
+        (VoiceCapture::class.java.getDeclaredField("onWords").apply { isAccessible = true }.get(voice) as (String, String) -> Unit)(words, "")
+    }
+    protected fun shot(name: String) {
+        // Photos are read in the background, in real time.
+        repeat(200) { if (st.sprites.any { it.model != null && it.o.x > .01f && it.picture == null }) { Thread.sleep(10); run(.001) } }
+        val window = rule.activity.window; val b = Bitmap.createBitmap(window.decorView.width, window.decorView.height, Bitmap.Config.ARGB_8888); val main = android.os.Looper.getMainLooper()
+        android.view.PixelCopy.request(window, b, { check(it == android.view.PixelCopy.SUCCESS) }, android.os.Handler(main)); org.robolectric.Shadows.shadowOf(main).idle()
+        check(st.sprites.none { it.model != null && it.o.x > .01f && it.picture == null }) { "$name: a photo is missing" }
+        File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
+class LookingScreensTest : Screens() {
+    @Test fun looking() {
+        open()
+        shot("home-00")
+        tap("Look back", 3.0); shot("days-00")
+        tap("Buckets", 3.0); shot("buckets-00")
+        val b = st.a.library.buckets.first { it.name == "Sea days" }
+        go("bucket/${b.id}"); run(3.0); shot("bucket-00")
+        rule.runOnUiThread { st.a.tab("days"); st.a.go("month") }; run(3.0); shot("month-00")
+        go("home"); run(2.0); go("memory/${ids["sea"]}"); run(3.0); shot("letter-00")
+        tap("Read it all", 3.0); shot("letter-01")
+        rule.runOnUiThread { st.glide(0f) }; run(2.0); rule.runOnUiThread { st.look(true) }; run(3.0); shot("letter-02")
+        rule.runOnUiThread { st.look(false) }; run(2.0); go("home"); run(1.0); go("memory/${ids["train"]}"); run(3.0); shot("letters-00")
+        tap("Share", 1.5); shot("letters-01")
+        go("home"); run(1.0); go("memory/${ids["Called home"]}"); run(3.0); shot("letter-note")
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
+class SharingScreensTest : Screens() {
+    @Test fun sharing() {
+        open()
+        go("memory/${ids["sea"]}"); run(3.0); tap("Share", 1.0); tap("Make a card", 3.0); shot("share-01")
+        for (i in 2..5) { tap("The next style", 3.0); shot("share-0$i") }
+        tap("Keep", 2.0); shot("share-06")
+    }
+    @Test fun sending() {
+        open(); go("memory/${ids["sea"]}"); run(3.0); tap("Share", 1.0); tap("Make a card", 3.0)
+        tap("Share this card"); shot("sent-00"); run(3.0); assertEquals("memory/${ids["sea"]}", st.a.route)
+        run(.1)
+        // The chooser itself needs a phone's paths; here the finished card is enough.
+        wait { File(app.cacheDir, "keepsake_exports").listFiles().orEmpty().any { it.length() > 50_000 } }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
+class RoomsScreensTest : Screens() {
+    @Test fun settings() {
+        open(settings = RositPreferences(appLockEnabled = true))
+        tap("Settings", 3.0); shot("settings-00")
+        go("home"); run(1.0); tap("Nightly call", 3.0); shot("calltime-00")
+        tap("Ring me now", 3.0); shot("ring-00")
+        tap("In ten minutes", 3.0); shot("later-00")
+        for (r in listOf("words", "drafts", "bin", "backup", "search", "edit/${ids["sea"]}", "file/${ids["sea"]}", "pin", "shared")) { go("home"); run(1.0); go(r); run(2.5); shot("x-" + r.substringBefore('/')) }
+    }
+    @Test fun lock() { open(lock = true); shot("lock-00"); tap("1"); tap("2", 1.0); shot("lock-two"); tap("Delete last digit", .5); assertEquals(1, st.pin) }
+    @Test fun noon() { open(hour = 12.4f); shot("homenoon-00") }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
+class MakingScreensTest : Screens() {
+    private val said = "okay so the auto uncle took the long way and Meera knew every single song on his radio, so nobody complained, and we made him go round the circle twice"
+    /** A quiet microphone that keeps real time. */
+    @Before fun quiet() {
+        ShadowAudioRecord.setSourceProvider { object : ShadowAudioRecord.AudioRecordSource { override fun readInByteArray(data: ByteArray, at: Int, size: Int, blocking: Boolean): Int { Thread.sleep(20); return size } } }
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+    }
+    private fun roll() = rule.runOnUiThread { st.roll = listOf("sea", "walk", "chai", "train", "candles", "auto", "rain", "tree").map { Shot(it, Uri.fromFile(photos[it]!!)) } }
+
+    @Test fun making() {
+        open()
+        tap("New memory"); roll(); run(3.0); tap("Photo 6", 3.0); shot("pick-00")
+        tap("Photo 7", .5); tap("Talk about these 2", 2.0)
+        say(said.split(' ').take(17).joinToString(" ")); run(1.0); shot("talk-00")
+        tap("Pause and think", 2.0); shot("talk-01"); tap("Resume talking", 1.0)
+        say(said); run(2.0)
+        tap("Done talking", .9); shot("write-00"); run(1.0); shot("write-01")
+        wait { st.a.route == "read" }; run(3.0); shot("read-00")
+        assertTrue(st.c.state.draft.story!!.startsWith("Dear Diary, the auto uncle"))
+        go("file"); run(3.0); shot("file-00"); tap("On the way", 2.0); assertEquals("read", st.a.route)
+        tap("Keep it"); wait { st.a.route == "days" }; run(3.0); shot("kept-00")
+        assertEquals(1, st.a.library.memories.count { it.photos.size == 2 && it.voice != null })
+        assertTrue(st.a.library.drafts.isEmpty())
+    }
+    @Test fun calling() {
+        open()
+        tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); shot("call-00")
+        say("it was fine we had chai near the station and then it rained"); run(2.0); shot("call-01")
+        tap("Hang up"); wait { st.a.route == "add" }; roll(); rule.runOnUiThread { st.offered = "auto" }; run(3.0); shot("add-00")
+        tap("The latest photo", 1.0); tap("Add this photo"); wait { st.a.route == "read" }; run(2.0); shot("read-call")
+        tap("Leave it in Drafts"); wait { st.a.library.drafts.size == 1 }; run(2.0); shot("home-draft")
+    }
+    @Test fun camera() { open(); tap("New memory", 1.0); tap("Take an instant", 2.5); shot("cam-00") }
+}
+
+/** The same moments of each change of screen as the design was filmed at. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
+class MotionScreensTest : Screens() {
+    private fun film(name: String) { for (i in 0..5) { run(.1); shot("$name-0$i") } }
+    @Test fun looking() {
+        open(); go("memory/${ids["sea"]}"); film("m-open"); run(2.0); rule.runOnUiThread { st.a.back() }; film("m-close"); run(2.0)
+        go("days"); film("m-days"); run(2.0); rule.runOnUiThread { st.a.swap("buckets") }; film("m-buckets")
+    }
+    @Test fun making() {
+        open(); tap("New memory", .01); rule.runOnUiThread { st.roll = listOf("sea", "walk", "chai", "train", "candles", "auto", "rain", "tree").map { Shot(it, Uri.fromFile(photos[it]!!)) } }; film("m-pick")
+    }
+    @Test fun settings() { open(); go("settings"); film("m-settings"); run(2.0); go("calltime"); film("m-call") }
+}
