@@ -217,7 +217,9 @@ class MakingScreensTest : Screens() {
         tap("Done talking", .9); shot("write-00"); run(1.0); shot("write-01")
         wait { st.a.route == "read" }; run(3.0); shot("read-00")
         assertTrue(st.c.state.draft.story!!.startsWith("Dear Diary, the auto uncle"))
-        go("file"); run(3.0); shot("file-00"); tap("On the way", 2.0); assertEquals("read", st.a.route)
+        go("file"); wait { st.s == "file" }; run(3.0); shot("file-00")
+        tap("On the way"); wait { st.a.route == "read" && st.c.state.bucketName == "On the way" }
+        run(2.0)
         tap("Keep it"); wait { st.a.route == "days" }; run(3.0); shot("kept-00")
         assertEquals(1, st.a.library.memories.count { it.photos.size == 2 && it.voice != null })
         assertTrue(st.a.library.drafts.isEmpty())
