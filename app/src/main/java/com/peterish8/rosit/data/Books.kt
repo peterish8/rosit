@@ -45,6 +45,7 @@ class MeaningStamp(val owner: String, val stamp: String)
 interface BookDao {
     @Query("SELECT * FROM books ORDER BY createdAt DESC") suspend fun books(): List<BookEntity>
     @Query("SELECT * FROM book_files ORDER BY position") suspend fun files(): List<BookFileEntity>
+    @Query("SELECT * FROM book_files WHERE bookId=:id") suspend fun filesOf(id: String): List<BookFileEntity>
     @Upsert suspend fun put(book: BookEntity)
     @Insert suspend fun putFiles(files: List<BookFileEntity>)
     @Query("DELETE FROM book_files WHERE bookId=:id") suspend fun clearFiles(id: String)
@@ -68,10 +69,10 @@ class BookStore(private val context: Context, private val db: RositDatabase) {
     }
     suspend fun save(book: BookEntity, files: List<BookFileEntity>) = withContext(Dispatchers.IO) {
         // What is taken out now starts its day of waiting now, however old it is, so Undo always finds it.
-        dao.files().filter { old -> old.bookId == book.id && files.none { it.relativePath == old.relativePath } }.forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }
+        dao.filesOf(book.id).filter { old -> files.none { it.relativePath == old.relativePath } }.forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }
         dao.save(book, files)
     }
-    suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.files().filter { it.bookId == id }.forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }; dao.delete(id); dao.forget("book", id); tidy() }
+    suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.filesOf(id).forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }; dao.delete(id); dao.forget("book", id); tidy() }
 
     /** Copies a photo or voice into Rosit. It belongs to nobody until the book is saved with it. */
     suspend fun take(uri: Uri, mime: String?, bookId: String, part: String, position: Int): BookFileEntity {

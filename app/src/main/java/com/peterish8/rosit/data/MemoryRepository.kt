@@ -99,7 +99,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         }
     } }
     suspend fun removeMedia(id: String, assets: List<String>) = withContext(Dispatchers.IO) {
-        db.withTransaction { dao.unlinkAssets(id, assets); dao.touch(id, System.currentTimeMillis()); assets.filter { dao.assetReferenceCount(it) == 0 }.forEach { dao.clearCover(it); dao.deleteAsset(it) } }
+        PrivateMediaStore.mediaWriteLock.withLock { db.withTransaction { dao.unlinkAssets(id, assets); dao.touch(id, System.currentTimeMillis()); assets.filter { dao.assetReferenceCount(it) == 0 }.forEach { dao.clearCover(it); dao.deleteAsset(it) } } }
         reconcileMedia()
     }
 

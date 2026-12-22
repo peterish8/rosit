@@ -131,7 +131,7 @@ import kotlin.math.min
     // Reads what is new for finding by meaning, only while Rosit is open and unlocked, and only once a model is here.
     val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
     val may = !quick && !locked && sense.ready
-    LaunchedEffect(may, sense.changes, a.library.memories, a.library.loaded, a.shelf.books, a.shelf.loaded) { if (may) { delay(400); if (a.shelf.loaded) sense.learn("book", a.shelf.books.map { it.entry() }); if (a.library.loaded) sense.learn("memory", a.entries()) } }
+    LaunchedEffect(may, sense.changes, a.library.memories, a.library.loaded, a.library.problem, a.shelf.books, a.shelf.loaded) { if (may) { delay(400); if (a.shelf.loaded) sense.learn("book", a.shelf.books.map { it.entry() }); if (a.library.loaded && a.library.problem == null) sense.learn("memory", a.entries()) } }
     LaunchedEffect(sense.learned) { if (sense.learned > 0) a.shelf.again() }
     LaunchedEffect(c.state.adding, c.origin.size) { f.settle() }
     if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }

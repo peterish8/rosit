@@ -95,7 +95,7 @@ class Meaning private constructor(private val context: Context) : Sense {
                 }
                 choose(t)
             } catch (e: CancellationException) { throw e } catch (e: NoRoom) { problem = "There is not enough free space. Free up ${size(t.bytes + SPARE)} and try again." }
-            catch (e: Unusable) { val used = tier?.models.orEmpty(); withContext(Dispatchers.IO) { t.models.filter { it !in used }.forEach { folder(it).deleteRecursively() } }; changes++; problem = "This phone could not open it. Words still work, and a smaller one may too." }
+            catch (e: Unusable) { val used = tier?.models.orEmpty(); withContext(Dispatchers.IO) { val bad = t.models.filter { it !in used }; lock.write { bad.forEach { nets.remove(it)?.close() } }; bad.forEach { folder(it).deleteRecursively() } }; changes++; problem = "This phone could not open it. Words still work, and a smaller one may too." }
             catch (_: Exception) { problem = "The download stopped. Try again and it carries on from here." } finally { coming = null }
         }
     }
@@ -167,8 +167,7 @@ class Meaning private constructor(private val context: Context) : Sense {
                     now[e.id] = made; synchronized(known) { known[kind] = HashMap(now) }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
-            if (todo.isNotEmpty()) closeLater()
-            withContext(Dispatchers.Main) { learned++ }
+            if (todo.isNotEmpty()) { closeLater(); withContext(Dispatchers.Main) { learned++ } }
         } } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: LinkageError) { }
     }
     private val marks = java.util.concurrent.ConcurrentHashMap<String, String>()

@@ -73,8 +73,9 @@ class MeaningTest {
             val long = Entry("long", "Long", listOf("The river keeps its own time and nobody asks it to hurry. ".repeat(60), "Slow and glad"))
             for (m in listOf(Model.Mini, Model.Many)) {
                 val text = "The river keeps its own time. ".repeat(60); val net = nets.getValue(m); val a = net.sense(text, false).whole; val b = net.sense(text + "A motorcycle broke down in the desert and the engine burned. ".repeat(20), false).whole
-                assertTrue("The end of a long text counts too", a.indices.sumOf { (a[it] * b[it]).toDouble() } < .99); assertEquals(m.dim, formula.tell(net, m, long).whole.bytes().size)
+                assertTrue("The end of a long text counts too", a.indices.sumOf { (a[it] * b[it]).toDouble() } < .99)
             }
+            for (m in Model.entries) assertEquals(m.dim, formula.tell(nets.getValue(m), m, long).whole.bytes().size)
         } finally { nets.values.forEach { it.close() } }
         File(root, "report.txt").writeText(report.toString())
     }
