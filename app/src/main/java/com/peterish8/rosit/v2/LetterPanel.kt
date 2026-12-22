@@ -166,7 +166,7 @@ private fun said(d: LocalDate) = d.format(day("EE d MMM yyyy"))
     Tap(if (step == 0) "Back to the calendar" else "One step back", back, Modifier.at(6f, 6f).box(48f, 48f)) { Glyph(Icon.Back) }
     T(listOf("Which year?", "Which month?", "Which day?")[step], 18f, 26f, Modifier.at(62f, 17f), lines = 1, most = 1.15f)
     Turn(step, still, Modifier.at(0f, 68f)) { s -> when (s) {
-        0 -> Dial("Year", remember { (first..today.year).map(Int::toString) }, picked.year - first, 92f, still) { put(first + it, picked.monthValue, picked.dayOfMonth) }
+        0 -> Dial("Year", remember(today.year) { (first..today.year).map(Int::toString) }, picked.year - first, 92f, still) { put(first + it, picked.monthValue, picked.dayOfMonth) }
         1 -> Dial("Month", remember(picked.year) { (1..if (picked.year == today.year) today.monthValue else 12).map { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()) } }, picked.monthValue - 1, 136f, still) { put(picked.year, it + 1, picked.dayOfMonth) }
         else -> Dial("Day", remember(picked.year, picked.month) { (1..if (YearMonth.from(picked) == YearMonth.from(today)) today.dayOfMonth else picked.lengthOfMonth()).map(Int::toString) }, picked.dayOfMonth - 1, 68f, still) { put(picked.year, picked.monthValue, it + 1) }
     } }

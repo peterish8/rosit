@@ -59,9 +59,10 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     fun book(id: String?) = books.firstOrNull { it.id == id } ?: unfinished.firstOrNull { it.id == id }
     private fun ready(row: BookEntity, files: List<BookFileEntity>) = Book(row, files, files.associate { it.relativePath to store.media.file(it.relativePath) })
 
-    suspend fun load() {
+    private val reading = Mutex()
+    suspend fun load() = reading.withLock {
         try {
-            if (!loaded) withContext(Dispatchers.IO) { recover() }
+            if (!loaded) withContext(Dispatchers.IO) { recover(); store.tidy() }
             val since = V2Store.binSince(app); var all = store.all()
             val over = all.filter { (row, _) -> row.trashedAt?.let { daysLeft(it, since) == 0 } == true }
             over.forEach { store.delete(it.first.id) }; all = all - over.toSet()
@@ -111,12 +112,14 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
         scope.launch {
             if (making == null) { if (!loaded) load(); edit(id) }
             val room = BOOK_PHOTOS - (making?.photos?.size ?: return@launch) - adding; if (room <= 0) { say("A book holds $BOOK_PHOTOS photos", null, null); return@launch }
-            val some = uris.take(room); adding += some.size; var lost = 0
+            val start = making ?: return@launch; val some = uris.take(room); adding += some.size; var lost = 0
             for (uri in some) {
                 try {
                     val f = store.take(uri, "image/jpeg", id, PHOTO, 0); val file = store.media.file(f.relativePath)
                     require(withContext(Dispatchers.IO) { opens(file) }) { "Unsupported media type" }
-                    set(true, id) { b -> if (b.photos.any { it.sha256 == f.sha256 }) b else b.copy(files = b.files + f.copy(position = (b.photos.maxOfOrNull { it.position } ?: -1) + 1), at = b.at + (f.relativePath to file)) }
+                    fun put(b: Book) = if (b.photos.any { it.sha256 == f.sha256 }) b else b.copy(files = b.files + f.copy(position = (b.photos.maxOfOrNull { it.position } ?: -1) + 1), at = b.at + (f.relativePath to file))
+                    // The page may have been left while the photo was still coming in.
+                    if (making?.id == id) set(true, id, ::put) else { load(); keepSafe(put(book(id) ?: start)); load() }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { lost++ } finally { adding-- }
             }
             mine?.delete()
@@ -189,6 +192,8 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     /** Nothing was close, neither by words nor by meaning. */
     var nothing by mutableStateOf(false); private set
     private var search: Job? = null
+    /** Something new was read: an open question gets its answer again. */
+    fun again() { if (query.isNotBlank()) look() }
     fun ask(text: String) { query = text; look() }
     /** Words answer at once. Meaning joins a moment later, and only when a model is on this phone. */
     private fun look() {
@@ -202,7 +207,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
                 if (!sense.ready) { shown = words.mapNotNull(by::get); nothing = shown.isEmpty(); return@launch }
                 looking = true; if (words.isNotEmpty()) { shown = words.mapNotNull(by::get); nothing = false }
                 delay(200); val near = sense.near("book", q)
-                val found = if (near?.close == true) hits.filter { it.title }.map { it.id } + near.all.take(6).map { it.id } else words
+                val found = if (near?.close == true) hits.filter { it.title }.map { it.id } + near.all.filterIndexed { i, one -> i < 3 || one.gate >= near.least }.take(6).map { it.id } else words
                 shown = found.distinct().mapNotNull(by::get); nothing = shown.isEmpty()
             } finally { if (search === coroutineContext[Job]) looking = false }
         }

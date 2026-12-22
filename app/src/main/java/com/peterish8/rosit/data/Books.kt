@@ -66,8 +66,12 @@ class BookStore(private val context: Context, private val db: RositDatabase) {
     suspend fun all(): List<Pair<BookEntity, List<BookFileEntity>>> = withContext(Dispatchers.IO) {
         db.withTransaction { val files = dao.files().groupBy { it.bookId }; dao.books().map { it to files[it.id].orEmpty() } }
     }
-    suspend fun save(book: BookEntity, files: List<BookFileEntity>) = withContext(Dispatchers.IO) { dao.save(book, files) }
-    suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.delete(id); dao.forget("book", id); tidy() }
+    suspend fun save(book: BookEntity, files: List<BookFileEntity>) = withContext(Dispatchers.IO) {
+        // What is taken out now starts its day of waiting now, however old it is, so Undo always finds it.
+        dao.files().filter { old -> old.bookId == book.id && files.none { it.relativePath == old.relativePath } }.forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }
+        dao.save(book, files)
+    }
+    suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.files().filter { it.bookId == id }.forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }; dao.delete(id); dao.forget("book", id); tidy() }
 
     /** Copies a photo or voice into Rosit. It belongs to nobody until the book is saved with it. */
     suspend fun take(uri: Uri, mime: String?, bookId: String, part: String, position: Int): BookFileEntity {

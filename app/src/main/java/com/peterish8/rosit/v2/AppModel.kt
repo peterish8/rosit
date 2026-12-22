@@ -116,7 +116,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
                 }
         }
     }
-    fun reload() { if(opened) refresh.tryEmit(Unit) else { library=Library(); open() } }
+    fun reload() { if(opened) { refresh.tryEmit(Unit); if (!shelf.loaded) viewModelScope.launch { shelf.load() } } else { library=Library(); open() } }
     /** After a backup came back, books may have come with it. */
     fun reloadAll() { reload(); viewModelScope.launch { shelf.load() } }
     fun close() { opened = opened && library.loaded }

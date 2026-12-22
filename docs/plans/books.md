@@ -2,6 +2,8 @@
 
 Status: built for 2.1.0 on 2026-12-22. The large model is a smaller four-bit file than the one first measured. It answers about ten times sooner on the same computer and finds as much; its numbers are in `books-search/README.md` and `finalq.py`.
 
+What was built is smaller than this plan, and `docs/ARCHITECTURE.md` describes it. The owner types the title: there is no reading of the cover and no author. Words are matched in memory, without an SQLite index, over the title and both answers. There are no feeling chips and no matched sentence: a result is the book itself. Best is 202 MB with its word list. After choosing another model, words answer until everything has been read again, and the old model stays until the owner removes it. All accuracy numbers come from made-up books and questions on a computer.
+
 ## What it is
 
 An optional shelf inside Rosit. Photograph a book's cover or a page, say what it said and what you felt, and find it later by title, by words, or by a feeling. It never mixes with ordinary memories.

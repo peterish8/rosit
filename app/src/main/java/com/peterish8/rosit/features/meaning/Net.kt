@@ -154,7 +154,7 @@ class Formula(fixed: ByteArray) {
     companion object {
         /** Ten words at a time, a new piece every five. A very long text gets longer pieces, not more of them. */
         fun windows(e: Entry): List<String> = e.parts.filter(String::isNotBlank).flatMap { part ->
-            val w = part.trim().split(Regex("\\s+")); val step = max(5, w.size / 40)
+            val w = part.trim().split(Regex("\\s+")); val step = max(5, w.size / 120)
             if (w.size <= step * 2) listOf(w.joinToString(" ")) else (0 until w.size - step step step).map { w.subList(it, min(w.size, it + step * 2)).joinToString(" ") }
         }
     }

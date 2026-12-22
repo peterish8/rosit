@@ -34,6 +34,10 @@ import kotlin.concurrent.write
 interface Sense {
     /** True once a model is on this phone and chosen. */
     val ready: Boolean
+    /** Goes up when another model is chosen, so everything is read again for it. */
+    val changes: Int get() = 0
+    /** Goes up when something new has been read, so an open search can look again. */
+    val learned: Int get() = 0
     /** Reads what it has not read yet. Can be stopped and started at any time. */
     suspend fun learn(kind: String, all: List<Entry>)
     /** Closest first, only from what it has read. Null when it could not look. */
@@ -57,8 +61,9 @@ class Meaning private constructor(private val context: Context) : Sense {
     var coming by mutableStateOf<Tier?>(null); private set
     var part by mutableStateOf(0f); private set
     var problem by mutableStateOf<String?>(null); private set
-    /** Goes up when a model arrives or goes, so the page looks again. */
-    var changes by mutableStateOf(0); private set
+    override var learned by mutableStateOf(0); private set
+    /** Goes up when a model arrives, goes or is chosen. */
+    override var changes by mutableStateOf(0); private set
     private var job: Job? = null
     override val ready get() = tier != null
 
@@ -73,7 +78,7 @@ class Meaning private constructor(private val context: Context) : Sense {
     /** A smaller one that would answer sooner, when this one turned out slow here. */
     fun quicker(t: Tier): Tier? = if (took(t) <= SLOW) null else Tier.entries.getOrNull(t.ordinal - 1)
 
-    fun choose(t: Tier?) { if (t != null && !here(t)) return; tier = t; prefs.edit { putString("tier", t?.name) }; closeLater(0) }
+    fun choose(t: Tier?) { if (t != null && !here(t)) return; tier = t; changes++; prefs.edit { putString("tier", t?.name) }; closeLater(0) }
 
     /** Starts only because it was asked for. A stopped download carries on from where it was. */
     fun fetch(t: Tier) {
@@ -88,9 +93,9 @@ class Meaning private constructor(private val context: Context) : Sense {
                     for ((m, need) in left) { folder(m).mkdirs(); get(need, File(folder(m), need.name)) { got -> val p = (done + got).toFloat() / t.bytes; withContext(Dispatchers.Main) { part = p } }; done += need.bytes }
                     probe(t)
                 }
-                choose(t); changes++
+                choose(t)
             } catch (e: CancellationException) { throw e } catch (e: NoRoom) { problem = "There is not enough free space. Free up ${size(t.bytes + SPARE)} and try again." }
-            catch (e: Unusable) { problem = "This phone could not open it. Words still work, and a smaller one may too." }
+            catch (e: Unusable) { val used = tier?.models.orEmpty(); withContext(Dispatchers.IO) { t.models.filter { it !in used }.forEach { folder(it).deleteRecursively() } }; changes++; problem = "This phone could not open it. Words still work, and a smaller one may too." }
             catch (_: Exception) { problem = "The download stopped. Try again and it carries on from here." } finally { coming = null }
         }
     }
@@ -155,11 +160,15 @@ class Meaning private constructor(private val context: Context) : Sense {
             stamps.values.flatMap { it.keys }.toSet().filter { it !in ids }.forEach { dao.forget(kind, it) }
             for (e in todo) {
                 val job = coroutineContext[Job]
-                val made = t.models.associateWith { m -> runInterruptible { net(m) { net -> formula.tell(net, m, e) { job?.ensureActive() } } } }
-                made.forEach { (m, trace) -> dao.putMeaning(MeaningEntity(kind, e.id, m.name, stamp(e), trace.pack())) }
-                now[e.id] = made; synchronized(known) { known[kind] = HashMap(now) }
+                // One that fails is left for next time. It does not hold up the others.
+                try {
+                    val made = t.models.associateWith { m -> runInterruptible { net(m) { net -> formula.tell(net, m, e) { job?.ensureActive() } } } }
+                    made.forEach { (m, trace) -> dao.putMeaning(MeaningEntity(kind, e.id, m.name, stamp(e), trace.pack())) }
+                    now[e.id] = made; synchronized(known) { known[kind] = HashMap(now) }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             }
             if (todo.isNotEmpty()) closeLater()
+            withContext(Dispatchers.Main) { learned++ }
         } } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: LinkageError) { }
     }
     private val marks = java.util.concurrent.ConcurrentHashMap<String, String>()

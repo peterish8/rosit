@@ -126,7 +126,7 @@ fun echoes(title: String, body: String): Boolean {
 fun ownTitle(text: String): String {
     val clean = text.replace(Regex("""(?i)^dear diary,?\s*"""), "").trim()
     val all = clean.split(Regex("\\s+")).map(::bare)
-    if (all.size < 5 || all.none { it in ENGLISH }) return plainTitle(clean)
+    if (all.size < 5 || all.filter { it in ENGLISH }.toSet().size < 2) return plainTitle(clean)
     var best: List<String>? = null; var top = 1.9f
     clean.split(Regex("""[,.!?…;:]+\s*|\s+(?=(?:and|but|so|because|then|while|until|when)\s)""")).forEachIndexed { part, clause ->
         val words = clause.trim().split(Regex("\\s+")).filter { bare(it).isNotEmpty() }

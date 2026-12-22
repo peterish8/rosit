@@ -114,7 +114,7 @@ class LikelyPieces(file: File) : Cutter {
     private val worst = (0 until list.size).filter { list.type[it].toInt() == 1 }.minOf { list.score[it] } - 10f
 
     override fun cut(text: String): Tokens {
-        val clean = Bytes(); var gap = true; var i = 0
+        val clean = Bytes(); var gap = true; var high: Char? = null; var i = 0
         while (i < text.length) {
             var c = text.codePointAt(i); var next = i + Character.charCount(c); val from = i
             // A letter and the marks on it are one thing, so they are made regular together.
@@ -122,7 +122,7 @@ class LikelyPieces(file: File) : Cutter {
             for (ch in Normalizer.normalize(text.substring(from, next), Normalizer.Form.NFKC)) when {
                 ch.isWhitespace() || ch == '\u200B' -> gap = true
                 ch.isISOControl() -> Unit
-                else -> { if (gap) { clean.add(SPACE, from, from); gap = false }; clean.pair(ch, from, next) }
+                else -> { if (gap) { clean.add(SPACE, from, from); gap = false }; if (ch.isHighSurrogate()) high = ch else { clean.add(if (ch.isLowSurrogate() && high != null) "$high$ch" else "$ch", from, next); high = null } }
             }
             i = next
         }
@@ -145,8 +145,6 @@ class LikelyPieces(file: File) : Cutter {
             if (id == 3 && out.ids.lastOrNull() == 3) out.to[out.to.lastIndex] = clean.to[to - 1] else out.add(id, clean.from[from], clean.to[to - 1]) }
         return out.done()
     }
-    private var high: Char? = null
-    private fun Bytes.pair(c: Char, a: Int, b: Int) { if (c.isHighSurrogate()) high = c else { add(if (c.isLowSurrogate() && high != null) "$high$c" else "$c", a, b); high = null } }
     private fun Bytes.finish() = out.toByteArray()
     private companion object { val MARKS = setOf(Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK) }
 }

@@ -1,6 +1,9 @@
 package com.peterish8.rosit.v2
 
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -74,6 +77,10 @@ class BooksScreensTest : Fingers() {
         tap("Change this book", 2.0); shot("books-change"); tap("Take out photo 1", 1.0); assertEquals(1, shelf.making!!.photos.size); tap("Undo", 1.0); assertEquals(2, shelf.making!!.photos.size)
         write(0, "The Tea Shop, again"); tap("Save"); wait { st.a.route == "book/$id" }; run(2.0); assertEquals("The Tea Shop, again", shelf.books.single().title); assertEquals(1, shelf.books.single().voices("said").size)
     }
+    @Test fun aPhotoStillComingInIsNotLost() {
+        open(prefs = on); go("books"); run(1.0); tap("New book", 1.5); val id = st.id!!; write(1, "A thought")
+        rule.runOnUiThread { shelf.add(id, listOf(Uri.fromFile(photos["chai"]!!))); st.a.back() }; run(1.0); wait { shelf.adding == 0 && shelf.book(id)?.photos?.size == 1 }; assertEquals("A thought", shelf.book(id)!!.row.said)
+    }
     @Test fun leavingLosesNothing() {
         open(prefs = on); go("books"); run(1.0); tap("New book", 1.5); val id = st.id!!; write(1, "Half a thought"); rule.runOnUiThread { st.a.back() }; run(1.0); wait { shelf.unfinished.size == 1 }; run(1.0); shot("books-unfinished")
         assertEquals("Half a thought", shelf.unfinished.single().row.said); go("bookedit/$id"); run(1.5); assertEquals("Half a thought", shelf.words("said"))
@@ -92,13 +99,14 @@ class BooksScreensTest : Fingers() {
         val shown = st.sprites.count { it.key.startsWith("k:") && it.o.x > .9f && it.y.x - st.offset("books") in 206f..700f }; assertTrue("Only $shown covers in sight", shown >= 6)
     }
     @Test fun wordsFirstThenMeaning() {
-        some(); val gate = CompletableDeferred<Unit>(); val learned = HashMap<String, List<Entry>>()
-        Sense.phone = object : Sense {
+        some(); val gate = CompletableDeferred<Unit>(); val learned = HashMap<String, List<Entry>>(); var times = 0
+        val fake = object : Sense {
             override val ready = true
-            override suspend fun learn(kind: String, all: List<Entry>) { learned[kind] = all }
+            override var changes by mutableStateOf(0)
+            override suspend fun learn(kind: String, all: List<Entry>) { learned[kind] = all; times++ }
             override suspend fun near(kind: String, query: String): Sense.Answer { gate.await(); return if ("motor" in query) Sense.Answer(learned[kind]!!.map { Near(it.id, 0f, 0f) }, .2f) else Sense.Answer(learned[kind]!!.map { Near(it.id, if (it.id == "sea" || " rain" in it.whole.lowercase()) .9f else .3f, .5f) }.sortedByDescending { it.score }, .2f) }
         }
-        open(prefs = on); go("books"); run(2.0); wait { learned.size == 2 }; assertEquals(4, learned["book"]!!.size); assertTrue("Never mixed", learned["memory"]!!.none { it.id == "sea" })
+        Sense.phone = fake; open(prefs = on); go("books"); run(2.0); wait { learned.size == 2 }; val had = times; rule.runOnUiThread { fake.changes++ }; wait { times > had + 1 }; assertEquals(4, learned["book"]!!.size); assertTrue("Never mixed", learned["memory"]!!.none { it.id == "sea" })
         write(0, "trees that made me hopeful"); wait { shelf.looking }; run(.5); assertEquals("What has the words is there at once", listOf("tree"), shelf.shown.map { it.id }); shot("books-looking")
         gate.complete(Unit); wait { !shelf.looking }; run(1.0); assertEquals("sea", shelf.shown.first().id); shot("books-found")
         write(0, "four trees"); wait { shelf.shown.firstOrNull()?.id == "tree" && !shelf.looking }
@@ -107,7 +115,7 @@ class BooksScreensTest : Fingers() {
     }
     @Test fun choosingAModel() { some(); open(prefs = on); go("meaning"); run(2.5); shot("meaning-0"); tap("Light, suggested") ; run(.6); shot("meaning-1"); assertNull(st.a.note) }
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.5f) fun smallAndLarge() {
-        some(); open(prefs = on); swipe(250f, 790f, 150f, 790f); for (r in listOf("books", "book/tea", "bookedit/tea", "meaning")) { go("home"); run(1.0); go(r); run(2.5); shot("books-small-" + r.substringBefore('/')) }
+        some(); open(prefs = on); swipe(250f, 784f + st.dy, 150f, 784f + st.dy); run(1.0); assertTrue(st.reveal); for (r in listOf("books", "book/tea", "bookedit/tea", "meaning")) { go("home"); run(1.0); go(r); run(2.5); shot("books-small-" + r.substringBefore('/')) }
     }
     private fun speak(words: String) = rule.runOnUiThread {
         val voice = Shelf::class.java.getDeclaredField("capture").apply { isAccessible = true }.get(shelf)!!

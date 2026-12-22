@@ -130,7 +130,9 @@ import kotlin.math.min
     }
     // Reads what is new for finding by meaning, only while Rosit is open and unlocked, and only once a model is here.
     val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
-    if (!quick) LaunchedEffect(locked, sense.ready, a.library.memories, a.shelf.books) { if (!locked && sense.ready && a.library.loaded && a.shelf.loaded) { delay(400); sense.learn("book", a.shelf.books.map { it.entry() }); sense.learn("memory", a.entries()) } }
+    val may = !quick && !locked && sense.ready
+    LaunchedEffect(may, sense.changes, a.library.memories, a.library.loaded, a.shelf.books, a.shelf.loaded) { if (may) { delay(400); if (a.shelf.loaded) sense.learn("book", a.shelf.books.map { it.entry() }); if (a.library.loaded) sense.learn("memory", a.entries()) } }
+    LaunchedEffect(sense.learned) { if (sense.learned > 0) a.shelf.again() }
     LaunchedEffect(c.state.adding, c.origin.size) { f.settle() }
     if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }

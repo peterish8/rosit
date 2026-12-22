@@ -20,6 +20,8 @@ Asked for by the owner on 2026-12-22. Comes after Books, in its own update. Noth
 
 - The film uses the app's own slow movement. No stickers, no particles, no template look.
 - Hidden people, hidden days and binned memories never appear.
+- A film remembers which memories it was made from. When one of them is hidden or binned, the film is not shown until it has been made again without it. A copy already saved to the gallery or sent to someone cannot be taken back, and the screen says so before saving.
+- Backups keep each film's recipe (its memories, order, mood and seed), not the video. After a restore the film is made again from it.
 - Making a film must survive leaving the app and must never touch the original photos.
 - Media3 Transformer or MediaCodec writes the video. Check size and time on an old phone before promising a length.
 

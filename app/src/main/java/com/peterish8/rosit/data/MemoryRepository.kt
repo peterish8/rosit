@@ -84,11 +84,14 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     /** Puts more files behind what a memory has. Gives back the ones it did not have yet. */
     suspend fun addMedia(id: String, items: List<StagedMedia>, most: Int = Int.MAX_VALUE): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
         check(dao.memoryEntity(id)?.trashedAt == null && dao.memoryEntity(id) != null) { "Memory not found or is in Trash" }
-        val promoted = items.distinctBy { it.sha256 }.map { it to files.promote(it) }; val now = System.currentTimeMillis()
+        // Chosen before anything is copied, so nothing is left over.
+        val before = dao.orderedAssets(id); val room = (most - before.count { it.mimeType.startsWith("image/") }).coerceAtLeast(0)
+        val fresh = items.distinctBy { it.sha256 }.filter { item -> before.none { it.sha256 == item.sha256 } }; check(fresh.isEmpty() || room > 0) { "No room for more photos" }
+        val promoted = fresh.take(room).map { it to files.promote(it) }; val now = System.currentTimeMillis()
         db.withTransaction {
             check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
-            val here = dao.orderedAssets(id); val had = here.map { it.sha256 }.toSet(); var at = dao.lastPosition(id)
-            promoted.filter { it.first.sha256 !in had }.take((most - here.count { it.mimeType.startsWith("image/") }).coerceAtLeast(0)).map { (item, file) ->
+            var at = dao.lastPosition(id)
+            promoted.map { (item, file) ->
                 dao.insertAsset(AssetEntity(newId(), item.sha256, item.mimeType, item.byteCount, files.relativePath(file), now))
                 val asset = dao.assetByHash(item.sha256) ?: error("Asset metadata insert failed")
                 dao.linkAsset(MemoryAssetEntity(id, asset.id, ++at)); asset.id
