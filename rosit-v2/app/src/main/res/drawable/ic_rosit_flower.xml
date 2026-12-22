@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original rosit six-petal flower. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:rotation="0"><path android:fillColor="@color/rosit_icon_petal" android:pathData="M54,54 C40.2,43.8 41.4,24 54,24 C66.6,24 67.8,43.8 54,54 Z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="60"><path android:fillColor="@color/rosit_icon_petal" android:pathData="M54,54 C40.2,43.8 41.4,24 54,24 C66.6,24 67.8,43.8 54,54 Z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="120"><path android:fillColor="@color/rosit_icon_petal" android:pathData="M54,54 C40.2,43.8 41.4,24 54,24 C66.6,24 67.8,43.8 54,54 Z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="180"><path android:fillColor="@color/rosit_icon_petal" android:pathData="M54,54 C40.2,43.8 41.4,24 54,24 C66.6,24 67.8,43.8 54,54 Z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="240"><path android:fillColor="@color/rosit_icon_petal" android:pathData="M54,54 C40.2,43.8 41.4,24 54,24 C66.6,24 67.8,43.8 54,54 Z" /></group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="300"><path android:fillColor="@color/rosit_icon_petal" android:pathData="M54,54 C40.2,43.8 41.4,24 54,24 C66.6,24 67.8,43.8 54,54 Z" /></group>
+    <path android:fillColor="@color/rosit_icon_heart" android:pathData="M48,54 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+</vector>

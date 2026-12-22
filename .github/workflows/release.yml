@@ -79,7 +79,7 @@ jobs:
           import json, os, re, subprocess
           from pathlib import Path
 
-          gradle = Path("app/build.gradle.kts").read_text()
+          gradle = Path("rosit-v2/app/build.gradle.kts").read_text()
           code_match = re.search(r'appVersionCode\s*=.*?orElse\("(\d+)"\)', gradle)
           name_match = re.search(r'appVersionName\s*=.*?orElse\("([0-9]+(?:\.[0-9]+)+)"\)', gradle)
           if not code_match or not name_match:
@@ -123,6 +123,7 @@ jobs:
           SHARED_CONVEX_URL: ${{ vars.SHARED_CONVEX_URL }}
           SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
         run: |
+          cd rosit-v2
           bash ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease \
             -PappVersionName='${{ steps.version.outputs.version }}' \
             -PappVersionCode='${{ steps.version.outputs.code }}' \
@@ -136,7 +137,7 @@ jobs:
           EXPECTED_CODE: ${{ steps.version.outputs.code }}
         run: |
           mkdir -p "$RUNNER_TEMP/rosit-release"
-          apk=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unsigned*' -print -quit)
+          apk=$(find rosit-v2/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unsigned*' -print -quit)
           test -n "$apk" || { echo '::error::Gradle did not produce a signed APK'; exit 1; }
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
           if [[ ! -x "$build_tools/apksigner" ]]; then
@@ -192,4 +193,5 @@ jobs:
             '${{ steps.assets.outputs.directory }}/rosit.apk.sha256#rosit.apk.sha256' \
             --title 'rosit ${{ steps.version.outputs.version }} (${{ steps.version.outputs.code }})' \
             --target "${{ github.sha }}" \
-            --notes $'Production-signed rosit release.\n\nThe APK upgrades v1.0.0 installations signed with the original rosit key. For the v1.1–v1.3 test builds, export and verify an encrypted library backup before switching to this production signer.\n\nChanges: https://github.com/${{ github.repository }}/commit/${{ github.sha }}'
+            --notes $'Last Light brings a time-of-day sky, local drafts, a diary reader, voice capture and optional signed-in Cloudflare letter writing. Only a transcript you authorize is eligible for online writing. Personal photo cloud backup is off. Live two-account sharing, physical microphone behavior and device-specific performance remain unverified.\n\nThe APK upgrades v1.0.0 installations signed with the original rosit key. For the v1.1–v1.3 test builds, export and verify an encrypted library backup before switching to this production signer.\n\nChanges: https://github.com/${{ github.repository }}/commit/${{ github.sha }}'
+

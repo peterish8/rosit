@@ -1,0 +1,46 @@
+package com.peterish8.rosit.v2
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Choices that are new in v2. Everything the old app stored stays in its own place, untouched. */
+data class V2Prefs(
+    val light: Int = 0,
+    val movement: Float = 0.5f,
+    val voice: Int = 0,
+    val nightly: Boolean = false,
+    val from: Int = 21 * 60 + 30,
+    val until: Int = 22 * 60 + 30,
+    val callAt: Long = 0,
+    val again: Boolean = false,
+    val pinLength: Int = 0,
+)
+
+object V2Store {
+    @Volatile private var flow: MutableStateFlow<V2Prefs>? = null
+    private fun prefs(context: Context): SharedPreferences = context.applicationContext.getSharedPreferences("rosit_v2", Context.MODE_PRIVATE)
+
+    private fun state(context: Context) = flow ?: synchronized(this) {
+        flow ?: MutableStateFlow(prefs(context).run {
+            val d = V2Prefs()
+            V2Prefs(getInt("light", d.light), getFloat("movement", d.movement), getInt("voice", d.voice), getBoolean("nightly", d.nightly),
+                getInt("from", d.from), getInt("until", d.until), getLong("call_at", 0), getBoolean("again", false), getInt("pin_length", 0))
+        }).also { flow = it }
+    }
+
+    fun watch(context: Context): StateFlow<V2Prefs> = state(context)
+    fun now(context: Context): V2Prefs = state(context).value
+
+    @Synchronized fun update(context: Context, change: (V2Prefs) -> V2Prefs) {
+        val next = change(now(context))
+        state(context).value = next
+        prefs(context).edit {
+            putInt("light", next.light); putFloat("movement", next.movement); putInt("voice", next.voice)
+            putBoolean("nightly", next.nightly); putInt("from", next.from); putInt("until", next.until)
+            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength)
+        }
+    }
+}
