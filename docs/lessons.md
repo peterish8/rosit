@@ -1,0 +1,28 @@
+# Lessons
+
+Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
+
+## 2026-12-22 — Rosit 2.0.0 (Last light): what went wrong
+
+**1. The first native version did not look or move like the approved design.** The owner compared the app with the approved HTML prototype and said it was not what they had asked for. The screens and motion were then rebuilt.
+*Cause:* the first pass was a Compose interpretation of the design, and it was not compared with the prototype frame by frame. *Fix:* `bfc731f` rebuilt the screens around `Stage.kt` and `Motion.kt`, and strips of the picker motion were checked against the prototype. *Rule:* compare with the approved prototype before calling a screen done.
+
+**2. App lock could be turned off without proving who you are.** With the phone's own lock chosen and no Rosit PIN, Settings asked the person to make a new PIN and then turned the lock off. It was found in review after the merge to `main` and before publication.
+*Cause:* `PrivacyPage` in `rosit-v2/app/src/main/java/com/peterish8/rosit/v2/Rooms.kt` treated making a PIN as permission. The screen tests covered the PIN lock only. *Fix:* `23a1343` asks for the phone's lock first; `GuardScreensTest` covers it. *Rule:* test lock settings with each unlock method, and with no PIN.
+
+**3. The fix for item 2 left screenshots outside the written rule.** In 2.0.0, with app lock on and no Rosit PIN, the phone's lock is enough to change Allow screenshots. AGENTS.md says both directions need the separate Rosit PIN.
+*Cause:* one check was used for both settings, and the rule was not reread before release. *Fix:* none yet as of 2026-12-22. Either require a PIN there or change the rule.
+
+**4. Any app could open the nightly call and start the microphone.** The exported activity answered `rosit://call` from any sender. It was found in the same review, before publication.
+*Cause:* the link itself was trusted. *Fix:* `23a1343` adds a one-time proof to the Answer button (`NightCall.placed`); without it the link only rings. *Rule:* a link from outside may open a screen, never start recording.
+
+**5. Screen tests passed in debug and failed in the release build.** The error was "Unable to resolve activity" for `ComponentActivity`.
+*Cause:* the test activity was only declared for debug builds, and only `testDebugUnitTest` had been run. *Fix:* `ScreensTest.kt` registers the activity itself. *Rule:* run `testReleaseUnitTest` before starting the release workflow.
+
+**6. A green "Android checks" run says nothing about the shipping app.** `.github/workflows/android.yml` builds the older root app. Only `release.yml` builds and tests `rosit-v2`.
+*Cause:* the workflow was not extended when `rosit-v2` was added. *Fix:* recorded in `docs/release/VERIFICATION.md`; the workflow is unchanged. *Rule:* cite the release workflow as evidence for `rosit-v2`.
+
+**7. One of two in-app updates did not install.** Google Play Protect asked to scan the new APK. The test relaunched Rosit while that prompt was open, and Android then said "App not installed".
+*Cause:* the test did not expect the prompt, which appeared on one run only. What happens after tapping "Scan app" was not tested. *Fix:* the second run installed 2.0.0 without the prompt. Tell people to tap "Scan app".
+
+**Would do differently:** check the finished thing against what was asked for (the prototype, the written privacy rules, the release build) before merging, because the tests only covered the paths already thought of.

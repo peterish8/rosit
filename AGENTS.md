@@ -28,3 +28,13 @@
 - Motion should communicate an action or meaningful transition. Keep controls responsive and motion interruptible; honor reduced motion and use a static equivalent. Confirm a save only after persistence. Avoid perpetual decorative motion, excessive effects, layout shifts, and duplicate feedback.
 - For meaningful UI work, inspect real rendered screens and states at small widths and large text, including errors, loading, empty, and success states. Record emulator, physical-device, TalkBack, reduced-motion, and performance evidence separately; do not present unperformed checks as passed.
 - Preserve unrelated uncommitted files and user data. Avoid AI attribution or co-author bylines in commits, pull requests, issues, and project files. Do not publish or make external changes unless authorized by the user's current task or prior instructions.
+
+## Before you call it done
+
+From the incidents in [docs/lessons.md](docs/lessons.md). Current choices are in [docs/decisions.md](docs/decisions.md); in `rosit-v2`, Last light replaces the Cherry Letters rules above.
+
+- **UI built from an approved prototype:** compare each screen and its motion with the prototype frame by frame before calling it finished.
+- **App lock or screenshot changes in `rosit-v2`:** test with the Rosit PIN, with the phone's lock, and with no PIN set. While app lock is on, making a new PIN never counts as permission. Extend `GuardScreensTest`.
+- **Links and intents to an exported activity:** they may open a screen, but must not start the microphone or camera without a proof Rosit made itself (see `NightCall.placed`).
+- **Before running `release.yml`:** run `testReleaseUnitTest` in `rosit-v2`, not only `testDebugUnitTest`.
+- **Evidence for `rosit-v2`:** cite the `release.yml` run. `android.yml` builds only the root app.

@@ -4,7 +4,7 @@
 
 The native v2 app includes local capture, library, diary, drafts, voice, shared buckets, privacy, backups and updates. Automated coverage includes the version 7 migration. A physical-device upgrade, Google sign-in and two-account media transfer still need evidence.
 
-The dedicated rosit-letters Worker uses Cloudflare Workers AI via a binding and checks the existing Convex session. The user must opt in per transcript. A recovery job never sends data. Phone writing comes first and the plain local letter is the fallback. No cloud speech, personal photo backup, Groq, OpenRouter or Gemini API is enabled. The provider table below describes future options and historical limits, not promises.
+The dedicated rosit-letters Worker uses Cloudflare Workers AI via a binding and checks the existing Convex session. The user must opt in per transcript. A recovery job never sends data. Phone writing comes first and the plain local letter is the fallback. Groq can also write letters once "Let others help if that fails" is on in Settings (off by default), and a recording the owner sends goes to Groq, then Deepgram, to become text (see [the letters Worker](../../backend/worker/LETTERS.md)). Personal photo backup, OpenRouter and Gemini API are not enabled. The provider table below describes future options and historical limits, not promises.
 
 ## Photos
 
