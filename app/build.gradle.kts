@@ -79,7 +79,13 @@ android {
             providers.gradleProperty("rosit.photos").orNull?.let { photos -> it.systemProperty("rosit.photos", photos) }
         }
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // The search engine is large. Packed, the update stays small enough to download.
+        jniLibs.useLegacyPackaging = true
+        // Only emulators have this processor, and words still work there.
+        jniLibs.excludes += "lib/x86/libonnxruntime*.so"
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
