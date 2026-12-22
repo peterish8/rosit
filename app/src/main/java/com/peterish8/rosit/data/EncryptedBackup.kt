@@ -36,11 +36,15 @@ enum class RestoreMode { ADDITIVE, REPLACE_LIBRARY }
  */
 class EncryptedBackup(private val context: Context, private val db: RositDatabase) {
     private val media = PrivateMediaStore(context)
-    private val tables = listOf("settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets", "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items")
+    private val tables = listOf("settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets", "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items", "books", "book_files")
+    /** Written since 2.1.0. An older backup simply has none. */
+    private val added = setOf("books", "book_files")
     private val deleteOrder = tables.asReversed()
     private val insertOrder = tables
 
-    suspend fun export(destination: File, recoveryPassword: CharArray): Unit = withContext(Dispatchers.IO) {
+    /** Gives back how many memories are in it, not counting the bin. */
+    suspend fun export(destination: File, recoveryPassword: CharArray): Int = withContext(Dispatchers.IO) {
+        var count = 0
         require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Use at least $MIN_PASSWORD_CHARS characters for the recovery password" }
         val temp = File(context.cacheDir, "rosit-backup-${newId()}.zip")
         try {
@@ -56,6 +60,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                         .put("pins", JSONArray(snapshot.columnValues("memories", "id").let { kept -> V2Store.now(context).pins.filter { it in kept } }))
                 }
                 val snapshot = payload.getJSONObject("tables")
+                snapshot.getJSONArray("memories").let { all -> count = (0 until all.length()).count { all.getJSONObject(it).isNull("trashedAt") } }
                 val metadata = payload.toString().toByteArray(Charsets.UTF_8)
                 var archiveBytes = metadata.size.toLong()
                 require(archiveBytes <= MAX_RESTORE_BYTES) { "Backup is too large" }
@@ -70,7 +75,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                     zip.putNextEntry(ZipEntry("data.json"))
                     zip.write(metadata)
                     zip.closeEntry()
-                    snapshot.columnValues("assets", "relativePath").forEach { relative ->
+                    (snapshot.columnValues("assets", "relativePath") + snapshot.columnValues("book_files", "relativePath")).forEach { relative ->
                         val file = media.file(relative)
                         require(file.isFile) { "A library file is missing; repair media before creating a backup" }
                         addFile("media/$relative", file)
@@ -83,7 +88,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                     }
                 }
             }
-            BackupArchive.encrypt(temp, destination, recoveryPassword)
+            BackupArchive.encrypt(temp, destination, recoveryPassword); count
         } finally { temp.delete(); recoveryPassword.fill('\u0000') }
     }
 
@@ -98,7 +103,6 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
     }
 
     suspend fun restore(backup: File, recoveryPassword: CharArray, mode: RestoreMode): Unit = withContext(Dispatchers.IO) {
-        V2Store.renewBin(context)
         require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Recovery password is too short" }
         val unpack = File(context.cacheDir, "rosit-restore-${newId()}").apply { mkdirs() }
         try {
@@ -131,8 +135,11 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             val payload = JSONObject(data.readText(Charsets.UTF_8))
             require(payload.optInt("format") == FORMAT_VERSION) { "Unsupported backup version" }
             val stored = payload.getJSONObject("tables")
+            added.forEach { if (!stored.has(it)) stored.put(it, JSONArray()) }
             tables.forEach { require(stored.has(it)) { "Backup is missing required library data" } }
             validateFiles(stored, extracted)
+            // Before anything is written: what comes back must not be thrown away the moment it is here.
+            V2Store.renewBin(context)
             val importedExclusions = payload.optJSONObject("resurfacingExclusions")?.let(::decodeResurfacingExclusions)
             val legacyHiddenDays = readHiddenDays(stored)
             val stageIds = if (mode == RestoreMode.ADDITIVE) {
@@ -337,9 +344,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
 
     private fun validateFiles(tables: JSONObject, extracted: List<File>) {
         val files = extracted.associateBy { it.invariantSeparatorsPath.substringAfter("/media/") }
-        val assets = tables.getJSONArray("assets")
-        for (i in 0 until assets.length()) {
-            val asset = assets.getJSONObject(i)
+        for (asset in listOf("assets", "book_files").flatMap { table -> tables.getJSONArray(table).let { rows -> List(rows.length()) { rows.getJSONObject(it) } } }) {
             val path = asset.getString("relativePath")
             val source = files[path] ?: error("Backup is missing media for asset $path")
             require(source.length() == asset.getLong("byteCount") && PrivateMediaStore.sha256(source) == asset.getString("sha256")) { "Backup media failed integrity validation" }
@@ -369,6 +374,12 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             val same = existing != null && existing.first == nullableString(row, "title") && existing.second == nullableString(row, "body") && existing.third == row.getLong("eventDate")
             ids[old] = if (existing == null || same) old else newId()
         }
+        val books = tables.getJSONArray("books")
+        for (i in 0 until books.length()) {
+            val row = books.getJSONObject(i); val old = row.getString("id")
+            val existing = sqlite.query("SELECT title,said,felt FROM books WHERE id=?", arrayOf(old)).use { c -> if (c.moveToFirst()) List(3) { c.getString(it) } else null }
+            ids[old] = if (existing == null || existing == listOf("title", "said", "felt").map(row::getString)) old else newId()
+        }
         listOf("drafts" to "id", "import_batches" to "id").forEach { (table, col) ->
             val rows = tables.getJSONArray(table)
             for (i in 0 until rows.length()) {
@@ -390,7 +401,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         }
         val previousDraftId = if (table == "drafts") row.getString("id") else null
         when (table) {
-            "buckets", "people", "tags", "assets", "memories", "drafts", "import_batches" -> remap("id")
+            "buckets", "people", "tags", "assets", "memories", "drafts", "import_batches", "books" -> remap("id")
         }
         when (table) {
             "buckets" -> remap("coverAssetId")
@@ -408,6 +419,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             }
             "draft_assets" -> { remap("draftId"); remapStagingId() }
             "save_receipts" -> remap("memoryId")
+            "book_files" -> remap("bookId")
             "import_items" -> { remap("batchId"); remapStagingId() }
         }
     }

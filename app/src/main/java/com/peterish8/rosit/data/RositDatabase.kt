@@ -5,12 +5,13 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class], version = 8, exportSchema = true)
+@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class, BookEntity::class, BookFileEntity::class, MeaningEntity::class], version = 9, exportSchema = true)
 abstract class RositDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun settingsDao(): SettingsDao
     abstract fun sharedCacheDao(): SharedCacheDao
     abstract fun v2Dao(): V2Dao
+    abstract fun bookDao(): BookDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -71,6 +72,14 @@ abstract class RositDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS jobs (draftId TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL, startedAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, voice INTEGER NOT NULL, message TEXT, PRIMARY KEY(draftId))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS photo_tints (assetId TEXT NOT NULL, color INTEGER NOT NULL, PRIMARY KEY(assetId))")
+            }
+        }
+        /** Books, and what the search models made of each text. Only adds tables. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS books (id TEXT NOT NULL, title TEXT NOT NULL, said TEXT NOT NULL, felt TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, kept INTEGER NOT NULL, trashedAt INTEGER, PRIMARY KEY(id))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS book_files (bookId TEXT NOT NULL, part TEXT NOT NULL, position INTEGER NOT NULL, relativePath TEXT NOT NULL, mimeType TEXT NOT NULL, byteCount INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(bookId, part, position), FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS meaning (kind TEXT NOT NULL, owner TEXT NOT NULL, model TEXT NOT NULL, stamp TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(kind, owner, model))")
             }
         }
     }

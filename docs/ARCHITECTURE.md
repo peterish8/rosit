@@ -28,10 +28,11 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `LetterPanel.kt` | The three-dot menu of a memory, its calendar and slider, and the P.S. |
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
 | `Flow.kt` | What each button does, and where it goes next |
+| `Shelf.kt`, `BookPages.kt` | Books: their own list, their own making and their own search. The round button beside the bar |
 | `AppModel.kt` | The route stack, library and settings |
 | `CreateModel.kt` | The memory being made. It is in a draft on disk from the first photo or word |
 
-Routes are strings such as `home`, `all` (every memory), `days`, `bucketnew`, `bucketedit/<id>`, `join/<id>`, `file/many` (the memories chosen together), `memory/<id>`, `settings`, `opening`. `AppModel.go`, `back`, `tab` and `reset` change them. `Stage` turns the route into the screen name `st.s`; a memory's screen is `letter`.
+Routes are strings such as `home`, `all` (every memory), `days`, `bucketnew`, `bucketedit/<id>`, `join/<id>`, `file/many` (the memories chosen together), `memory/<id>`, `settings`, `opening`, `books`, `book/<id>`, `bookedit/<id>`, `meaning`. `AppModel.go`, `back`, `tab` and `reset` change them. `Stage` turns the route into the screen name `st.s`; a memory's screen is `letter`.
 
 Read springs and `tick` inside drawing or layout, not in composition, or every frame composes the whole screen again.
 
@@ -54,12 +55,24 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 ## Storage
 
-- Room, version 8: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 2 only added the tables `jobs` and `photo_tints`.
+- Room, version 9: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`.
 - Photos and voice are private files (`data/PrivateMediaStore.kt`).
 - Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.
 - `data/PreUpgradeCopy.kt` sets the 1.x database aside once, before 2.x first opens it.
 - Backups are encrypted files (`data/EncryptedBackup.kt`, `BackupArchive.kt`), or rolling copies in a chosen folder (`LibraryFolderBackup.kt`).
 - The PIN is checked in `data/RositPinStore.kt`. It is never logged, exported or backed up.
+
+## Books and finding by meaning
+
+Books are not memories. They have their own tables and their own folder, `rosit-media/books/`, so no memory query or clean-up can reach them. They are in backups; an older backup without them still opens.
+
+`features/meaning/` finds things by what they mean, on the phone:
+
+- `Words.kt` finds by words. It needs nothing and always answers first.
+- `Tokens.kt` and `Net.kt` run up to two small models with ONNX Runtime and hold the measured formula. `assets/meaning.bin` has its fixed numbers.
+- `Meaning.kt` suggests a model from the phone's memory and class, downloads it only on a tap, checks its SHA-256, and reads new texts while Rosit is open and unlocked. What it makes is kept in the `meaning` table, can always be made again, and is not in a backup.
+
+Books and memories are read and searched under separate names, so neither can appear among the other.
 
 ## Ways in
 
@@ -86,6 +99,6 @@ Debug builds use the development Convex and media Worker. Release builds get pro
 ## Tests
 
 - `ScreensTest.kt` draws the real app with Robolectric, moves time forward itself and saves pictures. Its classes are `LookingScreensTest`, `SharingScreensTest`, `RoomsScreensTest`, `MakingScreensTest`, `MotionScreensTest` and `GuardScreensTest`.
-- `LastLightTest.kt` covers plain logic. `DoorTest.kt` covers the shared password's answers. `FakeKeys.kt` stands in for the phone's key store.
+- `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `FakeKeys.kt` stands in for the phone's key store.
 - `backend/tests/` covers membership, uploads, clean-up, the letters Worker and the password.
 - These do not replace a real microphone, camera, sign-in or phone.

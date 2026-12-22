@@ -61,4 +61,7 @@ The next version covered the whole screen with orbits and glows, and was too muc
 **7. One of two in-app updates did not install.** Google Play Protect asked to scan the new APK. The test relaunched Rosit while that prompt was open, and Android then said "App not installed".
 *Cause:* the test did not expect the prompt, which appeared on one run only. What happens after tapping "Scan app" was not tested. *Fix:* the second run installed 2.0.0 without the prompt. Tell people to tap "Scan app".
 
+**8. The bar for choosing memories lay on top of the Books title.**
+*Cause:* two pieces of the screen were both called `k-top`, and the stage keeps one state per name. Every test passed; only the picture showed it. *Fix:* the new pieces are called `shelf-…`. *Rule:* search for a piece's name before giving it to a new one, and look at the pictures.
+
 **Would do differently:** check the finished thing against what was asked for (the prototype, the written privacy rules, the release build) before merging, because the tests only covered the paths already thought of.

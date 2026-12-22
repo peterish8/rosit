@@ -71,8 +71,9 @@ class BackupTest {
         val sea=repo.createBucket("Sea");val chai=repo.createBucket("Chai");assertEquals(chai.id,repo.createBucket("chai").id)
         val id=repo.save(MemoryDraft(title="Both",story="One day",eventDate=100,media=listOf(photo,voice),bucketIds=setOf(sea.id,chai.id))).memoryId
         val draft=MemoryDraft(story="Half",eventDate=200);repo.saveDraft(draft);V2Store.chooseDay(ctx,draft.id,true);V2Store.update(ctx) { it.copy(pins=listOf(id)) }
-        val pack=java.io.File(ctx.cacheDir,"all.rosit");EncryptedBackup(ctx,RositData.database(ctx)).export(pack,"a made up one".toCharArray())
-        fresh();media.file("x").parentFile!!.deleteRecursively();V2Store.chooseDay(ctx,draft.id,false);V2Store.update(ctx) { it.copy(pins=emptyList()) }
+        val books=BookStore(ctx,RositData.database(ctx));books.save(BookEntity("bk","Tea","Two sisters","Calm",1,1,true),listOf(books.take(android.net.Uri.fromFile(file("b.jpg",4000)),"image/jpeg","bk",BookStore.PHOTO,0),books.take(android.net.Uri.fromFile(file("b.wav",3000)),"audio/wav","bk",BookStore.SAID,0)))
+        val pack=java.io.File(ctx.cacheDir,"all.rosit");assertEquals(1,EncryptedBackup(ctx,RositData.database(ctx)).export(pack,"a made up one".toCharArray()))
+        fresh();media.file("x").parentFile!!.deleteRecursively();media.file("books/x").parentFile!!.deleteRecursively();V2Store.chooseDay(ctx,draft.id,false);V2Store.update(ctx) { it.copy(pins=emptyList()) }
         try { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"not that one at all".toCharArray(),RestoreMode.ADDITIVE);fail("A wrong password opened it") } catch (_:IllegalArgumentException) { }
         ctx.getSharedPreferences("rosit_v2",0).edit().putLong("bin_since",1).commit()
         repeat(2) { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"a made up one".toCharArray(),RestoreMode.ADDITIVE) }
@@ -81,6 +82,8 @@ class BackupTest {
         assertEquals(listOf(1,2,2,2,2),listOf("memories","assets","buckets","memory_buckets","memory_assets").map(::count))
         assertEquals("Half",db.query("SELECT story FROM drafts WHERE id='${draft.id}'").use { assertTrue(it.moveToFirst());it.getString(0) })
         db.query("SELECT relativePath,byteCount FROM assets").use { while(it.moveToNext()) assertEquals(it.getLong(1),media.file(it.getString(0)).length()) }
+        val back=BookStore(ctx,RositData.database(ctx)).all().single();assertEquals("Two sisters",back.first.said);assertEquals(2,back.second.size);back.second.forEach { assertEquals(it.sha256,PrivateMediaStore.sha256(media.file(it.relativePath))) }
+        RositData.repository(ctx).reconcileMedia();back.second.forEach { assertTrue("Tidying memories leaves books alone",media.file(it.relativePath).isFile) }
         assertEquals(listOf(id),V2Store.now(ctx).pins);assertTrue(V2Store.chosenDay(ctx,draft.id))
     }
 }
@@ -116,14 +119,14 @@ class UpgradeTest {
         PreUpgradeCopy.make(ctx)
         val copy=java.io.File(PreUpgradeCopy.folder(ctx),name)
         assertTrue(copy.isFile)
-        val room=androidx.room.Room.databaseBuilder(ctx,RositDatabase::class.java,name).allowMainThreadQueries().addMigrations(RositDatabase.MIGRATION_7_8).build()
+        val room=androidx.room.Room.databaseBuilder(ctx,RositDatabase::class.java,name).allowMainThreadQueries().addMigrations(RositDatabase.MIGRATION_7_8,RositDatabase.MIGRATION_8_9).build()
         room.openHelper.writableDatabase.use { db ->
             fun read(q:String)=db.query(q).use { assertTrue(it.moveToFirst());it.getString(0) }
             assertEquals("Sunset",read("SELECT title FROM memories JOIN memory_assets ON id=memoryId WHERE assetId='photo'"))
             assertEquals("Sea",read("SELECT name FROM buckets JOIN memory_buckets ON id=bucketId WHERE memoryId='m'"))
             assertEquals("Unfinished",read("SELECT title FROM drafts"))
             assertEquals("preserved",read("SELECT value FROM settings"))
-            assertEquals("0",read("SELECT count(*) FROM jobs"))
+            assertEquals("0",read("SELECT count(*) FROM jobs"));assertEquals("0",read("SELECT (SELECT count(*) FROM books)+(SELECT count(*) FROM book_files)+(SELECT count(*) FROM meaning)"))
         }
         android.database.sqlite.SQLiteDatabase.openDatabase(copy.path,null,0).use { assertEquals(7,it.version) }
     }

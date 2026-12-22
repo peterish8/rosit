@@ -82,12 +82,13 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
 
     suspend fun setDay(id: String, day: Long) = withContext(Dispatchers.IO) { check(dao.setDay(id, day, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" } }
     /** Puts more files behind what a memory has. Gives back the ones it did not have yet. */
-    suspend fun addMedia(id: String, items: List<StagedMedia>): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
+    suspend fun addMedia(id: String, items: List<StagedMedia>, most: Int = Int.MAX_VALUE): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
+        check(dao.memoryEntity(id)?.trashedAt == null && dao.memoryEntity(id) != null) { "Memory not found or is in Trash" }
         val promoted = items.distinctBy { it.sha256 }.map { it to files.promote(it) }; val now = System.currentTimeMillis()
         db.withTransaction {
             check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
-            val had = dao.orderedAssets(id).map { it.sha256 }.toSet(); var at = dao.lastPosition(id)
-            promoted.filter { it.first.sha256 !in had }.map { (item, file) ->
+            val here = dao.orderedAssets(id); val had = here.map { it.sha256 }.toSet(); var at = dao.lastPosition(id)
+            promoted.filter { it.first.sha256 !in had }.take((most - here.count { it.mimeType.startsWith("image/") }).coerceAtLeast(0)).map { (item, file) ->
                 dao.insertAsset(AssetEntity(newId(), item.sha256, item.mimeType, item.byteCount, files.relativePath(file), now))
                 val asset = dao.assetByHash(item.sha256) ?: error("Asset metadata insert failed")
                 dao.linkAsset(MemoryAssetEntity(id, asset.id, ++at)); asset.id
@@ -95,7 +96,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         }
     } }
     suspend fun removeMedia(id: String, assets: List<String>) = withContext(Dispatchers.IO) {
-        db.withTransaction { dao.unlinkAssets(id, assets); assets.filter { dao.assetReferenceCount(it) == 0 }.forEach { dao.deleteAsset(it) } }
+        db.withTransaction { dao.unlinkAssets(id, assets); dao.touch(id, System.currentTimeMillis()); assets.filter { dao.assetReferenceCount(it) == 0 }.forEach { dao.clearCover(it); dao.deleteAsset(it) } }
         reconcileMedia()
     }
 

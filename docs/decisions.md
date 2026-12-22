@@ -109,3 +109,17 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Decided:** run `release.yml` with `publish=false`, test that APK as an upgrade, then attach the same file to the GitHub release.
 **Why:** `publish=true` builds again, so the published file would not be the tested one.
 **Changes if:** the workflow can publish an earlier run's artifact.
+
+### Books are separate from memories
+**Decided:** books have their own tables, folder, list and search. They are off until turned on in Settings, then open from a round button that a swipe on the bar brings out.
+**Why:** the owner asked that they never mix with ordinary memories. One missed filter on a shared table would leak a book into Home, the calendar or the nightly call.
+**Changes if:** the owner asks for one search across both.
+
+### Finding by meaning runs on the phone, with three models to choose from
+**Decided:** no server and no answer-writing model. Light, Balanced and Best are downloaded from fixed versions on Hugging Face, on a tap. Rosit suggests one from the phone's own details. Words alone always work.
+**Why:** the texts are private, and phones of about three years old must manage. In the top three the right book was found for about 89, 92 and 95 of 100 questions. The owner accepted these numbers for the first version.
+**Changes if:** a better small model appears, or real use shows misses. Measure with `docs/plans/books-search` first.
+
+### 2.0.2 was folded into 2.1.0
+**Decided:** 2.0.2 (22) was merged but never published. Its changes ship with 2.1.0 (23).
+**Why:** review found small mistakes after the merge, and one tested update is better than two.

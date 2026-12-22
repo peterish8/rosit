@@ -77,7 +77,10 @@ data class CardPlan(val x: Float, val y: Float, val w: Float, val h: Float, val 
 val NIGHT_SHEET = Color(7, 10, 30)
 val WHITE_INK = Color(0xFF2A0A22)
 val NIGHT_INK = Color(0xFF0C1A4A)
-val LISTS = setOf("drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening", "bucketnew", "bucketedit", "join")
+val LISTS = setOf("drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening", "bucketnew", "bucketedit", "join", "meaning")
+/** From one row of books, or of photos being added, to the next. */
+const val SHELF_ROW = 198f
+const val MAKE_ROW = 106f
 /** The memories chosen together, where a route would name one. */
 const val MANY = "many"
 /** How long a photo stays before the next one fades in, and how long the reel waits after a touch. */
@@ -261,8 +264,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
-    init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs")) m.jump(k, 0f) }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, reveal, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
@@ -274,6 +277,23 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
 
     /** Only what is near the screen of a long list is held. */
     private var page by mutableIntStateOf(0)
+    /* ---------- books ---------- */
+    /** The round button beside the bar is out. */
+    var reveal by mutableStateOf(false)
+    val shelfTop = 214f
+    fun shelfAt(i: Int) = (36f + 110 * (i % 3)) to (shelfTop + SHELF_ROW * (i / 3))
+    fun makePose(i: Int) = Pose(36f + 82 * (i % 4), 136f + MAKE_ROW * (i / 4), 72f, 96f, 18f, d = .03f * i, list = "bookedit", top = 126f)
+    /** An open book: one large photo, the others small beside it. Touch one and they change places. */
+    fun bookPose(i: Int, n: Int): Pose { val k = a.shelf.face.coerceIn(0, max(0, n - 1)); if (i == k) return Pose(36f, 126f, 186f, 250f, 24f, z = 7, list = "book", top = 116f)
+        val j = if (i < k) i else i - 1; return Pose(238f + 62 * (j % 2), 126f + 85 * (j / 2), 54f, 76f, 14f, z = 6, d = .04f * j, list = "book", top = 116f) }
+    private fun shelved(out: LinkedHashMap<String, Pose>) {
+        fun put(b: Book, f: com.peterish8.rosit.data.BookFileEntity, pose: Pose) { val key = b.key(f); if (out.putIfAbsent(key, pose) == null) sprite(key).model = b.file(f) }
+        when (s) {
+            "books" -> a.shelf.shown.forEachIndexed { i, b -> val (x, y) = shelfAt(i); if (near(y)) { val pose = Pose(x, y, 98f, 134f, 18f, d = min(.3f, .03f * i), list = "books", top = 206f); val f = b.photos.firstOrNull(); if (f != null) put(b, f, pose) else out["k:${b.id}"] = pose.also { sprite("k:${b.id}").model = null } } }
+            "book" -> a.shelf.book(id)?.let { b -> b.photos.forEachIndexed { i, f -> put(b, f, bookPose(i, b.photos.size)) } }
+            "bookedit" -> a.shelf.making?.let { b -> b.photos.forEachIndexed { i, f -> put(b, f, makePose(i)) } }
+        }
+    }
     fun near(y: Float) = y > (page - 1) * 700f && y < (page + 2) * 700f + h
 
     private fun sprite(key: String) = sprites.firstOrNull { it.key == key } ?: Sprite(key, m).also { sprites += it }
@@ -313,6 +333,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             }
         }
         if (s in CREATE) making(out)
+        shelved(out)
         return out
     }
     var found by mutableStateOf<List<Mem>>(emptyList())
@@ -400,6 +421,9 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             "later" -> base.copy(light = calls.copy(moon = 606f), cta = wide)
             "ring" -> base.copy(light = calls.copy(moon = 372f), cta = Cta(153f, 664f + d, 84f, 84f, 42f, 1f))
             "add" -> base.copy(light = calls.copy(moon = 594f), cta = wide)
+            "books" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = plus)
+            "book" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET)
+            "bookedit" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = wide)
             "file" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = if (also) wide else Cta(195f, 860f + d, 2f, 2f, 1f, 0f))
             "bucketnew" -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 704f + d), color = NIGHT_SHEET, cta = wide)
             "write" -> base.copy(light = nightSky.copy(sun = 716f), cta = Cta(175f, 640f, 40f, 6f, 3f, 0f))
@@ -442,7 +466,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         m.to("sc0", q.color.red, 7f); m.to("sc1", q.color.green, 7f); m.to("sc2", q.color.blue, 7f)
         val b = q.cta
         m.to("bx", b.x, 8.6f, .86f); m.to("by", b.y, 8.6f, .86f); m.to("bw", b.w, 8.6f, .86f); m.to("bh", b.h, 8.6f, .86f); m.to("br", b.r, 8.6f, .86f); m.to("bo", b.o, if (b.o > 0) 11f else 22f, .86f)
-        m.to("nav", q.nav, 9f, 1f, if (q.nav > 0 && m["nav"] < .5f) .12f else 0f); m.to("act", q.act, 9f, .9f)
+        m.to("nav", q.nav, 9f, 1f, if (q.nav > 0 && m["nav"] < .5f) .12f else 0f); m.to("act", q.act, 9f, .9f); m.to("bk", if (reveal && prefs.books && q.nav > 0) 1f else 0f, 9f, .86f)
         m.to("pl", q.player, 8.6f); m.to("po", q.plays, 9f, 1f, if (q.plays > 0 && m["po"] < .5f) .18f else 0f)
         m.to("ring", q.ring, if (q.ring > 0) 10f else 24f)
         day?.takeIf { YearMonth.from(it) == month }?.let { val (x, y) = cell(it); m.to("rx", x, 11f, .85f); m.to("ry", y, 11f, .85f) }
@@ -540,7 +564,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         if (sprites.any { it.o.goal == 0f && it.o.x < .004f }) sprites.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { p -> sprites.remove(p); SPRITE.forEach { m.forget(it + p.key) } }
         if (names.any { it.o.goal == 0f && it.o.x < .004f }) names.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { n -> names.remove(n); NAME.forEach { m.forget(it + n.key) } }
         ripple?.let { if (m.t - it.third > 1.4) ripple = null }
-        val list = when (s) { "bucket", "buckets", "pick", "all" -> s; in LISTS -> s; else -> null }
+        val list = when (s) { "bucket", "buckets", "pick", "all", "books" -> s; in LISTS -> s; else -> null }
         val at = if (list == null) 0 else (offset(list) / 700).toInt(); if (page != at) page = at
         reading()
         val box = adding != null || m["ad"] > .01f; if (boxed != box) boxed = box
