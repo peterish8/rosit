@@ -3,6 +3,16 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.0.0 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51045991819), source `866fceb`: release lint, unit and screen tests, and production signing passed. The [published APK](https://github.com/peterish8/rosit/releases/tag/v2.0.0) is that same file, version 2.0.0 (20), signed with the original production key, SHA-256 `f841b1a096df9c5a89dbfb9fb77c0d7ac3740f054b446eeca0c502d8bfb9fc60`. The public download was checked against it.
+- Android and backend checks passed on `866fceb`. The Android checks workflow builds the older root app, not `rosit-v2`; the release workflow covers `rosit-v2`.
+- Signed upgrade on a hosted Android 14 emulator, published 1.3.9 to this APK, synthetic data: a photo memory, an unfinished draft, a bucket, the PIN and app lock all carried over. A wrong PIN was refused.
+- In-app update from published 1.3.9: Settings found 2.0.0, downloaded it and installed it, and the app opened as 2.0.0. On one of two runs Google Play Protect asked for an app scan first and the install was not completed; the second run installed without that prompt.
+- App lock without a Rosit PIN now needs the phone's own lock before lock or screenshot settings change, and the nightly call link starts listening only for a call Rosit placed. Both are covered by app tests, not device runs.
+- The letters service is deployed and refuses requests without sign-in. OpenRouter is off.
+- Not verified: letters written online while signed in, two-account sharing, a physical phone, the microphone on a real device, the system share sheet, the camera, and a nightly call at its set time.
+
 ## 1.3.3 production release
 
 - [Hosted candidate](https://github.com/peterish8/rosit/actions/runs/47824699635), source `a2454e2`: release lint and unit tests, production signing, package/version and production signer verification passed. The APK is version 1.3.3 (7), non-debuggable, with SHA-256 `b1608c7cd72b61c094ac71efc83ace27281a70668457309e2b07ea5b1d416940`.
