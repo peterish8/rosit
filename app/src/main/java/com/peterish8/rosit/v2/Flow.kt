@@ -57,6 +57,8 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         when {
             st.view -> st.look(false)
             st.menu -> st.menu = false
+            st.adding != null -> st.adding = null
+            st.selecting && st.s == "bucket" -> { st.selecting = false; st.select = emptySet() }
             st.s == "letter" && st.read > 1f && st.open?.photos?.isNotEmpty() == true -> st.glide(0f)
             st.s == "ring" -> { NightCall.hush(context); a.back() }
             st.s == "cam" && !quick -> a.back()
@@ -75,7 +77,19 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
     private fun clear() { st.chosen = emptyList(); st.roll = emptyList(); st.hold = false; handed.clear(); mute = false; listening = false; fell = -1.0; tags = -1.0; st.offered = null }
 
-    fun plus() { st.ripple(195f, 784f + st.dy); c.begin(); clear(); a.go("pick"); recent() }
+    /** Starts a memory. On the calendar it belongs to the day that was chosen there. */
+    fun plus(on: java.time.LocalDate? = if (st.s == "days" && st.picked) st.day else null) {
+        if (st.adding == null) st.ripple(195f, 784f + st.dy)
+        c.begin(on = on); clear(); a.go("pick"); recent()
+    }
+    /** Holds a memory at the top of Home, or lets it go. */
+    fun pin(m: Mem) {
+        val live = st.pins.filter { st.mem(it) != null }; val on = m.id !in live
+        if (on && live.size >= MOST_PINS) { a.say("The top of Home holds $MOST_PINS. Let one go first."); return }
+        fun set(next: List<String>) { st.pins = next; V2Store.update(context) { it.copy(pins = next) } }
+        set(if (on) live + m.id else live - m.id)
+        a.say(if (on) "Pinned to the top of Home" else "Not pinned any more", "Undo") { set(live) }
+    }
     fun ring() { a.reset(); a.go("ring") }
     fun answer() { NightCall.answered(context); c.begin(true); clear(); talk() }
     fun later(again: Again) { NightCall.later(context, again); st.again = again; c.saveDraft { }; clear(); a.reset("later") }
@@ -262,7 +276,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             a.set { it.copy(onboardingStep = "done") }; a.reload()
             withTimeoutOrNull(4000) { snapshotFlow { a.library.memories.any { it.id == id } }.first { it } }
             val kept = a.library.memories.firstOrNull { it.id == id } ?: run { clear(); a.reset(); return@launch }
-            st.month = YearMonth.from(kept.at); st.day = kept.day; st.nth = maxOf(0, st.onDay(kept.day).indexOf(kept))
+            st.month = YearMonth.from(kept.at); st.day = kept.day; st.nth = maxOf(0, st.onDay(kept.day).indexOf(kept)); st.picked = false
             st.adopt(first, id); a.reset("days"); st.route(a.route); clear()
             m.later(.75) { val (x, y) = st.cell(kept.day); st.ripple(x, y) }
         } }

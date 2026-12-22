@@ -26,6 +26,12 @@ The app is one place at the hour it is now: a sky, a sun or moon, slow clouds an
 ## The letter
 
 - Swipe down: the photo opens to fill the screen. Swipe up: it goes back. Swipe up again: the whole letter, even a short one. One pull does one thing.
+- Home, pulled down: the panel follows the finger out of the way and every memory shows side by side in two straight columns. The same pull at the top brings Home back. "Lately" does it with a tap.
+- Hold a memory on Home or in that wall to pin it to the top of Home, or to let it go. Five fit.
+- Calendar: any day can be chosen. Hold a date and the other dates go into it; one plain frosted box opens where they were, with the date, Back and Add photos. The month name, the tabs and the card below stay. No particles, rings or glow. Swipe the card below to go through that day.
+- Bucket: hold a memory to choose several, then move, copy or bin them together.
+- A message with Undo also has a close button. Closing it keeps what was done.
+- Every held or swiped action also has a tap, or a named action for screen readers.
 - With several photos, each comes slowly closer for 5.5 seconds and fades into the next, in both views. A sideways swipe takes over. After 15 seconds without a touch it goes on from that photo.
 
 ## Words on screen

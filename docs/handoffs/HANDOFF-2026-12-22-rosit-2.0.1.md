@@ -171,3 +171,7 @@ Convex support for PBKDF2 in mutations was read in its public runtime source (`c
 ## 14. Continue
 
 Start with the backend and app tests on the committed state, because nothing here has been compiled. Fix, look at the screens, then follow the release steps in order. Report each check as passed, failed or not run.
+
+## Update — 2026-12-22
+
+The 2.0.1 work continued after this handoff. PR #5 merged the Deepgram-first explicit transcription action and optional Worker photo suggestion at 874d3126efbbc81d9993eb308cad490b78b16b22. A v2.0.2 (22) signed candidate and GitHub draft now exist, but v2.0.1 (21) remains the latest published release. The owner subsequently approved calendar-date capture, local bucket create/rename, and Home swipe collage/pinning. Those features are not implemented yet, and the existing draft candidate must not be published for them. Continue from docs/handoffs/HANDOFF-2026-12-22-rosit-calendar-buckets-home.md.

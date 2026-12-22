@@ -95,7 +95,7 @@ abstract class Screens {
         if (!lock) wait { a.library.memories.isNotEmpty() }
         run(3.0)
     }
-    protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
+    protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: also ${st.also} open ${st.open?.buckets?.map { it.name }} ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
     protected fun run(seconds: Double) { repeat((seconds * 60).toInt().coerceAtLeast(1)) { rule.runOnUiThread { st.step(1 / 60f) }; rule.mainClock.advanceTimeByFrame() }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
     protected fun go(route: String) { rule.runOnUiThread { if (route == "home") st.a.reset() else st.a.go(route) } }
     /** Presses what a person would press, found by its words or its spoken name. */

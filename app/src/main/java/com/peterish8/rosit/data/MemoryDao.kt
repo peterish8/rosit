@@ -74,6 +74,7 @@ interface MemoryDao {
     @Query("DELETE FROM save_receipts WHERE memoryId=:id") suspend fun deleteReceipts(id: String)
     @Query("UPDATE buckets SET name=:name, color=:color, coverAssetId=:cover, pinned=:pinned, updatedAt=:at WHERE id=:id") suspend fun updateBucket(id: String, name: String, color: Int, cover: String?, pinned: Boolean, at: Long)
     @Query("DELETE FROM buckets WHERE id=:id") suspend fun deleteBucket(id: String)
+    @Query("SELECT memoryId FROM memory_buckets WHERE bucketId=:id") suspend fun memoryIdsInBucket(id: String): List<String>
     @Query("SELECT COUNT(*) FROM memory_buckets WHERE bucketId=:id") suspend fun bucketCount(id: String): Int
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
@@ -112,12 +114,14 @@ fun Modifier.box(w: Float, h: Float) = size(w.dp, h.dp)
 
 /** Everything that can be pressed gives a little under the finger. */
 @Composable fun Tap(label: String?, onClick: () -> Unit, modifier: Modifier = Modifier, shape: Shape = CircleShape, fill: Color = Color.Transparent, give: Boolean = true, enabled: Boolean = true,
-    chosen: Boolean? = null, switch: Boolean? = null, align: Alignment = Alignment.Center, content: @Composable BoxScope.() -> Unit) {
+    chosen: Boolean? = null, switch: Boolean? = null, align: Alignment = Alignment.Center, hold: (() -> Unit)? = null, holdLabel: String? = null, content: @Composable BoxScope.() -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState(); val focused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (pressed && give) .95f else 1f, tween(if (LocalCalm.current) 0 else 150, easing = CubicBezierEasing(.32f, .72f, 0f, 1f)), label = "press")
     val on = enabled && LocalLive.current
     val touch = when {
+        // Held as well as tapped: Android gives the small buzz, and a screen reader offers the same thing by name.
+        hold != null -> Modifier.combinedClickable(source, null, on, role = Role.Button, onLongClickLabel = holdLabel, onLongClick = hold, onClick = onClick).then(if (chosen != null) Modifier.semantics { selected = chosen } else Modifier)
         chosen != null -> Modifier.selectable(chosen, source, null, on, Role.RadioButton, onClick)
         switch != null -> Modifier.toggleable(switch, source, null, on, Role.Switch) { onClick() }
         else -> Modifier.clickable(source, null, on, role = Role.Button, onClick = onClick)
@@ -183,7 +187,7 @@ fun fits(title: String?) = (33f * 19 / max(19, title?.length ?: 0)).coerceAtLeas
     val k = st.kid(id, i, letter, on); val wanted = on(st)
     androidx.compose.runtime.SideEffect { k.on = on; st.show(k, wanted) }
     if (!k.shown) return
-    val live = wanted && !(letter && i > 1 && st.view)
+    val live = wanted && !(letter && i > 1 && st.view) && !(st.adding != null && id == "d-grid")
     androidx.compose.runtime.CompositionLocalProvider(LocalLive provides live) {
         Box(modifier.graphicsLayer {
             st.m.tick

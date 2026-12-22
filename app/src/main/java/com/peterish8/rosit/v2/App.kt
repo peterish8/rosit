@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -92,6 +93,7 @@ import kotlin.math.min
     val f = remember(st) { Flow(st, context, scope, quick, leave) }; val updates = remember { Updates(scope) }
     val tape = remember { Tape { a.say("This recording could not be played") } }
     DisposableEffect(Unit) { onDispose { tape.stop() } }
+    LaunchedEffect(st, prefs.pins) { st.pins = prefs.pins }
     if (frames) LaunchedEffect(st) {
         var last = withFrameNanos { it }
         while (true) { withFrameNanos { st.step(((it - last) / 1e9f).coerceIn(0f, .05f)); last = it }; if (st.still && m.resting) delay(40) }
@@ -129,7 +131,7 @@ import kotlin.math.min
     LaunchedEffect(c.state.adding, c.origin.size) { f.settle() }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
     LaunchedEffect(st.s, st.last, a.library) { tape.load(when (st.s) { "home" -> a.library.look?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
-    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu)) { f.back() }
+    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.adding != null || st.selecting)) { f.back() }
 
     /* ---------- the lock ---------- */
     val pad = remember(st) { Pad(scope, st, { V2Store.now(context).pinLength }, { RositPinStore(context).verify(it) }) { pin -> V2Store.update(context) { it.copy(pinLength = pin.length) }; enter(st, gateOf) } }
@@ -150,16 +152,16 @@ import kotlin.math.min
         CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still) {
             Placer(st, locked); Decode(st)
             World(st)
-            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st)) {
+            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st)) {
                 SheetLayer(st); DayRing(st)
                 PlayerBar(st, tape)
                 PhotoLayer(st)
                 val e = held(st.s == "letter" || st.s == "share", st.open)
                 NameLayer(st, e?.letter.orEmpty(), e?.at?.format(day("EEEE d MMMM")).orEmpty())
                 if (!quick) {
-                    Home(f, today); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
+                    Home(f, today); Wall(f); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
-                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; FilePage(f); TalkPage(f)
+                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; BucketPages(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {
                         PadPage(st, pad, if (st.dawn) "Good to see you" else pad.say ?: "Enter your PIN", { it.s == "lock" && !it.dawn && it.keypad }, "lock")
                         Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: "Rosit is locked", 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }
@@ -170,9 +172,9 @@ import kotlin.math.min
                 val n = st.chosen.size; val call = c.state.call
                 val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (n == 0) "Pick a photo first" else if (n == 1) "Talk about this one" else "Talk about these $n"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
-                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit" -> "Save"; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
+                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "file" -> "Done"; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
                 BigButton(st, name, !(st.s == "pick" && n == 0 && !call) && !(st.s == "read" && c.state.saving) && !st.sent, {
-                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit" -> save(); "lock" -> unlock(); "home", "days", "buckets", "bucket", "month" -> f.plus() }
+                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew" -> save(); "file" -> a.back(); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
                 }, remember(pick, add) { labels(c, pick, add) })
                 Ripples(st)
                 NoteBar(st)
@@ -201,11 +203,11 @@ private fun labels(c: CreateModel, pick: String, add: String): List<Triple<Strin
     @Composable fun Timed(text: String, ink: Color) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { val sec by remember { derivedStateOf { c.seconds.toInt() } }; Say(text); T("${sec / 60}:${"%02d".format(sec % 60)}", 19f, 26f, weight = 500, color = ink, lines = 1, tabular = true, most = 1.1f) }
     @Composable fun With(icon: androidx.compose.ui.graphics.vector.ImageVector, size: Float, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, size, WHITE_INK); Say(text) }
     return listOf(
-        Triple("plus", on("home", "days", "buckets", "bucket", "month")) { Glyph(Icon.Plus, 28f, WHITE_INK) },
+        Triple("plus", on("home", "all", "days", "buckets", "bucket", "month")) { Glyph(Icon.Plus, 28f, WHITE_INK) },
         Triple("pick", on("pick")) { Say(pick) }, Triple("add", on("add")) { Say(add) },
         Triple("calltime", on("calltime")) { With(Icon.Phone, 24f, "Ring me now") }, Triple("ring", on("ring")) { Glyph(Icon.Phone, 36f, WHITE_INK) },
         Triple("call", on("call")) { Timed("Hang up", Color(0xFF4D5672)) }, Triple("talk", on("talk")) { Timed("Done", Color(0xFF6B4A60)) },
-        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else "Keep it") }, Triple("edit", on("edit")) { Say("Save") }, Triple("lock", on("lock")) { Say("Unlock") },
+        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else "Keep it") }, Triple("edit", on("edit", "bucketedit")) { Say("Save") }, Triple("newbucket", on("bucketnew")) { Say("Make this bucket") }, Triple("filed", { s: Stage -> s.s == "file" && s.also }) { Say("Done") }, Triple("lock", on("lock")) { Say("Unlock") },
         Triple("share", { s: Stage -> s.s == "share" && !s.sent && !s.solo }) { With(Icon.Share, 22f, "Share") }, Triple("sent", { s: Stage -> s.s == "share" && s.sent }) { Glyph(Icon.Check, 28f, WHITE_INK) })
 }
 
@@ -215,9 +217,10 @@ private fun labels(c: CreateModel, pick: String, add: String): List<Triple<Strin
     val now = if (st.locked) null else a.note ?: fault; val shown = held(now != null, now)
     LaunchedEffect(now) { if (now != null && now !== fault) { delay(if (now.action != null) 4500 else 2100 + 30L * max(0, now.text.length - 30)); a.hush(now) } }
     Kid(st, "note", 0, Modifier.width(390.dp).offset(y = (672 + st.dy).dp), on = { now != null }) {
-        if (shown != null) Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).background(Color(6, 9, 28, 240), RoundedCornerShape(28.dp)).padding(start = 22.dp, end = if (shown.action != null) 6.dp else 22.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        if (shown != null) Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).background(Color(6, 9, 28, 240), RoundedCornerShape(28.dp)).padding(start = 22.dp, end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             T(shown.text, 16f, 23f, Modifier.weight(1f, false).padding(vertical = 13.dp), most = 1.4f)
             if (shown.action != null) Tap(null, { a.hush(shown); shown.run?.invoke() }, Modifier.padding(vertical = 4.dp), RoundedCornerShape(24.dp)) { T(shown.action, 16f, 24f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = Color(0xFFFFC98A), lines = 1, most = 1.3f) }
+            Tap("Close this message", { a.hush(shown) }, Modifier.size(48.dp)) { Glyph(Icon.Close, 20f, Color.White.copy(alpha = .72f)) }
         }
     }
 }

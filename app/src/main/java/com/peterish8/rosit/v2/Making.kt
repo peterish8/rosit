@@ -89,6 +89,8 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
         }
     }
     Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) { T("Pick the moment", 35f, 44f, track = -.025f, lines = 1, most = 1f) }
+    val dated = held(st.s == "pick", f.c.state.takeIf { it.dated }?.draft?.eventDate)
+    Kid(st, "p-day", 1, Modifier.at(24f, 98f), on = { on(it) && it.c.state.dated }) { if (dated != null) T("For ${java.time.Instant.ofEpochMilli(dated).atZone(java.time.ZoneId.systemDefault()).format(day("EEEE d MMMM"))}", 18f, 26f, color = SOFT, lines = 1, most = 1.15f) }
     Kid(st, "p-type", 2, Modifier.at(0f, 690f + st.dy).width(390.dp), on = { on(it) && it.roll.isEmpty() && !it.c.state.call }) { Pill("Write without a photo", Modifier.align(Alignment.Center)) { f.type() } }
 }
 
@@ -233,13 +235,24 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
 }
 
 @Composable fun FilePage(f: Flow) {
-    val st = f.st; val c = f.c; val a = f.a; val on = { s: Stage -> s.s == "file" }; val moving = held(st.s == "file", st.id)?.let { st.mem(it) }
+    val st = f.st; val c = f.c; val a = f.a; val on = { s: Stage -> s.s == "file" }; val which = held(st.s == "file", st.id); val many = which == MANY
+    /** What is being filed: one saved memory, several chosen together, or none when it is the draft being made. */
+    val all = held(st.s == "file", if (many) st.together() else listOfNotNull(which?.let { st.mem(it) })); val moving = all.firstOrNull()
+    val from = held(st.s == "file", a.stack.getOrNull(a.stack.size - 2)?.takeIf { many && it.startsWith("bucket/") }?.substringAfter('/'))
+    LaunchedEffect(st.s, many, all.isEmpty(), a.library.loaded) { if (st.s == "file" && which != null && all.isEmpty() && a.library.loaded) a.back() }
     var name by remember(st.s) { mutableStateOf("") }; val calm = LocalCalm.current
-    fun pick(b: com.peterish8.rosit.data.BucketEntity?, new: String?) { if (moving != null) { if (b != null || new != null) a.move(moving, b, new) } else c.choose(b, new); st.m.later(if (calm) 0.0 else .28) { if (st.s == "file") a.back() } }
+    fun within(b: com.peterish8.rosit.data.BucketEntity) = all.isNotEmpty() && all.all { m -> m.buckets.any { it.id == b.id } }
+    fun pick(b: com.peterish8.rosit.data.BucketEntity?, new: String?) {
+        if (moving != null && st.also) { a.alsoIn(all, b, new, b == null || !within(b)); name = ""; return }
+        // Already there and nowhere else: there is nothing to move.
+        if (moving != null) { if (new != null || all.any { m -> m.buckets.map { it.id } != listOfNotNull(b?.id) }) { a.move(all, b, new, from); if (many) { st.selecting = false } } } else c.choose(b, new)
+        st.m.later(if (calm) 0.0 else .28) { if (st.s == "file") a.back() } }
     Kid(st, "f-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
-    Kid(st, "f-title", 1, Modifier.at(36f, 362f).width(318.dp), on = on) { T("Which bucket?", 18f, 26f, color = NIGHT_META, most = 1.3f) }
-    if (moving != null) Kid(st, "f-which", 1, Modifier.at(36f, 240f).width(318.dp), on = on) { T(moving.title, 33f, 42f, track = -.02f, lines = 2, most = 1.1f) }
-    Kid(st, "f-list", 2, Modifier.at(36f, 398f).box(318f, 412f + st.dy), on = on) {
+    Kid(st, "f-how", 1, Modifier.at(36f, 334f), on = { on(it) && moving != null }) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("Move to", !st.also, ink = NIGHT_INK, height = 48.dp) { st.also = false }; Chip("Also keep in", st.also, ink = NIGHT_INK, height = 48.dp) { st.also = true } } }
+    Kid(st, "f-title", 1, Modifier.at(36f, 362f).width(318.dp), on = { on(it) && moving == null }) { T("Which bucket?", 18f, 26f, color = NIGHT_META, most = 1.3f) }
+    if (moving != null) Kid(st, "f-which", 1, Modifier.at(36f, 238f).width(318.dp), on = on) { T(if (all.size > 1) "${number(all.size).replaceFirstChar(Char::uppercase)} memories" else moving.title, 33f, 42f, track = -.02f, lines = 2, most = 1.1f) }
+    Kid(st, "f-list", 2, Modifier.at(36f, 398f).box(318f, (if (st.also) 334f else 412f) + st.dy), on = on) {
         Column(Modifier.fillMaxSize().verticalScroll(st.scroll("file"))) {
             @Composable fun row(text: String, chosen: Boolean, go: () -> Unit) = Tap(null, go, Modifier.fillMaxWidth().height(72.dp), RoundedCornerShape(20.dp), give = false, chosen = chosen, align = Alignment.CenterStart) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { T(text, 28f, 36f, Modifier.weight(1f), track = -.02f, lines = 1, most = 1.15f); if (chosen) Glyph(Icon.Check, 28f) } }
@@ -256,8 +269,8 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
             }
             val fresh = if (moving == null) c.state.newBucket else null
             if (fresh != null) row(fresh, true) { pick(null, fresh) }
-            a.library.buckets.forEach { b -> row(b.name, if (moving != null) moving.buckets.any { it.id == b.id } else c.state.bucket?.id == b.id) { pick(b, null) } }
-            if (moving == null) row("No bucket", c.state.bucketName == null) { pick(null, null) }
+            a.library.buckets.forEach { b -> row(b.name, if (moving != null) within(b) else c.state.bucket?.id == b.id) { pick(b, null) } }
+            if (!st.also) row(if (from != null) "Out of this bucket" else "No bucket", if (moving != null) all.all { it.buckets.isEmpty() } else c.state.bucketName == null) { pick(null, null) }
             Row(Modifier.fillMaxWidth().height(72.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Write(name, { name = it.take(40) }, "A new bucket", Modifier.weight(1f), 28f, 36f, 600, single = true, track = -.02f, options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                 if (name.isNotBlank()) Tap("Use this bucket", { pick(null, name.trim()) }, Modifier.size(48.dp), fill = Color.White) { Glyph(Icon.Check, 24f, NIGHT_INK) }

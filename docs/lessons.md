@@ -4,6 +4,14 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-22: calendar box, buckets and Home wall (2.0.2)
+
+**1. Two quick bucket taps could undo each other.** A test failed once and passed the next time. The second tap worked from the buckets the screen still showed, not from what was stored, so it put a memory back in a bucket it had just left.
+*Cause:* the new list of buckets was made on the screen and written whole. *Fix:* `MemoryRepository.refile` reads and changes the links inside one transaction; a test taps twice on old data. *Rule:* send the change, not the finished list, and look into a test that fails only once.
+
+**2. A small floating button was not what was asked for.** The first long-press opened a pill over the dates. The owner wanted the whole calendar to become the box.
+The next version covered the whole screen with orbits and glows, and was too much. *Fix:* the date grid alone becomes one plain box. *Rule:* change only the part that was named, add no decoration, and show a picture of a new gesture early.
+
 ## 2026-12-22 — Rosit 2.0.2: transcription and photo sorting
 
 **1. The cloud speech option was hidden behind the phone's speech-pack state.** A signed-in owner could only see the cloud action after the local pack was reported missing, even though the recording was already saved and Deepgram was configured.

@@ -39,6 +39,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -335,8 +337,41 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
         Write(letter, { letter = it }, "Dear Diary,", Modifier.padding(top = 10.dp).width(318.dp).height(max(90f, if (keys > 0) st.h + st.foot - keys - top - 70 else 520f + st.dy - 60).dp), options = sentence)
     } }
     Kid(st, "e-low", 3, Modifier.at(20f, 676f + st.dy), on = { it.s == "edit" && keys == 0f && m != null }) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tap(null, { a.go("file/${m!!.id}") }, Modifier.at(16f, 0f).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(m?.buckets?.firstOrNull()?.name?.take(20) ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } } }
+        Tap(null, { a.go("file/${m!!.id}") }, Modifier.at(16f, 0f).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(m?.buckets?.firstOrNull()?.name?.take(20)?.let { if (m.buckets.size > 1) "$it, +${m.buckets.size - 1}" else it } ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } } }
     Kid(st, "e-bin", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "edit" && m != null }) { Tap(null, { a.trash(m!!); a.reset() }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("To the bin", 18f, 26f, lines = 1, most = 1f) } }
+}
+
+/** Making a bucket, changing one, and joining two. Nothing here can touch a memory: only where it is kept. */
+@Composable fun BucketPages(f: Flow, save: (() -> Unit) -> Unit) {
+    val st = f.st; val a = f.a; val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+    val here = st.s in setOf("bucketedit", "join"); val b = held(here, a.library.buckets.firstOrNull { it.id == st.id })
+    var fresh by remember(st.s == "bucketnew") { mutableStateOf("") }; val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var name by remember(b?.id, st.s == "bucketedit") { mutableStateOf(b?.name.orEmpty()) }
+    fun make() = a.newBucket(fresh) { if (a.route == "bucketnew") a.back() }
+    fun rename() { if (b != null) a.renameBucket(b, name) { if (a.route == "bucketedit/${b.id}") a.back() } }
+    if (st.s == "bucketnew") save { make() } else if (st.s == "bucketedit") save { rename() }
+    LaunchedEffect(here, b == null, a.library.loaded) { if (here && b == null && a.library.loaded) a.tab("buckets") }
+    LaunchedEffect(st.s) { if (st.s == "bucketnew") { delay(350); runCatching { focus.requestFocus() } } }
+    Sheet(st, "bucketnew", "New bucket", back = { a.back() }) { Column(Modifier.padding(horizontal = 36.dp)) {
+        Write(fresh, { fresh = it.replace("\n", " ").take(40) }, "Name it", Modifier.padding(top = 10.dp).fillMaxWidth().focusRequester(focus), 33f, 42f, 600, single = true, track = -.02f, options = sentence, actions = KeyboardActions(onDone = { make() }))
+        val wrong = fresh.takeIf(String::isNotBlank)?.let { a.nameProblem(it) }
+        T(wrong ?: "A place for memories that belong together.", 16f, 24f, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = if (wrong != null) Color(0xFFFFC98A) else NIGHT_META, most = 1.6f)
+    } }
+    Sheet(st, "bucketedit", "Change this bucket", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("bucketedit")).padding(horizontal = 36.dp)) { if (b != null) {
+        Write(name, { name = it.replace("\n", " ").take(40) }, "Give it a name", Modifier.padding(top = 10.dp).fillMaxWidth(), fits(name), 42f, 600, single = true, track = -.02f, options = sentence, actions = KeyboardActions(onDone = { rename() }))
+        val wrong = if (name.isBlank()) "It needs a name." else a.nameProblem(name, b.id)
+        T(wrong ?: st.of(b.id).size.let { if (it == 1) "One memory is in it." else "${number(it).replaceFirstChar(Char::uppercase)} memories are in it." }, 16f, 24f, Modifier.padding(top = 6.dp, bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = if (wrong != null) Color(0xFFFFC98A) else NIGHT_META, most = 1.6f)
+        Entry("Keep it at the top", switch = b.pinned, ink = NIGHT_INK) { a.pinBucket(b) }
+        if (st.of(b.id).any { it.photos.isNotEmpty() }) Entry("Choose its cover") { a.back(); if (a.route == "bucket/${b.id}") { st.selecting = true; a.say("Tap one memory, then Cover") } }
+        if (a.library.buckets.size > 1) Entry("Join it with another bucket") { a.go("join/${b.id}") }
+        T("Deleting a bucket never deletes its memories.", 16f, 24f, Modifier.padding(top = 14.dp, bottom = (150 + st.foot).dp), weight = 500, color = NIGHT_META, most = 1.6f)
+    } } }
+    Kid(st, "be-del", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "bucketedit" && b != null }) { Tap("Delete this bucket", { a.removeBucket(b!!); a.tab("buckets") }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("Delete", 18f, 26f, lines = 1, most = 1f) } }
+    Sheet(st, "join", "Join with", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("join")).padding(horizontal = 36.dp)) { if (b != null) {
+        T("Everything in ${b.name} moves into the bucket you tap.", 16f, 24f, Modifier.padding(vertical = 10.dp), weight = 500, color = NIGHT_META, most = 1.6f)
+        a.library.buckets.filter { it.id != b.id }.forEach { other -> Entry(other.name, "${st.of(other.id).size}") { a.removeBucket(b, other); a.tab("buckets"); a.go("bucket/${other.id}") } }
+        Box(Modifier.height((60 + st.foot).dp))
+    } } }
 }
 
 /** Where the words go. Everything on the phone first; anything online only when it has been switched on here. */

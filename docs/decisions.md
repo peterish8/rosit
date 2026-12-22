@@ -4,6 +4,27 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-22
 
+### A memory in two buckets is one memory
+**Decided:** the owner approved moving, copying, choosing several, and editing buckets, including joining and deleting them. "Also keep in" adds a bucket to the same memory; it never makes a second copy. A move from inside a bucket leaves the memory's other buckets alone. Joining or deleting a bucket changes only where memories are kept, never the memories. Each of these has Undo.
+**Why:** two copies would drift apart when one is edited, and a bucket must never be a way to lose a memory.
+**Changes if:** the owner asks for real copies.
+**Supersedes:** the note in the calendar and buckets handoff that bucket deletion was not requested.
+
+### A held date becomes one box
+**Decided:** holding a date folds the date grid, and only the grid, into that date and opens one plain box to add to that day, with a Back button. It replaces a small button that floated over the dates.
+**Why:** the owner saw the small button and asked for the calendar to become one box, then asked for it to be as simple and clean as possible, without particles.
+**Changes if:** the owner asks for another way in.
+
+### Pins and chosen days live in local preferences
+**Decided:** Home holds up to five pinned memories, kept as ids in `V2Prefs.pins`. A draft whose day was chosen in the calendar is marked in `rosit_days`, so a photo's own date does not move it, also after a restart. The database did not change.
+**Why:** neither needs a migration, and nothing leaves the phone.
+**Changes if:** pins have to travel in a backup.
+
+### Calendar capture, local bucket management, and Home memory browsing
+**Decided:** On 2026-12-22 the owner approved selecting a calendar day to create a memory for that date, creating and renaming local buckets, and swiping Home to reveal a tidy memory collage. Cards open the existing memory view. Long-pressing a memory entry pins it in the Home header. The selected calendar date takes precedence over photo EXIF metadata.
+**Why:** the owner requested direct capture for a chosen day, straightforward bucket management, and a browsable Home view.
+**Changes if:** the owner changes these requested interactions before implementation.
+
 ### 2.x is the main app and 1.x is archived
 **Decided:** the 2.x app sits at the repository root (`app/`). The complete 1.x app, its onboarding film, design and planning documents are in `archive/v1/`, read-only and built by nothing. "Android checks" now lints and tests the app that ships. It no longer runs the 1.x emulator tests, because 2.x has none.
 **Why:** the owner asked for it. Two apps side by side sent agents to the wrong code, the wrong design and a green check that meant nothing.

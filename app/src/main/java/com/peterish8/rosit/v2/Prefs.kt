@@ -23,7 +23,11 @@ data class V2Prefs(
     val online: Boolean = false,
     /** Also off: other services may be asked when the first one fails. */
     val helpers: Boolean = false,
+    /** Memories held at the top of Home, by id, in the order they were pinned. They never leave the phone. */
+    val pins: List<String> = emptyList(),
 )
+/** How many memories the top of Home holds. */
+const val MOST_PINS = 5
 
 object V2Store {
     @Volatile private var flow: MutableStateFlow<V2Prefs>? = null
@@ -33,12 +37,17 @@ object V2Store {
         flow ?: MutableStateFlow(prefs(context).run {
             val d = V2Prefs()
             V2Prefs(getInt("light", d.light), getFloat("hour", d.hour), getFloat("movement", d.movement), getInt("voice", d.voice), getBoolean("nightly", d.nightly),
-                getInt("from", d.from), getInt("until", d.until), getLong("call_at", 0), getBoolean("again", false), getInt("pin_length", 0), getBoolean("online", false), getBoolean("helpers", false))
+                getInt("from", d.from), getInt("until", d.until), getLong("call_at", 0), getBoolean("again", false), getInt("pin_length", 0), getBoolean("online", false), getBoolean("helpers", false),
+                getString("pins", "").orEmpty().split(',').filter(String::isNotBlank).take(MOST_PINS))
         }).also { flow = it }
     }
 
     fun watch(context: Context): StateFlow<V2Prefs> = state(context)
     fun now(context: Context): V2Prefs = state(context).value
+
+    /** A day the owner chose for a draft. It must win over the date inside a photo, also after the app was closed. */
+    fun chosenDay(context: Context, draft: String): Boolean = context.applicationContext.getSharedPreferences("rosit_days", Context.MODE_PRIVATE).contains(draft)
+    fun chooseDay(context: Context, draft: String, on: Boolean) = context.applicationContext.getSharedPreferences("rosit_days", Context.MODE_PRIVATE).edit { if (on) putBoolean(draft, true) else remove(draft) }
 
     @Synchronized fun update(context: Context, change: (V2Prefs) -> V2Prefs) {
         val next = change(now(context))
@@ -46,7 +55,7 @@ object V2Store {
         prefs(context).edit {
             putInt("light", next.light); putFloat("hour", next.hour); putFloat("movement", next.movement); putInt("voice", next.voice)
             putBoolean("nightly", next.nightly); putInt("from", next.from); putInt("until", next.until)
-            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength); putBoolean("online", next.online); putBoolean("helpers", next.helpers)
+            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength); putBoolean("online", next.online); putBoolean("helpers", next.helpers); putString("pins", next.pins.joinToString(","))
         }
     }
 }

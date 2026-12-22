@@ -2,7 +2,17 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
-## 2.0.1 (21), not released yet
+## 2.0.2 (22)
+
+- Calendar: pick any day, even an empty one, and add a memory to it. Hold a date and the dates fold into one box for adding photos to that day.
+- Swipe the card under the calendar to go through that day's memories.
+- Buckets: make, rename, pin, join and delete them, and choose a cover. A memory can move to another bucket or be kept in several. Hold one to choose many.
+- Home: pull down to see every memory side by side. Hold a memory to pin it to the top of Home, up to five.
+- Messages with Undo have a close button.
+- Deepgram is the first choice when you ask for a recording to be written online. Each recording still needs its own tap.
+- Photo sorting can ask online for a bucket suggestion for one photo, only when you ask.
+
+## 2.0.1 (21)
 
 - Your voice in the nightly call becomes words. If your phone's speech pack is missing, Rosit offers to get it.
 - Choose how Rosit opens: its own PIN, your phone's lock, or no lock.

@@ -35,6 +35,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Locale
 
 const val MOST_PHOTOS = 20
@@ -43,6 +47,8 @@ data class Create(
     val draft: MemoryDraft, val call: Boolean = false, val adding: Int = 0, val problem: String? = null,
     val said: String = "", val forming: String = "", val recording: Boolean = false, val held: Boolean = false, val finishing: Boolean = false,
     val slow: Boolean = false, val saving: Boolean = false, val kept: Boolean = false, val bucket: BucketEntity? = null, val newBucket: String? = null, val chosen: Boolean = false, val savedAt: Long = 0,
+    /** The owner picked the day in the calendar, so a photo's own date does not change it. */
+    val dated: Boolean = false,
     val visionBusy: Boolean = false, val visionError: Boolean = false, val visionLabels: List<String> = emptyList(),
 ) {
     val photos get() = draft.media.filter { it.mimeType.startsWith("image/") }
@@ -78,14 +84,21 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     val origin = mutableStateMapOf<String, StagedMedia>()
     private val inOrder = Mutex()
 
-    fun begin(call: Boolean = false) { leave(); origin.clear(); state = Create(MemoryDraft(), call = call); remember() }
+    /** [on] is a day chosen in the calendar. It keeps the time of day it is now. */
+    fun begin(call: Boolean = false, on: LocalDate? = null) {
+        leave(); origin.clear()
+        val draft = MemoryDraft().let { d -> if (on == null) d else d.copy(eventDate = on.atTime(LocalTime.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) }
+        state = Create(draft, call = call, dated = on != null)
+        if (on != null) V2Store.chooseDay(getApplication(), draft.id, true)
+        remember()
+    }
 
     suspend fun open(id: String): Boolean {
         val draft = runCatching { repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft }.getOrNull() ?: return false
         val bucket = draft.bucketIds.firstOrNull()?.let { b -> repo.buckets().firstOrNull { it.id == b } }
         leave(); origin.clear()
         val editable=if(draft.story==null && !draft.body.isNullOrBlank()) draft.copy(story=draft.body,body=null) else draft
-        state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis())
+        state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis(), dated = V2Store.chosenDay(getApplication(), id))
         remember()
         val job = db.v2Dao().job(id)
         if (job?.state == LetterJobs.WORKING) await(id) else suggest()
@@ -137,7 +150,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             else if (same != null) { file.delete(); origin[key] = same }
             else {
                 origin[key] = item
-                val taken = if (state.photos.isEmpty() && temporary == null) takenAt(file) else null
+                val taken = if (state.photos.isEmpty() && temporary == null) takenAt(file)?.takeIf { at -> !state.dated || dayOf(at) == dayOf(state.draft.eventDate) } else null
                 set(now = true) { it.copy(draft = it.draft.copy(media = it.draft.media + item, eventDate = taken ?: it.draft.eventDate)) }
                 suggest()
             }
@@ -309,6 +322,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
                 state = state.copy(kept = true, saving = false)
                 runCatching { LetterJobs.forget(getApplication(), state.draft.id) }
                 handle.remove<String>("draft")
+                V2Store.chooseDay(getApplication(), state.draft.id, false)
                 runCatching { LibraryFolderBackup.schedule(getApplication()) }
                 done(receipt.memoryId)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(saving = false, problem = plainProblem(e)) }
@@ -320,7 +334,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         viewModelScope.launch {
             if (state.recording) { val wait = CompletableDeferred<Unit>(); doneTalking { wait.complete(Unit) }; withTimeoutOrNull(4_000) { wait.await() } }
             autosave?.cancel()
-            if (store()) { val had = !state.empty; begin(); handle.remove<String>("draft"); done(had) }
+            if (store()) { val had = !state.empty; if (!had) V2Store.chooseDay(getApplication(), state.draft.id, false); begin(); handle.remove<String>("draft"); done(had) }
         }
     }
     private fun leave() { capture?.abandon(); capture = null; autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
@@ -332,6 +346,8 @@ private fun opens(file: File): Boolean {
     android.graphics.BitmapFactory.decodeFile(file.path, o)
     return o.outWidth > 0
 }
+
+private fun dayOf(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
 
 /** The day a photo was taken, so an old photo lands on its own day. */
 internal fun takenAt(file: File): Long? = runCatching {
