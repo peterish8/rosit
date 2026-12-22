@@ -30,7 +30,7 @@ object LibraryFolderBackup {
     private const val KEY_ALIAS = "rosit.library.backup.password.v1"
     private const val BACKUP_PREFIX = "rosit-library-"
     private const val BACKUP_SUFFIX = ".backup.enc"
-    private const val KEEP_BACKUPS = 3
+    private const val KEEP_BACKUPS = 2
     private const val WORK_NAME = "rosit-library-folder-backup"
 
     fun hasFolder(context: Context): Boolean = prefs(context).contains(TREE)
@@ -38,8 +38,8 @@ object LibraryFolderBackup {
     fun containsRecoveryCopy(context: Context, tree: Uri): Boolean = backups(context, tree).isNotEmpty()
     fun status(context: Context): String = when {
         !hasFolder(context) -> "Not set up"
-        prefs(context).contains(LAST_ERROR) -> "Automatic copy needs attention. Open this to reconnect the folder."
-        else -> "Encrypted copies update after library changes"
+        prefs(context).contains(LAST_ERROR) -> "The last copy did not work. Choose the folder again"
+        else -> "A locked copy is made soon after each change"
     }
 
     /** Call only after taking the persistable read/write grant from OpenDocumentTree. */
@@ -57,7 +57,10 @@ object LibraryFolderBackup {
         }
     }
 
-    /** Restores only after explicit folder selection and recovery-password entry. */
+    /** The copies already made stay in the folder. */
+    fun stop(context: Context) { WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME); prefs(context).edit().clear().apply() }
+
+    /** Adds to what is here and removes nothing. Only after explicit folder selection and recovery-password entry. */
     suspend fun restore(context: Context, tree: Uri, recoveryPassword: CharArray) = withContext(Dispatchers.IO) {
         val temp = File(context.cacheDir, "rosit-folder-restore-${newId()}.enc")
         try {
@@ -66,7 +69,7 @@ object LibraryFolderBackup {
             val wrapped = wrap(recoveryPassword)
             context.contentResolver.openInputStream(backupUri)?.use { input -> temp.outputStream().use(input::copyTo) }
                 ?: error("Couldn’t read the recovery copy. Check the folder permission and try again.")
-            EncryptedBackup(context, RositData.database(context)).restore(temp, recoveryPassword.copyOf(), RestoreMode.REPLACE_LIBRARY)
+            EncryptedBackup(context, RositData.database(context)).restore(temp, recoveryPassword.copyOf(), RestoreMode.ADDITIVE)
             prefs(context).edit().putString(TREE, tree.toString()).putString(SECRET, wrapped).remove(LAST_ERROR).apply()
             schedule(context)
         } finally {
@@ -77,7 +80,7 @@ object LibraryFolderBackup {
 
     fun schedule(context: Context) {
         if (!hasFolder(context)) return
-        val request = OneTimeWorkRequestBuilder<LibraryFolderBackupWorker>().build()
+        val request = OneTimeWorkRequestBuilder<LibraryFolderBackupWorker>().setInitialDelay(30, java.util.concurrent.TimeUnit.SECONDS).build() // Several changes in a row make one copy.
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 

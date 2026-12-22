@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.BuildConfig
 import com.peterish8.rosit.data.EncryptedBackup
+import com.peterish8.rosit.data.LibraryFolderBackup
 import com.peterish8.rosit.data.PinResult
 import com.peterish8.rosit.data.RestoreMode
 import com.peterish8.rosit.data.RositData
@@ -230,10 +231,6 @@ private var padRight: ((String) -> Unit)? = null
             val d = density; val x = 14 + 314 * shown; drawRoundRect(Color.White.copy(alpha = .2f), Offset(0f, 21 * d), Size(size.width, 6 * d), CornerRadius(3 * d)); drawRoundRect(Color.White, Offset(0f, 21 * d), Size(x * d, 6 * d), CornerRadius(3 * d))
             drawCircle(Color.Black.copy(alpha = .25f), 15 * grow * d, Offset(x * d, 25.5f * d)); drawCircle(Color.White, 14 * grow * d, Offset(x * d, 24 * d))
         }
-        T("Letters sound like", 18f, 26f, Modifier.padding(top = 18.dp))
-        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) { listOf("A diary", "A text", "Just facts").forEachIndexed { i, n -> Chip(n, prefs.voice == i, off = Color.White.copy(alpha = .14f)) { V2Store.update(context) { it.copy(voice = i) } } } }
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height((48 * min(LocalText.current, 1.3f)).dp)) { SAMPLE.forEachIndexed { i, text -> val u by animateFloatAsState(if (prefs.voice == i) 1f else 0f, tween(if (st.still) 0 else 300), label = "sample")
-            if (u > 0f) T(text, 16f, 24f, Modifier.graphicsLayer { alpha = u; translationY = (if (i < prefs.voice) -8 else 8) * (1 - u) * density }, color = Color(0xFFC9BCC7), lines = 2) } }
         Box(Modifier.height(8.dp))
         UpdateCard(updates)
         Entry("Nightly call", NightCall.nextText(prefs)) { a.go("nightly") }
@@ -249,7 +246,6 @@ private var padRight: ((String) -> Unit)? = null
         Box(Modifier.height((40 + st.foot).dp))
     } }
 }
-private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home.", "the auto uncle took the long way and nobody complained", "Auto home by the long route. Two extra laps.")
 
 /** The whole update lives here: which Rosit this is, what is new, and the one button that moves it along. */
 @Composable private fun UpdateCard(updates: Updates) {
@@ -418,6 +414,21 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the file and the free space.") } finally { key.fill(' '); busy = "" }
         }
     }
+    var folder by remember(st.s, busy) { mutableStateOf(LibraryFolderBackup.hasFolder(context)) }
+    /** What a new folder already holds is added first and nothing is removed. From then on Rosit keeps copies there. */
+    fun keepIn(tree: android.net.Uri?) {
+        if (tree == null || busy.isNotEmpty()) return
+        val key = password.toCharArray(); password = ""; busy = "Opening the folder…"
+        scope.launch {
+            try {
+                context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val holds = withContext(Dispatchers.IO) { LibraryFolderBackup.containsRecoveryCopy(context, tree) }; val mine = LibraryFolderBackup.folderUri(context) == tree
+                if (holds && !mine) { busy = "Bringing your memories back…"; LibraryFolderBackup.restore(context, tree, key); a.reload(); a.say("Your memories are back") }
+                else { busy = "Making a copy…"; LibraryFolderBackup.configure(context, tree, key); a.say("Rosit now keeps a copy in that folder") }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the folder and the free space.") } finally { key.fill(' '); busy = "" }
+        }
+    }
+    val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { keepIn(it) }
     val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, false) }
     val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, true) }
     BackHandler(busy.isNotEmpty()) { }
@@ -428,6 +439,11 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
             val left = 10 - password.length
             T(if (left > 0) "At least ten characters. Without it nobody can open the file, not even you." else "Keep it somewhere safe. Nobody can open the file without it.", 16f, 24f, Modifier.padding(top = 10.dp, bottom = 14.dp), weight = 500, color = NIGHT_META, most = 1.5f)
             Entry("Save a backup", enabled = left <= 0) { write.launch("Rosit.rosit") }; Entry("Restore from a backup", enabled = left <= 0) { read.launch(arrayOf("*/*")) }
+            T("A folder that stays up to date", 18f, 26f, Modifier.padding(top = 26.dp))
+            T(if (folder) LibraryFolderBackup.status(context) + "." else "Make a folder and let Rosit use it. Photos, voices, letters and buckets are copied there, locked with this password. If you install Rosit again, choose the same folder and type the same password.", 16f, 24f, Modifier.padding(top = 6.dp, bottom = 6.dp), weight = 500, color = NIGHT_META, most = 1.5f)
+            Entry(if (folder) "Choose the folder again" else "Choose a folder", enabled = left <= 0) { tree.launch(null) }
+            if (folder) Entry("Stop keeping copies", arrow = false) { LibraryFolderBackup.stop(context); folder = false; a.say("Stopped. The copies already in the folder stay there.") }
+            Box(Modifier.height((40 + st.foot).dp))
         }
     } }
 }

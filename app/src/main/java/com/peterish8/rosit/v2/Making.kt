@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -97,7 +98,7 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
 /* ---------- the camera ---------- */
 @Composable fun CamPage(f: Flow) {
     val st = f.st; val on = { s: Stage -> s.s == "cam" }; val cam = remember { Lens() }
-    f.shoot = cam::take; f.lensReady = cam.ready
+    f.shoot = { val stand = Lens.stand; if (stand != null) f.shot(stand()) else cam.take() }; f.lensReady = cam.ready
     if (st.s == "cam") Box(Modifier.at(8f, 96f).box(374f, 468f + st.dy).clip(RoundedCornerShape(38.dp)).background(Color(0xFF05060C)), Alignment.Center) {
         if (!LocalInspectionMode.current) Lens(cam, f)
         if (cam.error.isNotEmpty()) T(cam.error, 18f, 26f, Modifier.padding(28.dp).semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
@@ -105,12 +106,15 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
     Kid(st, "c-title", 0, Modifier.at(24f, 50f), on = on) { T("Instant", 24f, 48f, track = -.02f, most = 1.1f) }
     Kid(st, "c-close", 0, on = on) { Round(Icon.Close, if (f.quick) "Save and close" else "Close", 326f) { if (f.quick) f.close() else f.back() } }
     Kid(st, "c-flip", 1, on = on) { Round(Icon.Flip, "Switch camera", 294f, 670f + st.dy) { cam.front = !cam.front } }
-    Kid(st, "c-count", 1, Modifier.at(24f, 670f + st.dy), on = { on(it) && f.c.state.photos.isNotEmpty() }) { Pill("${f.c.state.photos.size} kept") { f.a.swap("read") } }
+    val taken = max(st.chosen.size, f.c.state.photos.size)
+    Kid(st, "c-done", 1, Modifier.at(0f, 764f + st.dy).width(390.dp), on = { on(it) && max(it.chosen.size, it.c.state.photos.size) > 0 }) { Pill(if (taken > 1) "Done, $taken photos" else "Done, 1 photo", Modifier.align(Alignment.Center), Color.White.copy(alpha = .16f), enabled = !cam.busy) { f.shotsDone() } }
 }
 class Lens {
     var front by mutableStateOf(false); var error by mutableStateOf(""); var ready by mutableStateOf(false); var busy by mutableStateOf(false)
     internal val capture = ImageCapture.Builder().build(); internal var fire: () -> Unit = {}
     fun take() = fire()
+    /** Stands in for the camera where there is none, in tests. */
+    companion object { internal var stand: (() -> File)? = null }
 }
 @Composable private fun Lens(cam: Lens, f: Flow) {
     val context = LocalContext.current; val owner = LocalLifecycleOwner.current; val executor = remember { ContextCompat.getMainExecutor(context) }
@@ -123,7 +127,7 @@ class Lens {
         }, executor)
         cam.fire = fun() {
             if (!cam.ready || cam.busy) return
-            if (f.c.state.photos.size + f.c.state.adding >= MOST_PHOTOS) { f.a.say("One memory holds $MOST_PHOTOS photos"); return }
+            if (max(f.c.state.photos.size + f.c.state.adding, f.st.chosen.size) >= MOST_PHOTOS) { f.a.say("One memory holds $MOST_PHOTOS photos"); return }
             cam.busy = true; val file = File(context.cacheDir, "shot-${System.nanoTime()}.jpg")
             cam.capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), executor, object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) { cam.busy = false; if (alive) f.shot(file) else file.delete() }
@@ -183,8 +187,14 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
     Kid(st, "t-stop", 1, Modifier.at(28f, 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
     Kid(st, "w-slow", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && it.c.state.slow }) { Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
         T("This one is taking longer. It carries on by itself, and the letter will wait in Drafts.", 22f, 31f, track = -.015f, align = TextAlign.Center); Pill("Leave it to finish") { f.close() } } }
+    Kid(st, "w-how", 3, Modifier.at(24f, 250f + min(0f, st.dy)).width(342.dp), on = { it.s == "write" && f.asking }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        T("How should I write it?", 27f, 36f, Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, track = -.02f, lines = 2, most = 1.15f)
+        STYLES.forEachIndexed { i, (name, sample) -> Tap("$name. $sample", { f.answer(i) }, Modifier.fillMaxWidth().heightIn(min = 76.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .13f), align = Alignment.CenterStart) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) { T(name, 20f, 27f, lines = 1, most = 1.2f); T(sample, 15f, 21f, color = SOFT, lines = 2, most = 1.25f) } } }
+    } }
     Kid(st, "w-wait", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && !it.c.state.slow && f.late }) { T("Writing it down…", 22f, 31f, Modifier.fillMaxWidth(), color = DIM, align = TextAlign.Center) }
 }
+private val STYLES = listOf("A diary" to "Dear Diary, the long way home was worth it.", "A text" to "took the long way home, nobody complained", "Just facts" to "Went home by the long route. It rained.")
 private val TAG = floatArrayOf(36f, 190f, 196f, 262f, 64f, 344f, 132f, 424f)
 /** Up to four things Rosit really has, each in the place of the design: never something it only imagined. */
 internal fun noticed(s: Create): List<Pair<String, Float>> {

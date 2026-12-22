@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import com.peterish8.rosit.BuildConfig
 import com.peterish8.rosit.features.sharing.SharedAccount
+import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,9 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     var shoot: () -> Unit = {}; var lensReady = false
     /** The letter is later than what was understood; say so, quietly. */
     var late by mutableStateOf(false); private set
+    /** The words are here and Rosit asks how to write them, once for every memory. */
+    var asking by mutableStateOf(false); private set
+    private var answer: (() -> Unit)? = null
     private val handed = HashSet<String>()
     private var waiting: Job? = null
     private var looking: Job? = null
@@ -72,10 +76,10 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** Whatever was made so far stays in Drafts. */
     fun close() {
         if (c.state.saving || c.state.finishing) return
-        waiting?.cancel(); val working = st.s == "write"
+        waiting?.cancel(); val working = st.s == "write" && answer == null
         c.saveDraft { saved -> clear(); if (quick) leave() else { a.reset(); if (working) a.say("Your letter will be waiting in Drafts") else if (saved) a.say("Saved in Drafts", "Open") { a.go("drafts") } } }
     }
-    private fun clear() { st.chosen = emptyList(); st.roll = emptyList(); st.hold = false; handed.clear(); mute = false; listening = false; fell = -1.0; tags = -1.0; st.offered = null }
+    private fun clear() { st.chosen = emptyList(); st.roll = emptyList(); st.hold = false; handed.clear(); mute = false; listening = false; fell = -1.0; tags = -1.0; st.offered = null; asking = false; answer = null }
 
     /** Starts a memory. On the calendar it belongs to the day that was chosen there. */
     fun plus(on: java.time.LocalDate? = if (st.s == "days" && st.picked) st.day else null) {
@@ -84,11 +88,12 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
     /** Holds a memory at the top of Home, or lets it go. */
     fun pin(m: Mem) {
-        val live = st.pins.filter { st.mem(it) != null }; val on = m.id !in live
+        // One in the bin is not at the top of Home, so it does not take a place there.
+        val before = st.pins; val live = before.filter { id -> st.lib.memories.any { it.id == id } }; val on = m.id !in live
         if (on && live.size >= MOST_PINS) { a.say("The top of Home holds $MOST_PINS. Let one go first."); return }
         fun set(next: List<String>) { st.pins = next; V2Store.update(context) { it.copy(pins = next) } }
         set(if (on) live + m.id else live - m.id)
-        a.say(if (on) "Pinned to the top of Home" else "Not pinned any more", "Undo") { set(live) }
+        a.say(if (on) "Pinned to the top of Home" else "Not pinned any more", "Undo") { set(before) }
     }
     fun ring() { a.reset(); a.go("ring") }
     fun answer() { NightCall.answered(context); c.begin(true); clear(); talk() }
@@ -150,7 +155,14 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun shot(file: File) {
         val one = Shot(file.name, file); st.snap(one); st.roll = listOf(one) + st.roll; st.chosen = st.chosen + one.key; handed += one.key; c.add(file, one.key)
         if (!st.still) m.jump("flash", .85f); m.to("flash", 0f, 7f)
-        m.later(.32) { when { quick || "read" in a.stack -> { if ("read" in a.stack) while (a.route != "read" && a.back()) Unit else a.swap("read") }; c.state.call -> a.reset("add"); else -> talk() } }
+        m.later(.32) { st.landed(one) }
+    }
+    /** As many instants as wanted, then on to where the camera was opened for. */
+    fun shotsDone() = when {
+        "read" in a.stack -> { while (a.route != "read" && a.back()) Unit }
+        quick -> a.swap("read")
+        c.state.call -> a.reset("add")
+        else -> talk()
     }
 
     /* ---------- talking ---------- */
@@ -165,7 +177,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
 
     fun done() {
         if (c.state.finishing) return
-        val call = c.state.call; fell = m.t; tags = if (call) -1.0 else m.t + .9; st.hold = false; a.swap("write")
+        val call = c.state.call; fell = m.t; tags = -1.0; st.hold = false; a.swap("write")
         c.doneTalking { heard ->
             val voice = c.state.voice; val id = c.state.draft.id
             if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
@@ -186,9 +198,20 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         when {
             again != null -> later(again)
             !heard -> { mute = c.state.voice != null; waiting?.cancel(); waiting = scope.launch { delay(900); if (a.route == "write") a.swap(if (call) "add" else "read") } }
-            else -> { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay(2100); if (a.route == "write") a.swap("add") } } else letter(3.5, null) }
+            else -> ask { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay(2100); if (a.route == "write") a.swap("add") } } else letter(2.9, .35) }
         }
     }
+    /** A diary, a text or just the facts: asked each time, because each memory is different. */
+    private fun ask(then: () -> Unit) { if (a.route != "write") a.swap("write"); waiting?.cancel(); late = false; tags = -1.0; answer = then
+        // The spoken words finish falling first, so nothing crosses the question.
+        m.later(max(0.0, if (fell < 0) 0.0 else fell + 1.7 - m.t)) { if (answer === then) asking = true }
+    }
+    fun answer(style: Int) {
+        val go = answer ?: return; asking = false; answer = null
+        V2Store.update(context) { it.copy(voice = style) }; go()
+    }
+    /** There are words, but nobody was asked yet how to write them. */
+    private fun unasked() = c.state.said.isNotBlank() && c.state.draft.story == null && c.state.draft.title == null && !c.writes
     private fun compose() { c.write(V2Store.now(context).voice, V2Store.now(context).online && c.state.said.length <= 3000 && SharedAccount(context).currentUser != null) }
 
     /** Waits for the letter while what was understood drifts past, then opens it. */
@@ -212,7 +235,8 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         st.roll = photos.map { Shot("g:${it.stagingId}", c.file(it)) }; photos.forEach { c.origin["g:${it.stagingId}"] = it }; st.chosen = st.roll.map { it.key }
         val working = a.library.drafts.any { it.draft.id == id && it.job?.state == LetterJobs.WORKING }
         mute = c.state.voice != null && c.state.said.isBlank() && c.state.draft.story.isNullOrBlank()
-        a.go(if (working) "write" else "read"); if (working) letter(1.2, .2)
+        val ask = !working && unasked()
+        a.go(if (working || ask) "write" else "read"); if (working) letter(1.2, .2) else if (ask) ask { compose(); letter(1.6, .2) }
     }
     /** After the lock, or after Android ended the app: the photos of what was being made are on the table again. */
     fun rejoin() {
@@ -223,7 +247,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         st.hold = c.state.held; mute = c.state.voice != null && c.state.said.isBlank() && c.state.draft.story.isNullOrBlank()
         when {
             c.state.recording -> Unit
-            route == "write" -> letter(1.2, .2)
+            route == "write" -> if (unasked()) ask { compose(); letter(1.6, .2) } else letter(1.2, .2)
             route == "talk" || route == "call" || route == "add" -> a.swap("read")
             route == "pick" || route == "cam" -> recent()
         }
@@ -246,7 +270,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
                 when (val words = Hearing.phone.words(c.file(item))) {
                     null -> a.say("It could not be written out. Your voice is safe.")
                     "" -> a.say("No words were heard in it. You can write them here.")
-                    else -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, words)) { mute = false; compose(); letter(1.6, .2) }
+                    else -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, words)) { mute = false; ask { compose(); letter(1.6, .2) } }
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The speech pack did not arrive. Your voice is safe. Try again.") } finally { listening = false; fetching = null }
         }
@@ -259,7 +283,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         scope.launch {
             try {
                 when (val heard = transcribeRecording(context.applicationContext, c.file(item))) {
-                    is Heard.Words -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, heard.text)) { mute = false; compose(); letter(1.6, .2) }
+                    is Heard.Words -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, heard.text)) { mute = false; ask { compose(); letter(1.6, .2) } }
                     Heard.Silence -> a.say("No words were heard in it. You can write them here.")
                     Heard.Failed -> a.say("It could not be written out. Your voice is safe.")
                 }

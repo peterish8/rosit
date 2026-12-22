@@ -211,10 +211,10 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         if (name.trim() == b.name) { done(); return }
         change("The name was not changed. Try again.") { if (repo.renameBucket(b.id, name)) { done(); say("Now called ${name.trim()}") } else say("You already have a bucket with that name") }
     }
-    fun pinBucket(b: BucketEntity) = change("That was not changed. Try again.") { repo.updateBucket(b.id, b.name, b.color, b.coverAssetId, !b.pinned) }
+    fun pinBucket(b: BucketEntity) = change("That was not changed. Try again.") { repo.changeBucket(b.id) { it.copy(pinned = !it.pinned) } }
     fun cover(b: BucketEntity, m: Mem) = change("The cover was not changed. Try again.") {
         val photo = m.record.assets.firstOrNull { it.mimeType.startsWith("image/") } ?: run { say("That memory has no photo"); return@change }
-        repo.updateBucket(b.id, b.name, b.color, photo.id, b.pinned); say("Now the cover of ${b.name}")
+        repo.changeBucket(b.id) { it.copy(coverAssetId = photo.id) }; say("Now the cover of ${b.name}")
     }
     fun removeBucket(b: BucketEntity, into: BucketEntity? = null) = change("The bucket is still here. Try again.") {
         val removed = repo.removeBucket(b.id, into?.id)

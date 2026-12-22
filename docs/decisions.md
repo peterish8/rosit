@@ -4,8 +4,26 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-22
 
+### Each memory is asked how to write it
+**Decided:** once there are words and before the letter is written, Rosit asks: a diary, a text, or just the facts. It asks the same way after talking, after the nightly call and after a recording is written out. The fixed choice is gone from Settings.
+**Why:** the owner asked for it. Each memory is different.
+**Changes if:** the owner asks for a default again.
+
+### A title is a name, not the first line
+**Decided:** every writer is told to name the moment and not to reuse the opening words. The app checks the answer (`echoes`) and otherwise picks a telling phrase from what was said (`ownTitle`). It never invents words. A script it cannot judge keeps the opening words unless a writer model named it.
+**Why:** the owner saw the first words twice, as the title and in the letter.
+
+### The camera stays open for several instants
+**Decided:** each photo drops onto a small pile and the camera is ready again. Only Done goes on to the voice.
+**Why:** the owner wanted to take many before talking.
+
+### The backup folder is a locked copy, not the library itself
+**Decided:** the library stays in the app's private storage. If the owner chooses a folder, Rosit writes the whole library there as one encrypted file after changes and keeps the last two. Choosing a folder that already holds a library adds it to this phone and removes nothing. The password is always needed.
+**Why:** a readable folder would show the owner's memories to other apps, and Android's folder access is too slow and fragile for a live database. Memories, photos and voices are stored once and only referred to by buckets, in the library and in the copy.
+**Changes if:** libraries grow so large that copying everything takes too long.
+
 ### A memory in two buckets is one memory
-**Decided:** the owner approved moving, copying, choosing several, and editing buckets, including joining and deleting them. "Also keep in" adds a bucket to the same memory; it never makes a second copy. A move from inside a bucket leaves the memory's other buckets alone. Joining or deleting a bucket changes only where memories are kept, never the memories. Each of these has Undo.
+**Decided:** the owner approved moving, copying, choosing several, and editing buckets, including joining and deleting them. "Also keep in" adds a bucket to the same memory; it never makes a second copy. A move from inside a bucket leaves the memory's other buckets alone. Joining or deleting a bucket changes only where memories are kept, never the memories. Moving, copying, joining and deleting have Undo.
 **Why:** two copies would drift apart when one is edited, and a bucket must never be a way to lose a memory.
 **Changes if:** the owner asks for real copies.
 **Supersedes:** the note in the calendar and buckets handoff that bucket deletion was not requested.
@@ -18,7 +36,8 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 ### Pins and chosen days live in local preferences
 **Decided:** Home holds up to five pinned memories, kept as ids in `V2Prefs.pins`. A draft whose day was chosen in the calendar is marked in `rosit_days`, so a photo's own date does not move it, also after a restart. The database did not change.
 **Why:** neither needs a migration, and nothing leaves the phone.
-**Changes if:** pins have to travel in a backup.
+Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made before 2.0.2 simply has none.
+**Changes if:** they need to be searched or shared between phones.
 
 ### Calendar capture, local bucket management, and Home memory browsing
 **Decided:** On 2026-12-22 the owner approved selecting a calendar day to create a memory for that date, creating and renaming local buckets, and swiping Home to reveal a tidy memory collage. Cards open the existing memory view. Long-pressing a memory entry pins it in the Home header. The selected calendar date takes precedence over photo EXIF metadata.

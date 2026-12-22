@@ -68,6 +68,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     private var capture: VoiceCapture? = null
     private var autosave: Job? = null
     private var writing: Job? = null
+    val writes get() = writing?.isActive == true
     private val disk = Mutex()
     val ready = CompletableDeferred<Unit>()
 

@@ -2,6 +2,8 @@
 
 This handoff supersedes the unfinished 2.0.1 handoff for the current release work. PR #5 is merged and a signed 2.0.2 candidate exists, but its GitHub release is still a draft. The owner added calendar capture, bucket management, and Home browsing requests after that candidate was built. Do not publish the current draft or APK: they do not contain those requests.
 
+> **Status, later on 2026-12-22:** everything below is built in PR #6, with more that the owner asked for afterwards, including joining and deleting buckets. `CHANGELOG.md` and `docs/decisions.md` are current. Where this file says something is not started, or that bucket deletion was not requested, it is history.
+
 ## 1. Read first
 
 Read these files in order before changing code:
@@ -162,7 +164,7 @@ The owner asked for no more questions. Use these defaults:
 - A tap on any collage card opens that memory's existing letter/detail view; do not build a second memory viewer.
 - Long-press a memory entry to pin or unpin it in the Home header. Persist only local memory IDs. Keep a sensible fixed maximum and make the current pin visible and removable.
 - All displayed calendar dates, including dates with no existing memory, can be selected. Starting capture from Days uses the selected local calendar date. An explicit selection wins over photo EXIF.
-- Create and rename affect local buckets. Do not add bucket deletion because it was not requested.
+- Create and rename affect local buckets. Bucket deletion was not requested when this was written; the owner approved it later that day.
 - Keep 2.0.2 (22) because v2.0.1 (21) is still the latest published release. Replace the stale draft candidate.
 - Keep Deepgram first in the one-time cloud action, but preserve the explicit per-recording send action required by the privacy rules. Keep Google sign-in repair for a later update.
 

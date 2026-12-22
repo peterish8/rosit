@@ -32,6 +32,6 @@ Work order:
 4. Commit without AI attribution, push, open a PR, wait for checks, and merge when they pass.
 5. Confirm v2.0.1 is still latest. Run release.yml on main with publish=false. Verify package, version, production endpoints, original production signer, non-debuggable status, and checksum.
 6. Install the exact candidate over a published version with synthetic memory, photo, draft, bucket, and lock data. Never uninstall or clear data. Verify new feature behavior.
-7. Publish that same tested artifact as v2.0.2 (22), verify latest-release metadata and public checksum, and update docs/release/VERIFICATION.md with exact evidence and limitations.
+7. Publish that same tested artifact under the version in app/build.gradle.kts (2.0.2 (22) when this was written; check the published releases first), verify latest-release metadata and public checksum, and update docs/release/VERIFICATION.md with exact evidence and limitations.
 
 No user questions are needed; apply the defaults in section 12 of the handoff. Give concise progress updates and report what passed, failed, and was not verified.

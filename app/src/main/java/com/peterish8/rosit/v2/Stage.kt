@@ -238,10 +238,10 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         if (next == s && key == id) return
         // What a finger already moved stays where it is seen, and travels on from there.
         val hd = m["hd"]
-        if (hd != 0f && s == "home" && next == "all") { m.shift(m.spring("shy"), hd); sprites.forEach { p -> if (nudgeY(p) != 0f) m.shift(p.y, hd) }; names.forEach { m.shift(it.y, hd) } }
+        if (hd != 0f && s == "home" && next == "all") { m.shift(m.spring("shy"), hd); sprites.forEach { p -> m.shift(p.y, nudgeY(p) - hd * .5f) }; names.forEach { m.shift(it.y, hd) } }
         if (hd != 0f && s == "all" && next != "all") sprites.forEach { p -> if (p.list == "all") m.shift(p.y, hd * .5f) }
         if (next != s) { gone = adding != null; if (gone) sprites.forEach { if (it.key != today?.key()) m.set(it.o, 0f) }; adding = null; m.to("dx", 0f, 12f); if (next == "home" && s == "all") m.jump("hd", 0f) else m.to("hd", 0f, 9f, 1f, if (next == "all") .3f else 0f) }
-        if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() }
+        if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
         if (next !in setOf("days", "file", "letter")) picked = false
         if (next != s) { view = false; menu = false; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
@@ -252,6 +252,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     }
     /** The camera's photo starts exactly where the camera was looking. */
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
+    fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
     fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
     init { m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs")) m.jump(k, 0f) }
@@ -315,7 +316,11 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val by = roll.associateBy { it.key }
         when (s) {
             "pick" -> roll.forEachIndexed { i, e -> val (x, y) = gridAt(i + 2); if (!near(y)) return@forEachIndexed; val q = if (e.key in chosen) 4f else 0f; put(e, Pose(x + q, y + q, 110 - 2 * q, 138 - 2 * q, 22f, d = min(.4f, .022f * i), list = "pick", top = 140f)) }
-            "cam" -> by[snap]?.let { put(it, Pose(8f, 96f, 374f, 468f + dy, 38f, z = 9)) }
+            "cam" -> {
+                // Each instant drops onto the little pile in the corner, so the next one can be taken.
+                chosen.mapNotNull { by[it] }.filter { it.key != snap }.takeLast(3).forEachIndexed { n, e -> put(e, Pose(24f + n * 14, 667f + dy, 54f, 54f, 17f, z = 5 + n)) }
+                by[snap]?.let { put(it, Pose(8f, 96f, 374f, 468f + dy, 38f, z = 9)) }
+            }
             "add" -> (chosen.firstNotNullOfOrNull { by[it] } ?: offered?.let { by[it] })?.let { e -> val on = e.key in chosen; put(e, if (on) Pose(34f, 214f, 152f, 194f, 28f, z = 6, d = .1f) else Pose(30f, 210f, 160f, 202f, 28f, z = 6, d = .1f)) }
             else -> {
                 val all = chosen.mapNotNull { by[it] }; val alone = all.size == 1
@@ -474,7 +479,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             m.to(p.x, q.x, w * .9f, z, d); m.to(p.y, q.y, w * 1.1f, z, d); m.to(p.w, q.w, w * .96f, z, d); m.to(p.h, q.h, w * .96f, z, d); m.to(p.r, q.r, w * 1.35f, z, d); m.to(p.a, q.a, w, z, d)
             m.to(p.o, q.o, if (q.o > 0) 9f else if (s == "write") 5f else 11f, 1f, if (q.o > 0) d + (if (p.o.x < .3f && p.key != from?.let { "m:$it" }) wait else 0f) else if (s == "write") .9f else 0f)
             m.to(p.f, q.f, 7f)
-            if (s == "all") p.mid = true else if (q.w > 170 || q.f > 0) p.big = true
+            p.mid = s == "all"; if (!p.mid && (q.w > 170 || q.f > 0)) p.big = true
             p.z = q.z; p.pose = q
         }
     }

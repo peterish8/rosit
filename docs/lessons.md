@@ -35,6 +35,9 @@ The next version covered the whole screen with orbits and glows, and was too muc
 **4. The first shared password hash was a single fast SHA-256.** A security check flagged it before it was committed.
 *Cause:* PBKDF2 support in Convex was assumed to be uncertain and was not looked up. *Fix:* PBKDF2 with 600,000 rounds; Convex's runtime source supports it. *Rule:* use a slow hash for anything a person types as a password.
 
+**5. A timed wait in the reel test passed in debug and failed in release.** The reel only turns once its photo is loaded, and photos load in real time.
+*Cause:* the test advanced a fixed five seconds. *Fix:* it waits for the turn, with a limit. *Rule:* wait for the state, not for a number of seconds, whenever real loading is involved.
+
 ## 2026-12-22 — Rosit 2.0.0 (Last light): what went wrong
 
 **1. The first native version did not look or move like the approved design.** The owner compared the app with the approved HTML prototype and said it was not what they had asked for. The screens and motion were then rebuilt.

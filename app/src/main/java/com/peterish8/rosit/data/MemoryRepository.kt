@@ -88,8 +88,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
 
     suspend fun createBucket(name: String, color: Int = 0): BucketEntity = withContext(Dispatchers.IO) {
         val clean = name.trim(); require(clean.isNotEmpty())
-        val entity = BucketEntity(name = clean, color = color)
-        dao.insertBucket(entity); dao.buckets().first { it.name.equals(clean, true) }
+        // "chai" and "Chai" are the same bucket to a person, though not to the database.
+        db.withTransaction { dao.buckets().firstOrNull { it.name.equals(clean, true) } ?: BucketEntity(name = clean, color = color).also { check(dao.insertBucket(it) != -1L) } }
     }
     suspend fun buckets(): List<BucketEntity> = withContext(Dispatchers.IO) { dao.buckets() }
     suspend fun bucketCount(bucketId: String): Int = withContext(Dispatchers.IO) { dao.bucketCount(bucketId) }
@@ -122,12 +122,17 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     }
     /** The same, but [change] starts from the buckets each memory is in at that moment, so two quick taps never undo each other. */
     suspend fun refile(ids: Collection<String>, change: (Set<String>) -> Set<String>): Map<String, Set<String>> = withContext(Dispatchers.IO) {
-        db.withTransaction { place(ids.associateWith { id -> change(dao.bucketLinks(id).map { it.bucketId }.toSet()) }) }
+        db.withTransaction {
+            val known = dao.buckets().map { it.id }.toSet()
+            place(ids.associateWith { id -> val now = dao.bucketLinks(id).map { it.bucketId }.toSet(); change(now).also { require(known.containsAll(it - now)) { "Bucket not found" } } })
+        }
     }
     private suspend fun place(where: Map<String, Set<String>>): Map<String, Set<String>> {
         val known = dao.buckets().map { it.id }.toSet()
         return where.filterKeys { dao.memoryEntity(it) != null }.mapValues { (memoryId, wanted) ->
             val before = dao.bucketLinks(memoryId).map { it.bucketId }.toSet()
+            // A bucket that is gone by now is passed over, but never at the price of every other one.
+            require(wanted.isEmpty() || wanted.any { it in known }) { "Bucket not found" }
             (before - wanted).forEach { dao.removeFromBucket(memoryId, it) }
             ((wanted intersect known) - before).forEach { dao.linkBucket(MemoryBucketEntity(memoryId, it)) }
             before
@@ -140,6 +145,14 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             val all = dao.buckets(); val old = checkNotNull(all.firstOrNull { it.id == bucketId }) { "Bucket not found" }
             if (all.any { it.id != bucketId && it.name.equals(clean, true) }) false
             else { dao.updateBucket(bucketId, clean, old.color, old.coverAssetId, old.pinned, System.currentTimeMillis()); true }
+        }
+    }
+    /** Reads the bucket as it is now, so quick taps each count. */
+    suspend fun changeBucket(bucketId: String, change: (BucketEntity) -> BucketEntity) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val next = change(checkNotNull(dao.buckets().firstOrNull { it.id == bucketId }) { "Bucket not found" })
+            require(next.coverAssetId == null || dao.asset(next.coverAssetId) != null) { "Bucket cover asset not found" }
+            dao.updateBucket(bucketId, next.name, next.color, next.coverAssetId, next.pinned, System.currentTimeMillis())
         }
     }
     /** Takes a bucket away, moving what it held [into] another when one is given. The memories themselves are never touched, in the bin or out of it. */
