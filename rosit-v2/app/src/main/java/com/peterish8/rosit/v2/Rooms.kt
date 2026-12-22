@@ -319,12 +319,11 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
     val st = f.st; val a = f.a; val context = LocalContext.current; val scope = rememberCoroutineScope()
     Sheet(st, "words", "How letters are written", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("words")).padding(horizontal = 36.dp)) {
         @Composable fun Say(text: String) = T(text, 16f, 24f, Modifier.padding(bottom = 14.dp), weight = 500, color = NIGHT_META, most = 1.6f)
-        var speech by remember { mutableStateOf(SpeechPack.State.Checking) }; var got by remember { mutableStateOf("") }
-        LaunchedEffect(st.s) { if (st.s == "words") SpeechPack.check(context) { speech = it } }
+        var speech by remember { mutableStateOf(Hearing.State.Checking) }; var got by remember { mutableStateOf("") }
+        LaunchedEffect(st.s) { if (st.s == "words") speech = Hearing.phone.state() }
         fun name(state: String) = when (state) { "Checking" -> "Looking"; "Missing" -> "Not on this phone"; "CanDownload" -> "Download"; "Downloading" -> "On its way"; else -> "Ready" }
         Box(Modifier.height(8.dp))
-        Entry("Hearing you", got.ifEmpty { name(speech.name) }, arrow = false, enabled = speech == SpeechPack.State.CanDownload) { speech = SpeechPack.State.Downloading
-            runCatching { SpeechPack.download(context, { got = if (it < 0) "Soon" else "$it%" }) { got = ""; SpeechPack.check(context) { s -> speech = s } } }.onFailure { got = ""; speech = SpeechPack.State.CanDownload } }
+        Entry("Hearing you", got.ifEmpty { name(speech.name) }, arrow = false, enabled = speech == Hearing.State.CanDownload) { scope.launch { speech = Hearing.State.Downloading; try { Hearing.phone.download().collect { got = if (it < 0f) "" else "${(it * 100).toInt()}%" } } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The download stopped. Try again.") } finally { got = "" }; speech = Hearing.phone.state() } }
         Say("Turns your voice into words on this phone. Without it your voice is still kept.")
         var model by remember { mutableStateOf(PhoneModel.State.Checking) }; var part by remember { mutableStateOf("") }
         LaunchedEffect(st.s) { if (st.s == "words") model = PhoneModel.state() }

@@ -161,15 +161,17 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             onStopped = { text -> state = state.copy(recording = false, held = false, problem = text); viewModelScope.launch { keepVoice(); store() } })
         try { capture!!.start() } catch (e: Exception) { capture = null; state = state.copy(recording = false, problem = "The microphone is busy or not available. You can write it instead.") }
     }
+    /** Words came out of the last recording, but the phone stopped listening before it ended. */
+    var cut = false; private set
     fun hold(value: Boolean) { capture?.pause(value); state = state.copy(held = value) }
 
     /** The voice is safely in the draft before [then] runs. */
     fun doneTalking(then: (heard: Boolean) -> Unit) {
         if (state.finishing) return
         state = state.copy(finishing = true)
-        val current = capture
+        val current = capture; cut = false
         val finish: (String) -> Unit = { words ->
-            capture = null
+            cut = current?.cut == true; capture = null
             viewModelScope.launch {
                 state = state.copy(recording = false, held = false, said = words.trim(), forming = "")
                 keepVoice()
@@ -223,8 +225,8 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         }
         viewModelScope.launch { writing?.join(); if (state.draft.id == id && !state.saving && !state.kept) { store(); suggest() } }
     }
-    fun acceptTranscript(id: String, stagingId: String, words: String) {
-        if(state.draft.id != id || state.voice?.stagingId != stagingId || state.said.isNotBlank() ||
+    fun acceptTranscript(id: String, stagingId: String, words: String, whole: Boolean = false) {
+        if(state.draft.id != id || state.voice?.stagingId != stagingId || state.said.isNotBlank() && !(whole && words.length > state.said.length) ||
             state.saving || state.kept || !state.draft.story.isNullOrBlank()) return
         set(now=true) { it.copy(said=words) }
     }

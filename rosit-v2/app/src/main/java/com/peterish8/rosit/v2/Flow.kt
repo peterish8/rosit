@@ -40,6 +40,8 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** A voice was kept but no words could be made of it on this phone. */
     var mute by mutableStateOf(false)
     var listening by mutableStateOf(false); private set
+    /** What the speech pack is doing while it is on its way. */
+    var fetching by mutableStateOf<String?>(null); private set
     var sees by mutableStateOf(false); private set
     /** The camera's own button. */
     var shoot: () -> Unit = {}; var lensReady = false
@@ -150,12 +152,21 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         if (c.state.finishing) return
         val call = c.state.call; fell = m.t; tags = if (call) -1.0 else m.t + .9; st.hold = false; a.swap("write")
         c.doneTalking { heard ->
-            val again = if (call && heard) understand(c.state.said, LocalTime.now().toSecondOfDay() / 60) else null
-            when {
-                again != null -> later(again)
-                !heard -> { mute = c.state.voice != null; waiting?.cancel(); waiting = scope.launch { delay(900); if (a.route == "write") a.swap(if (call) "add" else "read") } }
-                else -> { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay(2100); if (a.route == "write") a.swap("add") } } else letter(3.5, null) }
+            val voice = c.state.voice; val id = c.state.draft.id
+            if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
+            // The live words did not come, or stopped halfway. The recording is whole, so the phone listens to that instead.
+            waiting?.cancel(); waiting = scope.launch {
+                Hearing.phone.words(c.file(voice))?.takeIf { it.isNotBlank() }?.let { c.acceptTranscript(id, voice.stagingId, it, whole = true) }
+                if (c.state.draft.id == id && a.route == "write") after(call, c.state.said.isNotBlank())
             }
+        }
+    }
+    private fun after(call: Boolean, heard: Boolean) {
+        val again = if (call && heard) understand(c.state.said, LocalTime.now().toSecondOfDay() / 60) else null
+        when {
+            again != null -> later(again)
+            !heard -> { mute = c.state.voice != null; waiting?.cancel(); waiting = scope.launch { delay(900); if (a.route == "write") a.swap(if (call) "add" else "read") } }
+            else -> { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay(2100); if (a.route == "write") a.swap("add") } } else letter(3.5, null) }
         }
     }
     private fun compose() { c.write(V2Store.now(context).voice, V2Store.now(context).online && c.state.said.length <= 3000 && SharedAccount(context).currentUser != null) }
@@ -200,6 +211,24 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
 
     /** Photos sent to Rosit from another app. */
     fun receive(photos: List<Uri>) { c.begin(); clear(); picked(photos); hand(); a.go("pick") }
+
+    /** Fetches the speech pack if it is not here yet, then listens to the kept recording. Nothing leaves the phone. */
+    fun hear() {
+        val item = c.state.voice ?: return; val id = c.state.draft.id; if (listening) return
+        listening = true
+        scope.launch {
+            try {
+                if (Hearing.phone.state() != Hearing.State.Ready) { fetching = "Getting the speech pack"
+                    Hearing.phone.download().collect { fetching = if (it < 0f) "Getting the speech pack" else "Getting the speech pack, ${(it * 100).toInt()}%" } }
+                fetching = null
+                when (val words = Hearing.phone.words(c.file(item))) {
+                    null -> a.say("It could not be written out. Your voice is safe.")
+                    "" -> a.say("No words were heard in it. You can write them here.")
+                    else -> { c.acceptTranscript(id, item.stagingId, words); if (c.state.draft.id == id && c.state.said.isNotBlank()) { mute = false; compose(); letter(1.6, .2) } }
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The speech pack did not arrive. Your voice is safe. Try again.") } finally { listening = false; fetching = null }
+        }
+    }
 
     /** One recording, once, because it was asked for. */
     fun transcribe() {

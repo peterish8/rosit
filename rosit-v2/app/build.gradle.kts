@@ -116,6 +116,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.mlkit.labels)
     implementation(libs.mlkit.prompt)
+    implementation(libs.mlkit.speech)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)

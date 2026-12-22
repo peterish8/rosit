@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
-import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
@@ -66,6 +65,8 @@ class VoiceCapture(
     private var pipe: ParcelFileDescriptor? = null
     private var pipeOut: ParcelFileDescriptor? = null
     private var settled = ""
+    /** The phone stopped listening before the voice did, so the words are missing or only part of it. */
+    @Volatile var cut = false; private set
 
     @SuppressLint("MissingPermission")
     fun start() {
@@ -127,14 +128,14 @@ class VoiceCapture(
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
-            override fun onError(error: Int) { stopListening() }
+            override fun onError(error: Int) { if (running) cut = true; stopListening() }
             override fun onResults(results: Bundle?) { settle(results) }
             override fun onSegmentResults(results: Bundle) { settle(results) }
-            override fun onEndOfSegmentedSession() = Unit
+            override fun onEndOfSegmentedSession() { if (running) cut = true }
             override fun onPartialResults(results: Bundle?) { forming = first(results); onWords(settled, forming) }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
-        service.startListening(speechIntent().apply {
+        fun begin(language: String) { if (recognizer === service) service.startListening(speechIntent(language).apply {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
@@ -142,6 +143,15 @@ class VoiceCapture(
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, WavFile.RATE)
             putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
             putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+        }) }
+        // The pack may be for another kind of English than the phone's own setting. Asking for one that is not there ends in silence.
+        val mine = Locale.getDefault()
+        service.checkRecognitionSupport(speechIntent(mine.toLanguageTag()), context.mainExecutor, object : RecognitionSupportCallback {
+            override fun onSupportResult(support: RecognitionSupport) {
+                val language = support.installedOnDeviceLanguages.let { all -> all.firstOrNull { it.equals(mine.toLanguageTag(), true) } ?: all.firstOrNull { Locale.forLanguageTag(it).language == mine.language } }
+                if (language != null) begin(language) else { cut = true; stopListening() }
+            }
+            override fun onError(error: Int) = begin(mine.toLanguageTag())
         })
         // A slow recogniser blocks only this thread, never the recording.
         thread(name = "rosit-words") {
@@ -175,45 +185,6 @@ class VoiceCapture(
     }
 }
 
-internal fun speechIntent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+internal fun speechIntent(language: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-
-/** The speech pack Android needs before it can turn a voice into words without the internet. */
-object SpeechPack {
-    enum class State { Checking, Missing, CanDownload, Downloading, Ready }
-
-    fun check(context: Context, answer: (State) -> Unit) {
-        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) { answer(State.Missing); return }
-        val service = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull() ?: run { answer(State.Missing); return }
-        val language = Locale.getDefault()
-        fun List<String>.has() = any { Locale.forLanguageTag(it).language == language.language }
-        runCatching {
-            service.checkRecognitionSupport(speechIntent(), context.mainExecutor, object : RecognitionSupportCallback {
-                override fun onSupportResult(support: RecognitionSupport) {
-                    service.destroy()
-                    answer(when {
-                        support.installedOnDeviceLanguages.has() -> State.Ready
-                        support.pendingOnDeviceLanguages.has() -> State.Downloading
-                        support.supportedOnDeviceLanguages.has() -> State.CanDownload
-                        else -> State.Missing
-                    })
-                }
-                override fun onError(error: Int) { service.destroy(); answer(State.Missing) }
-            })
-        }.onFailure { service.destroy(); answer(State.Missing) }
-    }
-
-    fun download(context: Context, progress: (Int) -> Unit, done: (Boolean) -> Unit) {
-        if (Build.VERSION.SDK_INT < 33) { done(false); return }
-        val service = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull() ?: run { done(false); return }
-        if (Build.VERSION.SDK_INT >= 34) {
-            service.triggerModelDownload(speechIntent(), context.mainExecutor, object : ModelDownloadListener {
-                override fun onProgress(completedPercent: Int) = progress(completedPercent)
-                override fun onSuccess() { service.destroy(); done(true) }
-                override fun onScheduled() = progress(-1)
-                override fun onError(error: Int) { service.destroy(); done(false) }
-            })
-        } else { service.triggerModelDownload(speechIntent()); progress(-1) }
-    }
-}
+    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)

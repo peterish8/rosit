@@ -203,6 +203,31 @@ class MakingScreensTest : Screens() {
         tap("The latest photo", 1.0); tap("Add this photo"); wait { st.a.route == "read" }; run(2.0); shot("read-call")
         tap("Leave it in Drafts"); wait { st.a.library.drafts.size == 1 }; run(2.0); shot("home-draft")
     }
+    /** The first call on a new phone: no speech pack yet, so the call itself has to get it and write the words. */
+    @Test fun callWithoutTheSpeechPack() {
+        val before = Hearing.phone; var ready = false; val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        Hearing.phone = object : Hearing {
+            override suspend fun state() = if (ready) Hearing.State.Ready else Hearing.State.CanDownload
+            override fun download() = kotlinx.coroutines.flow.flow { emit(.4f); gate.await(); ready = true; emit(1f) }
+            override suspend fun words(voice: File) = if (ready && voice.length() > WavFile.HEADER) said else null
+        }
+        try {
+            open(); tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); Thread.sleep(1500); run(1.0)
+            tap("Hang up"); wait { st.a.route == "add" }; roll(); run(1.0); rule.runOnUiThread { st.a.swap("read") }; run(3.0); shot("read-pack")
+            tap("Get it and write my words", 1.0); shot("read-pack-40"); gate.complete(Unit)
+            wait { st.c.state.draft.story != null && st.a.route == "read" }; run(2.0); shot("read-pack-done")
+            assertEquals(said, st.c.state.said); assertTrue(st.c.state.draft.story!!.contains("auto uncle"))
+        } finally { Hearing.phone = before }
+    }
+    /** With the pack here, a call the phone did not hear live is written from the recording with no extra tap. */
+    @Test fun callHeardFromTheRecording() {
+        val before = Hearing.phone
+        Hearing.phone = object : Hearing { override suspend fun state() = Hearing.State.Ready; override fun download() = kotlinx.coroutines.flow.emptyFlow<Float>(); override suspend fun words(voice: File) = said }
+        try {
+            open(); tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); Thread.sleep(1500); run(1.0); tap("Hang up")
+            wait { st.a.route == "add" && st.c.state.draft.story != null }; assertEquals(said, st.c.state.said)
+        } finally { Hearing.phone = before }
+    }
     @Test fun camera() { open(); tap("New memory", 1.0); tap("Take an instant", 2.5); shot("cam-00") }
 }
 

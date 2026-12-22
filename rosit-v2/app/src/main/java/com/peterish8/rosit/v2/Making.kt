@@ -211,9 +211,16 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     Kid(st, "r-voice", 5, Modifier.at(36f, 408f).width(318.dp), on = { on(it) && waiting && keys == 0f }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val file = remember(s.voice) { s.voice?.let(c::file) }; val signed = remember(st.s) { SharedAccount(context).currentUser != null }
-            T(when { f.listening -> "Listening to your recording. It stays in this draft."; BuildConfig.DEBUG || !signed || (file?.length() ?: 0) > LONGEST_ONLINE -> "Your voice is kept, but this phone could not turn it into words. Write them above, or keep it as it is."
-                else -> "Your voice is kept, but this phone could not turn it into words. It can be sent once, through Cloudflare to Groq. If Groq fails, Deepgram may receive it." }, 16f, 24f, weight = 500, color = NIGHT_META, most = 1.25f)
-            if (!BuildConfig.DEBUG && signed && (file?.length() ?: 0) <= LONGEST_ONLINE && !f.listening) Pill("Send it once", fill = Color.White.copy(alpha = .14f)) { f.transcribe() }
+            var pack by remember { mutableStateOf(Hearing.State.Checking) }; LaunchedEffect(waiting, f.listening) { if (waiting && !f.listening) pack = Hearing.phone.state() }
+            val online = !BuildConfig.DEBUG && signed && (file?.length() ?: 0) <= LONGEST_ONLINE; val fetch = pack == Hearing.State.CanDownload || pack == Hearing.State.Downloading
+            T(when { f.fetching != null -> "${f.fetching}. Your voice is safe in this draft."; f.listening -> "Listening to your recording. It stays in this draft."; pack == Hearing.State.Checking -> "Your voice is kept."
+                fetch -> "Your voice is kept. To turn it into words, this phone needs a speech pack from Google. It downloads once."
+                pack == Hearing.State.Ready -> "Your voice is kept, but no words came out of it. Try again, or write them above."
+                online -> "Your voice is kept, but this phone could not turn it into words. It can be sent once, through Cloudflare to Groq. If Groq fails, Deepgram may receive it."
+                else -> "Your voice is kept, but this phone could not turn it into words. Write them above, or keep it as it is." }, 16f, 24f, weight = 500, color = NIGHT_META, most = 1.25f)
+            if (!f.listening) when { fetch -> Pill("Get it and write my words", fill = Color.White.copy(alpha = .14f)) { f.hear() }
+                pack == Hearing.State.Ready -> Pill("Listen again", fill = Color.White.copy(alpha = .14f)) { f.hear() }
+                pack == Hearing.State.Missing && online -> Pill("Send it once", fill = Color.White.copy(alpha = .14f)) { f.transcribe() } }
         }
     }
     val at = java.time.Instant.ofEpochMilli(s.draft.eventDate).atZone(java.time.ZoneId.systemDefault())
