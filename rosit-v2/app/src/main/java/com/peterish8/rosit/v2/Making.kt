@@ -200,7 +200,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     Kid(st, "r-close", 0, on = on) { Round(Icon.Close, "Leave it in Drafts", 326f) { f.close() } }
     Kid(st, "r-photos", 2, on = on) {
         if (s.photos.isEmpty() && st.chosen.isEmpty()) Tap(null, { if (f.quick) f.camera() else { f.recent(); f.a.go("pick") } }, Modifier.at(40f, 128f).box(124f, 154f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Photo, 28f); T("Add a photo", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
-        else Tap("${max(s.photos.size, st.chosen.size)} photos. Change them", { if (f.quick) f.camera() else { f.recent(); f.a.go("pick") } }, Modifier.at(36f, 122f).box(318f, 168f), RoundedCornerShape(24.dp), give = false) {
+        else Tap(max(s.photos.size, st.chosen.size).let { if (it == 1) "1 photo. Change it" else "$it photos. Change them" }, { if (f.quick) f.camera() else { f.recent(); f.a.go("pick") } }, Modifier.at(36f, 122f).box(318f, 168f), RoundedCornerShape(24.dp), give = false) {
             if (st.chosen.size > 4) Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).background(Color(7, 10, 30, 190), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { T("+${st.chosen.size - 4}", 15f, 22f, most = 1.2f) } }
     }
     val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)

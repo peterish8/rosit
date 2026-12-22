@@ -120,7 +120,8 @@ import kotlin.math.min
             uri.host == "keepsakes" -> a.tab("days")
             uri.host == "draft" -> { a.reset("drafts") }
             uri.host == "ring" -> f.ring()
-            uri.host == "call" -> { a.reset("ring"); f.answer() }
+            // Only the call Rosit itself placed may start listening; the same link from anywhere else just rings.
+            uri.host == "call" -> if (NightCall.placed(context, incoming)) { a.reset("ring"); f.answer() } else f.ring()
         } }
         // Whatever is being made is safe in Drafts before anything else opens.
         if (a.route in Flow.MAKING && !c.state.empty) c.saveDraft { go() } else go()
@@ -158,7 +159,7 @@ import kotlin.math.min
                 if (!quick) {
                     Home(f, today); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
-                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f); EditPage(f) { save = it }; FilePage(f); TalkPage(f)
+                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {
                         PadPage(st, pad, if (st.dawn) "Good to see you" else pad.say ?: "Enter your PIN", { it.s == "lock" && !it.dawn && it.keypad }, "lock")
                         Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: "Rosit is locked", 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }

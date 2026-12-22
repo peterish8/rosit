@@ -76,6 +76,14 @@ object NightCall {
         arm(context, at)
     }
 
+    private const val PROOF = "proof"
+    private fun proofs(context: Context) = context.getSharedPreferences("night_call", Context.MODE_PRIVATE)
+    /** True once for the Answer button of the last call. The activity is open to other apps, so the link alone is not enough. */
+    fun placed(context: Context, intent: Intent): Boolean {
+        val wanted = proofs(context).getString(PROOF, null) ?: return false
+        return (intent.getStringExtra(PROOF) == wanted).also { if (it) proofs(context).edit().remove(PROOF).apply() }
+    }
+
     fun answered(context: Context) { hush(context); plan(context, skipToday = true) }
     fun hush(context: Context) = NotificationManagerCompat.from(context).cancel(NOTE)
 
@@ -101,8 +109,9 @@ object NightCall {
             setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
             enableVibration(true); vibrationPattern = longArrayOf(0, 500, 300, 500, 1_400, 500, 300, 500)
         })
+        val proof = java.util.UUID.randomUUID().toString(); proofs(context).edit().putString(PROOF, proof).apply()
         val face = PendingIntent.getActivity(context, 2, open(context, "ring"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val answer = PendingIntent.getActivity(context, 3, open(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val answer = PendingIntent.getActivity(context, 3, open(context).putExtra(PROOF, proof), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val again = PendingIntent.getBroadcast(context, 4, Intent(context, NightCallReceiver::class.java).setAction(AGAIN), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ph_heart).setContentTitle("How was today?").setContentText("Your nightly call")
             .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX).setSound(sound)
@@ -112,7 +121,7 @@ object NightCall {
         try { NotificationManagerCompat.from(context).notify(NOTE, note.build()) } catch (_: SecurityException) { }
     }
 
-    /** "ring" shows the incoming call, "call" goes straight to talking. The screens for both are still to be built. */
+    /** "ring" shows the incoming call, "call" goes straight to talking. */
     fun open(context: Context, screen: String = "call"): Intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse("rosit://$screen"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 

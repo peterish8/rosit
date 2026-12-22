@@ -220,3 +220,30 @@ class MotionScreensTest : Screens() {
     }
     @Test fun settings() { open(); go("settings"); film("m-settings"); run(2.0); go("calltime"); film("m-call") }
 }
+
+/** What an unlocked phone in someone else's hand, or another app, must not be able to do. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
+class GuardScreensTest : Screens() {
+    @Test fun phoneLockHasToAgreeBeforeTheLockComesOff() {
+        var answer: ((String) -> Unit)? = null
+        gate = Gate(false, false, { answer = it }, {}, {})
+        open()
+        rule.runOnUiThread { st.a.set { it.copy(appLockEnabled = true, useRositPin = false) } }; wait { st.a.settings?.appLockEnabled == true }
+        go("pin"); run(2.0)
+        assertTrue(answer != null)
+        repeat(2) { "1234".forEach { tap("$it") } }; run(1.0)
+        assertTrue(st.a.settings!!.appLockEnabled); assertEquals("pin", st.a.route)
+        rule.runOnUiThread { answer!!("Cancelled") }; run(1.0)
+        assertTrue(st.a.settings!!.appLockEnabled)
+        go("pin"); run(2.0); rule.runOnUiThread { answer!!("") }; wait { st.a.settings?.appLockEnabled == false }
+    }
+    @Test fun onlyRositsOwnCallCanStartListening() {
+        assertEquals(false, NightCall.placed(app, NightCall.open(app)))
+        app.getSharedPreferences("night_call", 0).edit().putString("proof", "right").commit()
+        assertEquals(false, NightCall.placed(app, NightCall.open(app)))
+        assertEquals(false, NightCall.placed(app, NightCall.open(app).putExtra("proof", "wrong")))
+        assertTrue(NightCall.placed(app, NightCall.open(app).putExtra("proof", "right")))
+        assertEquals(false, NightCall.placed(app, NightCall.open(app).putExtra("proof", "right")))
+    }
+}
