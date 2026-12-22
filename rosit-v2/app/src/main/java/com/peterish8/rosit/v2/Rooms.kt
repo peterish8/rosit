@@ -1,0 +1,362 @@
+package com.peterish8.rosit.v2
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.peterish8.rosit.BuildConfig
+import com.peterish8.rosit.data.EncryptedBackup
+import com.peterish8.rosit.data.PinResult
+import com.peterish8.rosit.data.RestoreMode
+import com.peterish8.rosit.data.RositData
+import com.peterish8.rosit.data.RositPinStore
+import com.peterish8.rosit.features.sharing.SharedAccount
+import com.peterish8.rosit.features.updates.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+
+/* ---------- the PIN ---------- */
+/** Takes digits and says when they are right. [length] is how long the PIN is, when Rosit has learnt it. */
+@Stable internal class Pad(private val scope: CoroutineScope, private val st: Stage, private val length: () -> Int, private val check: suspend (String) -> PinResult, private val right: (String) -> Unit) {
+    var digits by mutableStateOf(""); private set
+    var say by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false); private set
+    var shake = -9.0; private set
+    val spots get() = if (length() in 4..6) length() else max(4, digits.length)
+    val asks get() = length() !in 4..6 && digits.length >= 4 && !busy
+    fun clear() { digits = ""; st.pin = 0; say = null; busy = false }
+    fun key(d: Char) {
+        if (busy || digits.length >= 6) return
+        say = null; digits += d; st.pin = digits.length
+        if (digits.length == (length().takeIf { it in 4..6 } ?: 6)) send()
+    }
+    fun delete() { if (!busy) { digits = digits.dropLast(1); st.pin = digits.length } }
+    fun send() {
+        if (busy || digits.length < 4) return
+        busy = true; val pin = digits
+        scope.launch {
+            val answer = runCatching { check(pin) }.getOrElse { if (it is CancellationException) throw it; PinResult.Unavailable }
+            when (answer) {
+                PinResult.Approved -> { right(pin); busy = false }
+                PinResult.Incorrect -> wrong("That is not it. Try again")
+                is PinResult.Wait -> wrong("Too many tries. Wait ${if (answer.seconds >= 60) "${(answer.seconds + 59) / 60} min" else "${answer.seconds} s"}")
+                PinResult.Unavailable -> wrong("The PIN could not be checked on this phone")
+            }
+        }
+    }
+    fun wrong(text: String) { shake = st.m.t; say = text; digits = ""; st.pin = 0; busy = false }
+}
+
+@Composable internal fun PadPage(st: Stage, pad: Pad, title: String, on: (Stage) -> Boolean, id: String, help: String? = null) {
+    val m = st.m; val dy = st.dy
+    Kid(st, "$id-title", 0, Modifier.at(24f, 92f).width(342.dp), on = { on(it) || id == "lock" && it.s == "lock" && it.dawn }) { T(title, 27f, 36f, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive }, track = -.02f, align = TextAlign.Center, lines = 2, most = 1.15f) }
+    Kid(st, "$id-shade", 0, Modifier.at(0f, 380f + dy).box(390f, 464f + st.foot), on = on) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(4, 8, 23, 0), .14f to Color(4, 8, 23, 128), 1f to Color(4, 8, 23, 168)))) }
+    Kid(st, "$id-dots", 1, Modifier.at(0f, 150f).width(390.dp), on = { on(it) || id == "lock" && it.s == "lock" && it.dawn && it.keypad }) {
+        Row(Modifier.align(Alignment.Center).semantics { contentDescription = "${pad.digits.length} digits entered" }.graphicsLayer { m.beat; val u = (m.t - pad.shake).toFloat(); translationX = if (u < .5f && !st.still) kotlin.math.sin(u * 38) * 12 * exp(-u * 6) * density else 0f }, Arrangement.spacedBy(20.dp)) {
+            for (i in 0 until pad.spots) { val u by animateFloatAsState(if (i < pad.digits.length || st.dawn) 1f else 0f, tween(if (st.still) 0 else 180), label = "dot"); Box(Modifier.size(13.dp).graphicsLayer { alpha = .34f + .66f * u; scaleX = .72f + .28f * u; scaleY = scaleX }.background(Color.White, CircleShape)) }
+        }
+    }
+    if (help != null) Kid(st, "$id-help", 2, Modifier.at(36f, 184f).width(318.dp), on = on) { T(help, 16f, 24f, Modifier.fillMaxWidth(), weight = 400, color = SOFT, align = TextAlign.Center, most = 1.2f) }
+    Kid(st, "$id-keys", 2, Modifier.at(33f, 424f + dy), on = on) { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        for (row in listOf("123", "456", "789", " 0<")) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { for (k in row) when (k) {
+            ' ' -> if (pad.asks) Tap("Done", { pad.send() }, Modifier.box(96f, 76f), RoundedCornerShape(38.dp)) { Glyph(Icon.Check, 32f) } else Box(Modifier.box(96f, 76f))
+            '<' -> Tap("Delete last digit", { pad.delete() }, Modifier.box(96f, 76f).graphicsLayer { alpha = if (pad.digits.isEmpty()) 0f else 1f }, RoundedCornerShape(38.dp), enabled = pad.digits.isNotEmpty()) { Glyph(Icon.Delete, 30f) }
+            else -> Tap("$k", { pad.key(k) }, Modifier.box(96f, 76f), RoundedCornerShape(38.dp)) { T("$k", 34f, 44f, weight = 400, most = 1.1f) }
+        } }
+    } }
+}
+
+/** Turning the lock or screenshots on or off always asks for the PIN, in both directions. */
+@Composable fun PrivacyPage(f: Flow) {
+    val st = f.st; val a = f.a; val context = LocalContext.current; val scope = rememberCoroutineScope(); val store = remember { RositPinStore(context) }
+    val on = { s: Stage -> s.s == "privacy" }; val route = held(st.s == "privacy", a.route); val settings = a.settings ?: return
+    val fresh = remember(route, st.s) { !store.isConfigured() }; val change = route == "pin/change"
+    var step by remember(route, st.s) { mutableIntStateOf(0) }; var first by remember(route, st.s) { mutableStateOf("") }; var old by remember(route, st.s) { mutableStateOf("") }
+    val making = fresh || change && step > 0
+    fun finish(length: Int) {
+        V2Store.update(context) { it.copy(pinLength = length) }
+        when { change -> a.say("Your PIN is changed"); route == "screenshots" -> a.set { it.copy(screenshotsAllowed = !settings.screenshotsAllowed) }
+            else -> a.set { it.copy(appLockEnabled = !settings.appLockEnabled, useRositPin = if (settings.appLockEnabled) it.useRositPin else true) } }
+        a.back()
+    }
+    val pad = remember(route, st.s) { Pad(scope, st, { if (making) (if (first.isEmpty()) 0 else first.length) else V2Store.now(context).pinLength }, { pin ->
+        if (!making) store.verify(pin) else if (first.isEmpty()) PinResult.Approved else if (pin != first) PinResult.Incorrect else if (change) store.change(old, pin) else store.create(pin) }) { pin -> Unit.also { padRight?.invoke(pin) } } }
+    padRight = { pin -> when { !making && change -> { old = pin; step = 1; pad.clear() }; !making -> finish(pin.length); first.isEmpty() -> { first = pin; pad.clear() }; else -> finish(pin.length) } }
+    LaunchedEffect(st.s, route) { if (st.s == "privacy") { st.pin = 0 } }
+    LaunchedEffect(pad.say) { if (pad.say != null && making && first.isNotEmpty()) { first = ""; pad.say = "Those were not the same. Choose again" } }
+    val title = pad.say ?: when { making && first.isEmpty() -> if (change) "Choose a new PIN" else "Choose a PIN"; making -> "And once more"; else -> "Enter your PIN" }
+    val help = when { making && first.isEmpty() -> "Four to six digits, only for Rosit. It can not be looked up if you forget it."; making -> null; change -> "The one you use now."
+        route == "screenshots" -> if (settings.screenshotsAllowed) "To block screenshots again." else "To allow screenshots of what is open in Rosit."; else -> if (settings.appLockEnabled) "To open Rosit without a PIN from now on." else "To lock Rosit whenever the screen goes off." }
+    Kid(st, "v-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
+    PadPage(st, pad, title, on, "v", help)
+}
+private var padRight: ((String) -> Unit)? = null
+
+/* ---------- settings ---------- */
+@Composable fun SettingsPage(f: Flow, prefs: V2Prefs, updates: Updates, lock: () -> Unit) {
+    val st = f.st; val a = f.a; val m = st.m; val context = LocalContext.current; val on = { s: Stage -> s.s == "settings" }; val settings = a.settings ?: return
+    Kid(st, "x-top", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() }; T("Settings", 24f, 48f, Modifier.at(80f, 50f), track = -.02f, most = 1.1f)
+        val seen = settings.appLockEnabled; if (seen) Round(Icon.Lock, "Lock now", 326f, onClick = lock) }
+    Kid(st, "x-sky", 1, Modifier.at(30f, 100f), on = on) {
+        T("Drag across the sky", 17f, 24f, Modifier.at(-6f, 6f), weight = 500, most = 1.2f)
+        val slide = hourToSlide(st.dragging ?: st.hour())
+        fun keep(h: Float) { V2Store.update(context) { it.copy(light = -1, hour = h) }; st.prefs = V2Store.now(context); st.dragging = null }
+        Box(Modifier.at(0f, 40f).box(330f, 216f).semantics { contentDescription = "Light of the app, morning to night"; stateDescription = clock((st.hour() * 60).toInt()); progressBarRangeInfo = ProgressBarRangeInfo(slide, 0f..1f); setProgress { keep(slideToHour(it.coerceIn(0f, 1f))); true } }
+            .pointerInput(LocalLive.current) { awaitEachGesture {
+                val down = awaitFirstDown(); fun put(x: Float) { st.dragging = slideToHour((x / size.width).coerceIn(0f, .999f)) }
+                put(down.position.x); down.consume(); horizontalDrag(down.id) { put(it.position.x); it.consume() }; st.dragging?.let(::keep)
+            } })
+    }
+    val h = st.dragging ?: prefs.hour; val light = if (prefs.light >= 0 && st.dragging == null) prefs.light else if (h > 19.4f || h < 4.5f) 4 else if (h < 9) 1 else if (h > 16.4f) 3 else if (h > 10.5f && h < 14.5f) 2 else -1
+    Kid(st, "x-light", 2, Modifier.at(26f, 360f), on = on) { Row(Modifier.background(Color(5, 9, 30, 158), RoundedCornerShape(26.dp)).padding(horizontal = 4.dp, vertical = 2.dp)) {
+        listOf("Now" to 54f, "Morning" to 80f, "Noon" to 58f, "Evening" to 78f, "Night" to 60f).forEachIndexed { i, (name, w) ->
+            val chosen = i == light; val fill by animateColorAsState(if (chosen) Color.White else Color.Transparent, tween(if (st.still) 0 else 300), label = "light"); val ink by animateColorAsState(if (chosen) NIGHT_INK else Color.White, tween(if (st.still) 0 else 300), label = "light ink")
+            Tap(null, { V2Store.update(context) { it.copy(light = i) } }, Modifier.box(w, 48f), give = false, chosen = chosen) { Box(Modifier.box(w, 44f).background(fill, RoundedCornerShape(22.dp)), Alignment.Center) { T(name, 16f, 22f, color = ink, lines = 1, most = 1.05f) } }
+        }
+    } }
+    Kid(st, "x-list", 2, Modifier.at(0f, 424f).box(390f, st.h + st.foot - 424), on = on) { Column(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)).verticalScroll(st.scroll("settings")).padding(start = 24.dp, end = 24.dp, top = 28.dp)) {
+        var energy by remember { mutableFloatStateOf(prefs.movement) }; var holding by remember { mutableStateOf(false) }; val quiet = settings.reducedMotionOverride == true
+        val shown = if (quiet) 0f else energy; val word = (shown * 100).let { if (it < 3) "Still" else if (it < 38) "Barely" else if (it < 68) "Gentle" else if (it < 88) "Lively" else "Windy" }
+        fun put(v: Float) { energy = v; st.prefs = st.prefs.copy(movement = v); if (quiet && v > .02f) a.set { it.copy(reducedMotionOverride = false) } }
+        fun keep() { V2Store.update(context) { it.copy(movement = energy) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { T("Movement", 18f, 26f); T(word, 18f, 26f, color = Color(0xFFC9BCC7)) }
+        val grow by animateFloatAsState(if (holding) 1.14f else 1f, tween(if (st.still) 0 else 150), label = "thumb")
+        Canvas(Modifier.padding(top = 4.dp).box(342f, 48f).semantics { contentDescription = "How much the sky and water move"; stateDescription = word; progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f); setProgress { put(it.coerceIn(0f, 1f)); keep(); true } }
+            .pointerInput(quiet) { awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false); val x0 = down.position; var mine = false; fun at(x: Float) = put(((x / density - 14) / 314).coerceIn(0f, 1f))
+                while (true) { val e = awaitPointerEvent(); val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!mine && !c.isConsumed && kotlin.math.abs(c.position.x - x0.x) > 4 * density && kotlin.math.abs(c.position.x - x0.x) > kotlin.math.abs(c.position.y - x0.y)) { mine = true; holding = true }
+                    if (c.isConsumed && !mine) break
+                    if (c.changedToUp()) { if (!mine) at(c.position.x); c.consume(); break }
+                    if (mine) { at(c.position.x); c.consume() } }
+                holding = false; keep()
+            } }) {
+            val d = density; val x = 14 + 314 * shown; drawRoundRect(Color.White.copy(alpha = .2f), Offset(0f, 21 * d), Size(size.width, 6 * d), CornerRadius(3 * d)); drawRoundRect(Color.White, Offset(0f, 21 * d), Size(x * d, 6 * d), CornerRadius(3 * d))
+            drawCircle(Color.Black.copy(alpha = .25f), 15 * grow * d, Offset(x * d, 25.5f * d)); drawCircle(Color.White, 14 * grow * d, Offset(x * d, 24 * d))
+        }
+        T("Letters sound like", 18f, 26f, Modifier.padding(top = 18.dp))
+        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) { listOf("A diary", "A text", "Just facts").forEachIndexed { i, n -> Chip(n, prefs.voice == i, off = Color.White.copy(alpha = .14f)) { V2Store.update(context) { it.copy(voice = i) } } } }
+        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height((48 * min(LocalText.current, 1.3f)).dp)) { SAMPLE.forEachIndexed { i, text -> val u by animateFloatAsState(if (prefs.voice == i) 1f else 0f, tween(if (st.still) 0 else 300), label = "sample")
+            if (u > 0f) T(text, 16f, 24f, Modifier.graphicsLayer { alpha = u; translationY = (if (i < prefs.voice) -8 else 8) * (1 - u) * density }, color = Color(0xFFC9BCC7), lines = 2) } }
+        Box(Modifier.height(8.dp))
+        Entry("Nightly call", NightCall.nextText(prefs)) { a.go("nightly") }
+        Entry("Open with a PIN", switch = settings.appLockEnabled) { a.go("pin") }
+        Entry(if (updates.offer != null) "Update to ${updates.offer?.version}" else "App updates", updates.value) { updates.press(context) }
+        updates.line?.let { T(it, 16f, 24f, Modifier.padding(bottom = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = Color(0xFFC9BCC7), most = 1.5f) }
+        if (updates.busy && updates.percent >= 0) Box(Modifier.padding(bottom = 14.dp).fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = .2f), RoundedCornerShape(3.dp))) { Box(Modifier.fillMaxWidth(updates.percent / 100f).height(6.dp).background(Color.White, RoundedCornerShape(3.dp))) }
+        Entry("How letters are written") { a.go("words") }
+        Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
+        Entry("Shared buckets") { a.go("shared") }
+        Entry("Backup and restore") { a.go("backup") }
+        Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
+        Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
+        Entry("Allow screenshots", switch = settings.screenshotsAllowed) { a.go("screenshots") }
+        if (settings.appLockEnabled && settings.useRositPin) Entry("Change your PIN") { a.go("pin/change") }
+        Box(Modifier.height((40 + st.foot).dp))
+    } }
+}
+private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home.", "the auto uncle took the long way and nobody complained", "Auto home by the long route. Two extra laps.")
+
+/** Finds, downloads, checks and opens the next Rosit. It keeps going while other screens are open. */
+@Stable class Updates(private val scope: CoroutineScope) {
+    var offer by mutableStateOf<Upgrade?>(null); private set
+    var line by mutableStateOf<String?>(null); private set
+    var busy by mutableStateOf(false); private set
+    var percent by mutableIntStateOf(-1); private set
+    private var ready by mutableStateOf(false)
+    val value get() = when { busy && percent >= 0 -> "$percent%"; busy -> "Looking"; ready -> "Install"; offer != null -> "Download"; else -> BuildConfig.VERSION_NAME }
+    private fun work(failed: String, run: suspend () -> Unit) { if (busy) return; busy = true; percent = -1; scope.launch { try { run() } catch (e: CancellationException) { throw e } catch (e: UpgradeProblem) { ready = false; line = e.message } catch (_: Exception) { ready = false; line = failed } finally { busy = false; percent = -1 } } }
+    fun press(context: Context) {
+        val app = context.applicationContext; val code = BuildConfig.VERSION_CODE.toLong(); val file = upgradeFile(app); val next = offer
+        if (next == null) { line = null; work("GitHub could not be reached. Check your connection, then try again.") {
+            val found = withContext(Dispatchers.IO) { fetchUpgrade().getOrThrow() }
+            if (!isNewer(found, code, BuildConfig.VERSION_NAME)) line = "You have the newest Rosit." else if (BuildConfig.DEBUG) line = "${found.version} is out. This is a test copy, so it stays as it is."
+            else { offer = found; line = listOfNotNull(found.sizeBytes?.let(::formatSize), notesLines(found.notes).take(4).joinToString("\n").ifBlank { null }).joinToString("\n") }
+        }; return }
+        work("The update could not be checked, so nothing was installed. Try again.") {
+            if (!ready) { if (next.checksumUrl == null) throw UpgradeProblem.ChecksumUnavailable; percent = 0; withContext(Dispatchers.IO) { download(next, file) { p -> withContext(Dispatchers.Main) { percent = p } } } }
+            when (val verdict = withContext(Dispatchers.IO) { apkVerdict(app, file, code) }) {
+                is ApkVerdict.Refused -> throw verdict.problem
+                ApkVerdict.Ready -> { ready = true
+                    if (!canInstall(context)) { line = "Allow installs from Rosit, come back, then tap Install."; openInstallSettings(context) } else { line = "Checked and signed. Your memories stay where they are."; if (!openInstaller(context, file)) throw UpgradeProblem.InstallerUnavailable } }
+            }
+        }
+    }
+}
+
+/* ---------- pages on the night sheet ---------- */
+@Composable private fun Sheet(st: Stage, name: String, title: String, top: Float = 138f, back: () -> Unit, content: @Composable (Float) -> Unit) {
+    val on = { s: Stage -> s.s == name }; val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
+    Kid(st, "$name-top", 0, on = on) { Round(Icon.Back, "Back", 16f, onClick = back); T(title, 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
+    Kid(st, "$name-body", 1, Modifier.at(0f, top).box(390f, max(120f, st.h + st.foot - top - keys)), on = on) { content(top) }
+}
+
+/** Drafts, search and the bin: photos travel into these rows like everywhere else. */
+@Composable fun ListPages(f: Flow) {
+    val st = f.st; val a = f.a; val lib = a.library
+    @Composable fun Rows(name: String, n: Int, top: Float, empty: String, row: @Composable (Int) -> Unit) = Box(Modifier.fillMaxSize().verticalScroll(st.scroll(name))) { Box(Modifier.width(390.dp).height((st.rowTop(name) - top + 76 * n + 60 + st.foot).dp)) {
+        if (n == 0) T(empty, 22f, 30f, Modifier.at(36f, st.rowTop(name) - top + 6).width(318.dp), color = DIM, track = -.015f)
+        for (i in 0 until n) Box(Modifier.at(28f, st.rowTop(name) - top + 76 * i - 4).box(334f, 68f)) { row(i) }
+    } }
+    Sheet(st, "drafts", "Drafts", back = { a.back() }) { top -> Rows("drafts", lib.drafts.size, top, "Whatever you leave unfinished waits here.") { i -> val d = lib.drafts[i]
+        val title = d.draft.title ?: d.draft.story?.lineSequence()?.firstOrNull() ?: d.draft.transcript?.let(::plainTitle)?.ifBlank { null } ?: "Not named yet"
+        val state = when (d.job?.state) { LetterJobs.WORKING -> "The letter is being written"; else -> whenText(java.time.Instant.ofEpochMilli(d.updatedAt).atZone(java.time.ZoneId.systemDefault())) }
+        Tap(null, { f.open(d.draft.id) }, Modifier.box(280f, 68f), RoundedCornerShape(20.dp), align = Alignment.CenterStart) { Column(Modifier.padding(start = 74.dp)) { T(title, 18f, 24f, lines = 1, most = 1.2f); T(state, 15f, 20f, color = NIGHT_META, lines = 1, most = 1.2f) } }
+        Tap("Remove this draft", { a.dropDraft(d) }, Modifier.at(284f, 10f).box(48f, 48f)) { Glyph(Icon.Trash, 22f, NIGHT_META) }
+    } }
+    var sure by remember(st.s) { mutableStateOf<String?>(null) }
+    Sheet(st, "bin", "Bin", back = { a.back() }) { top -> Rows("bin", lib.trash.size, top, "The bin is empty.") { i -> val m = lib.trash[i]
+        val asks = sure == m.id
+        Tap("Put back ${m.title}", { if (asks) sure = null else a.restore(m) }, Modifier.box(230f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(if (asks) "Gone for good?" else "Tap to put it back", 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) }
+        if (asks) Tap("Delete ${m.title} for good", { sure = null; a.erase(m) }, Modifier.at(244f, 20f).height(48.dp), RoundedCornerShape(24.dp), Color.White) { T("Delete", 16f, 22f, Modifier.padding(horizontal = 16.dp), color = NIGHT_INK, lines = 1, most = 1.1f) }
+        else Tap("Delete for good", { sure = m.id }, Modifier.at(284f, 10f).box(48f, 48f)) { Glyph(Icon.Trash, 22f, NIGHT_META) }
+    } }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(query, st.s == "search", lib.memories) { if (st.s == "search") { if (query.isBlank()) st.found = lib.memories.take(40) else { delay(160); st.found = runCatching { a.find(query.trim()) }.getOrDefault(emptyList()) + lib.memories.filter { it.title.contains(query.trim(), true) || it.letter.contains(query.trim(), true) }; st.found = st.found.distinctBy { it.id } } } }
+    Sheet(st, "search", "Search", 206f, { a.back() }) { top -> Rows("search", st.found.size, top, if (query.isBlank()) "Nothing kept yet." else "Nothing with those words.") { i -> val m = st.found[i]
+        Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.box(334f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(whenText(m.at), 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) } } }
+    Kid(st, "search-field", 1, Modifier.at(36f, 140f).box(318f, 52f), on = { it.s == "search" }) { Row(Modifier.fillMaxSize().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Glyph(Icon.Search, 20f, NIGHT_META); Write(query, { query = it.take(80) }, "A word you remember", Modifier.weight(1f), 18f, 26f, single = true); if (query.isNotEmpty()) Tap("Clear", { query = "" }, Modifier.size(48.dp)) { Glyph(Icon.Close, 18f, NIGHT_META) } } }
+}
+
+@Composable fun EditPage(f: Flow, save: (() -> Unit) -> Unit) {
+    val st = f.st; val a = f.a; val m = held(st.s == "edit", st.mem(st.id)); val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+    var title by remember(m?.id) { mutableStateOf(m?.title.orEmpty()) }; var letter by remember(m?.id) { mutableStateOf(m?.letter.orEmpty()) }
+    save { if (m != null) a.edit(m, title, letter) { if (a.route == "edit/${m.id}") a.back() } }
+    val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
+    val changed = m != null && (title != m.title || letter != m.letter)
+    fun leave() { val t = title; val l = letter; a.back(); if (changed) a.say("Left as it was", "Keep the change") { a.edit(m!!, t, l) { } } }
+    BackHandler(st.s == "edit" && changed) { leave() }
+    Sheet(st, "edit", "Change it", back = ::leave) { top -> Column(Modifier.padding(horizontal = 36.dp)) {
+        Write(title, { title = it.replace("\n", " ").take(120) }, "Give it a name", Modifier.fillMaxWidth(), fits(title), 42f, 600, single = true, track = -.02f, options = sentence)
+        Write(letter, { letter = it }, "Dear Diary,", Modifier.padding(top = 10.dp).width(318.dp).height(max(90f, if (keys > 0) st.h + st.foot - keys - top - 70 else 520f + st.dy - 60).dp), options = sentence)
+    } }
+    Kid(st, "e-low", 3, Modifier.at(20f, 676f + st.dy), on = { it.s == "edit" && keys == 0f && m != null }) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tap(null, { a.go("file/${m!!.id}") }, Modifier.at(16f, 0f).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(m?.buckets?.firstOrNull()?.name?.take(20) ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } } }
+    Kid(st, "e-bin", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "edit" && m != null }) { Tap(null, { a.trash(m!!); a.reset() }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("To the bin", 18f, 26f, lines = 1, most = 1f) } }
+}
+
+/** Where the words go. Everything on the phone first; anything online only when it has been switched on here. */
+@Composable fun WordsPage(f: Flow, prefs: V2Prefs) {
+    val st = f.st; val a = f.a; val context = LocalContext.current; val scope = rememberCoroutineScope()
+    Sheet(st, "words", "How letters are written", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("words")).padding(horizontal = 36.dp)) {
+        @Composable fun Say(text: String) = T(text, 16f, 24f, Modifier.padding(bottom = 14.dp), weight = 500, color = NIGHT_META, most = 1.6f)
+        var speech by remember { mutableStateOf(SpeechPack.State.Checking) }; var got by remember { mutableStateOf("") }
+        LaunchedEffect(st.s) { if (st.s == "words") SpeechPack.check(context) { speech = it } }
+        fun name(state: String) = when (state) { "Checking" -> "Looking"; "Missing" -> "Not on this phone"; "CanDownload" -> "Download"; "Downloading" -> "On its way"; else -> "Ready" }
+        Box(Modifier.height(8.dp))
+        Entry("Hearing you", got.ifEmpty { name(speech.name) }, arrow = false, enabled = speech == SpeechPack.State.CanDownload) { speech = SpeechPack.State.Downloading
+            runCatching { SpeechPack.download(context, { got = if (it < 0) "Soon" else "$it%" }) { got = ""; SpeechPack.check(context) { s -> speech = s } } }.onFailure { got = ""; speech = SpeechPack.State.CanDownload } }
+        Say("Turns your voice into words on this phone. Without it your voice is still kept.")
+        var model by remember { mutableStateOf(PhoneModel.State.Checking) }; var part by remember { mutableStateOf("") }
+        LaunchedEffect(st.s) { if (st.s == "words") model = PhoneModel.state() }
+        Entry("Writing on this phone", part.ifEmpty { name(model.name) }, arrow = false, enabled = model == PhoneModel.State.CanDownload) { scope.launch { model = PhoneModel.State.Downloading; try { PhoneModel.download().collect { part = "${(it * 100).toInt()}%" } } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The download stopped. Try again.") } finally { part = "" }; model = PhoneModel.state() } }
+        Say("Only some phones can. When none of these can write, the letter is your own words, tidied.")
+        val signed = remember(st.s) { SharedAccount(context).currentUser != null }
+        Entry("Write online when this phone can’t", switch = prefs.online, ink = NIGHT_INK) { if (!prefs.online && !signed) a.say("Sign in under Shared buckets first", "Open") { a.go("shared") } else V2Store.update(context) { it.copy(online = !it.online, helpers = if (it.online) false else it.helpers) } }
+        Say("Sends only the words of that letter to Cloudflare. Never your photos or your voice. Nothing is stored there.")
+        Entry("Let others help if that fails", switch = prefs.helpers, ink = NIGHT_INK, enabled = prefs.online) { V2Store.update(context) { it.copy(helpers = !it.helpers) } }
+        Say("The same words may then go to Groq, or to a model through OpenRouter.")
+        Box(Modifier.height((40 + st.foot).dp))
+    } }
+}
+
+@Composable fun BackupPage(f: Flow) {
+    val st = f.st; val a = f.a; val context = LocalContext.current; val scope = rememberCoroutineScope()
+    var password by remember(st.s) { mutableStateOf("") }; var busy by remember { mutableStateOf("") }
+    fun transfer(uri: android.net.Uri?, restore: Boolean) {
+        if (uri == null || busy.isNotEmpty()) return
+        busy = if (restore) "Bringing your memories back…" else "Packing your memories…"; val key = password.toCharArray(); password = ""
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val pack = EncryptedBackup(context, RositData.database(context)); val file = File.createTempFile("archive", ".rosit", context.cacheDir)
+                    try {
+                        if (restore) { checkNotNull(context.contentResolver.openInputStream(uri)).use { input -> file.outputStream().use { input.copyTo(it) } }; pack.restore(file, key, RestoreMode.ADDITIVE) }
+                        else { pack.export(file, key); checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out -> file.inputStream().use { it.copyTo(out) } } }
+                    } finally { file.delete() }
+                }
+                a.reload(); a.say(if (restore) "Your memories are back" else "The backup is saved")
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the file and the free space.") } finally { key.fill(' '); busy = "" }
+        }
+    }
+    val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, false) }
+    val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, true) }
+    BackHandler(busy.isNotEmpty()) { }
+    Sheet(st, "backup", "Backup and restore", back = { if (busy.isEmpty()) a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("backup")).padding(horizontal = 36.dp)) {
+        T(quiet("One locked file with everything in it. *Restoring adds to what is here and removes nothing.*"), 22f, 30f, Modifier.padding(top = 10.dp), track = -.015f)
+        if (busy.isNotEmpty()) T(busy, 18f, 26f, Modifier.padding(top = 28.dp).semantics { liveRegion = LiveRegionMode.Polite }) else {
+            Box(Modifier.padding(top = 24.dp).fillMaxWidth().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 20.dp, vertical = 13.dp)) { Write(password, { password = it }, "A password for the file", Modifier.fillMaxWidth(), 18f, 26f, single = true, secret = true, options = KeyboardOptions(keyboardType = KeyboardType.Password)) }
+            val left = 10 - password.length
+            T(if (left > 0) "At least ten characters. Without it nobody can open the file, not even you." else "Keep it somewhere safe. Nobody can open the file without it.", 16f, 24f, Modifier.padding(top = 10.dp, bottom = 14.dp), weight = 500, color = NIGHT_META, most = 1.5f)
+            Entry("Save a backup", enabled = left <= 0) { write.launch("Rosit.rosit") }; Entry("Restore from a backup", enabled = left <= 0) { read.launch(arrayOf("*/*")) }
+        }
+    } }
+}

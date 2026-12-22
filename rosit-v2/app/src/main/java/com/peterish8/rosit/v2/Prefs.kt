@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Choices that are new in v2. Everything the old app stored stays in its own place, untouched. */
 data class V2Prefs(
+    /** 0 follows the clock, 1 to 4 are the named lights, -1 is the hour below. */
     val light: Int = 0,
+    val hour: Float = 12f,
     val movement: Float = 0.5f,
     val voice: Int = 0,
     val nightly: Boolean = false,
@@ -17,6 +19,10 @@ data class V2Prefs(
     val callAt: Long = 0,
     val again: Boolean = false,
     val pinLength: Int = 0,
+    /** Off until the owner turns it on: a letter's words may then leave the phone to be written. */
+    val online: Boolean = false,
+    /** Also off: other services may be asked when the first one fails. */
+    val helpers: Boolean = false,
 )
 
 object V2Store {
@@ -26,8 +32,8 @@ object V2Store {
     private fun state(context: Context) = flow ?: synchronized(this) {
         flow ?: MutableStateFlow(prefs(context).run {
             val d = V2Prefs()
-            V2Prefs(getInt("light", d.light), getFloat("movement", d.movement), getInt("voice", d.voice), getBoolean("nightly", d.nightly),
-                getInt("from", d.from), getInt("until", d.until), getLong("call_at", 0), getBoolean("again", false), getInt("pin_length", 0))
+            V2Prefs(getInt("light", d.light), getFloat("hour", d.hour), getFloat("movement", d.movement), getInt("voice", d.voice), getBoolean("nightly", d.nightly),
+                getInt("from", d.from), getInt("until", d.until), getLong("call_at", 0), getBoolean("again", false), getInt("pin_length", 0), getBoolean("online", false), getBoolean("helpers", false))
         }).also { flow = it }
     }
 
@@ -38,9 +44,9 @@ object V2Store {
         val next = change(now(context))
         state(context).value = next
         prefs(context).edit {
-            putInt("light", next.light); putFloat("movement", next.movement); putInt("voice", next.voice)
+            putInt("light", next.light); putFloat("hour", next.hour); putFloat("movement", next.movement); putInt("voice", next.voice)
             putBoolean("nightly", next.nightly); putInt("from", next.from); putInt("until", next.until)
-            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength)
+            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength); putBoolean("online", next.online); putBoolean("helpers", next.helpers)
         }
     }
 }

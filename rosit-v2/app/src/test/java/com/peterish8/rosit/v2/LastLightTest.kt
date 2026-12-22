@@ -12,10 +12,12 @@ import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 
 class LastLightTest {
-    @Test fun eveningFadesToNight() {
-        assertEquals(2.5f,phase(19f))
-        assertEquals(3f,phase(23f))
-        assertEquals(0f,phase(8f))
+    @Test fun lightFollowsTheHour() {
+        assertEquals(1f,lightAt(23f,500f,52f).night)
+        assertEquals(0f,lightAt(8f,500f,52f).night)
+        assertEquals(1f,lightAt(12.4f,500f,52f).noon)
+        assertTrue(lightAt(17.5f,500f,52f).glow>0f)
+        for(h in listOf(6f,9f,12.4f,18f,21.5f,2f)) assertEquals(h,slideToHour(hourToSlide(h)),.01f)
     }
     @Test fun callTomorrow() {
         val now=LocalDateTime.parse("2026-12-22T22:29:00")

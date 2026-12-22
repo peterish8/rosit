@@ -1,6 +1,8 @@
 name = "rosit-letters"
 main = "letters.ts"
 compatibility_date = "2026-01-01"
+# Lets request.signal cancel provider calls when the app disconnects.
+compatibility_flags = ["enable_request_signal"]
 workers_dev = true
 preview_urls = false
 
@@ -9,6 +11,11 @@ CONVEX_URL = "https://blessed-mockingbird-316.convex.cloud"
 
 [ai]
 binding = "AI"
+
+[[ratelimits]]
+name = "GATE"
+namespace_id = "826411"
+simple = { limit = 20, period = 60 }
 
 [[ratelimits]]
 name = "LIMIT"

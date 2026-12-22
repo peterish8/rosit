@@ -23,6 +23,10 @@ import com.peterish8.rosit.data.ShareImportCoordinator
 import com.peterish8.rosit.features.keepsakes.KeepsakeRules
 import com.peterish8.rosit.features.keepsakes.KeepsakeStore
 import com.peterish8.rosit.features.keepsakes.exclusionsFor
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -113,8 +117,10 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
 
     private suspend fun read(times: Map<String, Long>, jobs: List<JobEntity>): Library = withContext(Dispatchers.Default) {
         val zone = ZoneId.systemDefault()
+        val records = repo.timeline()
         val files = db.memoryDao().allAssets().associate { it.id to media.file(it.relativePath) }
-        val buckets = repo.buckets()
+        val used = records.flatMap { it.buckets }.groupingBy { it }.eachCount()
+        val buckets = repo.buckets().sortedByDescending { used[it.id] ?: 0 }
         val byId = buckets.associateBy { it.id }
         val tints = db.v2Dao().tints().associate { it.assetId to it.color }
         fun ui(m: MemoryRecord): Mem {
@@ -125,7 +131,6 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
                 m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m)
         }
-        val records = repo.timeline()
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
             DraftCard(d, d.media.firstOrNull { it.mimeType.startsWith("image/") }?.let { media.stagedFile(it.stagingId) }, times[d.id] ?: d.eventDate, jobs.firstOrNull { it.draftId == d.id })
@@ -214,10 +219,11 @@ fun whenText(at: ZonedDateTime, today: LocalDate = LocalDate.now()): String {
 }
 
 fun metaText(m: Mem): String {
-    val where = m.buckets.firstOrNull()?.let { " In ${it.name}." }.orEmpty()
+    val where = m.buckets.firstOrNull()?.let { " In ${it.name}" }.orEmpty()
     val who = m.record.people.map { it.name }
-    val people = when (who.size) { 0 -> ""; 1 -> " With ${who[0]}."; else -> " With ${who.dropLast(1).joinToString(", ")} and ${who.last()}." }
-    return whenText(m.at) + "." + where + people
+    val people = when (who.size) { 0 -> ""; 1 -> "ith ${who[0]}"; else -> "ith ${who.dropLast(1).joinToString(", ")} and ${who.last()}" }
+    val days = ChronoUnit.DAYS.between(m.day, LocalDate.now()); val on = if (days < 2) whenText(m.at) else m.at.format(day(if (m.at.year == LocalDate.now().year) "EEEE d MMMM" else "d MMMM yyyy"))
+    return "$on.$where" + (if (people.isEmpty()) "" else if (where.isEmpty()) " W$people" else ", w$people") + if (where.isEmpty() && people.isEmpty()) "" else "."
 }
 
 internal fun tintOf(file: File): Int {
@@ -225,12 +231,16 @@ internal fun tintOf(file: File): Int {
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0) return DEFAULT_TINT
     val small = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 48) }) ?: return DEFAULT_TINT
-    // The lower half meets the page, so that is where the colour comes from.
-    val strip = Bitmap.createBitmap(small, 0, small.height / 2, small.width, maxOf(1, small.height - small.height / 2))
-    var r = 0L; var g = 0L; var b = 0L
-    val row = IntArray(strip.width * strip.height).also { strip.getPixels(it, 0, strip.width, 0, 0, strip.width, strip.height) }
-    row.forEach { r += it shr 16 and 255; g += it shr 8 and 255; b += it and 255 }
-    val hsv = FloatArray(3)
-    android.graphics.Color.RGBToHSV((r / row.size).toInt(), (g / row.size).toInt(), (b / row.size).toInt(), hsv)
-    return android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], (hsv[1] * 1.15f).coerceIn(0.22f, 0.72f), (hsv[2] * 0.62f).coerceIn(0.17f, 0.30f)))
+    // The strongest colour in the photo rather than its average, which is nearly always mud.
+    val dots = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
+    val hsv = FloatArray(3); var x = 0.0; var y = 0.0; var weight = 0.0; var rich = 0.0
+    for (dot in dots) {
+        android.graphics.Color.colorToHSV(dot, hsv); val w = (hsv[1] * hsv[1] * hsv[2]).toDouble(); val turn = Math.toRadians(hsv[0].toDouble())
+        x += cos(turn) * w; y += sin(turn) * w; weight += w; rich += w * hsv[1]
+    }
+    if (weight < dots.size * .004) return DEFAULT_TINT
+    // Two opposite colours, such as a sunset over water, meet in plum.
+    if (hypot(x, y) < weight * .4) return DEFAULT_TINT
+    val hue = ((Math.toDegrees(atan2(y, x)) + 360) % 360).toFloat()
+    return android.graphics.Color.HSVToColor(floatArrayOf(hue, (rich / weight).toFloat().coerceIn(.42f, .8f), .29f))
 }
