@@ -19,6 +19,7 @@ class PrivateMediaStore(context: Context) {
     private val root = File(context.filesDir, "rosit-media").apply { mkdirs() }.canonicalFile
     private val staging = File(root, "staging").apply { mkdirs() }
     private val media = File(root, "originals").apply { mkdirs() }
+    private val books = File(root, "books")
 
     suspend fun stage(resolver: ContentResolver, uri: Uri, declaredMime: String? = null, maxBytes: Long = DEFAULT_MAX_BYTES): StagedMedia = withContext(Dispatchers.IO) {
         require(uri.scheme == ContentResolver.SCHEME_CONTENT || uri.scheme == ContentResolver.SCHEME_FILE) { "Only local content and file URIs are supported" }
@@ -49,9 +50,11 @@ class PrivateMediaStore(context: Context) {
         } catch (e: Exception) { target.delete(); throw e }
     }
 
-    suspend fun promote(item: StagedMedia): File = withContext(Dispatchers.IO) {
+    suspend fun promote(item: StagedMedia): File = promote(item, media)
+    suspend fun promoteBook(item: StagedMedia): File = promote(item, books)
+    private suspend fun promote(item: StagedMedia, folder: File): File = withContext(Dispatchers.IO) {
         val source = File(staging, "${item.stagingId}.part")
-        val destination = File(media, "${item.sha256}.${extension(item.mimeType)}")
+        val destination = File(folder, "${item.sha256}.${extension(item.mimeType)}")
         if (destination.exists()) {
             require(destination.length() == item.byteCount && sha256(destination) == item.sha256) { "Existing media file is corrupt" }
         } else {
@@ -98,6 +101,11 @@ class PrivateMediaStore(context: Context) {
         media.listFiles()?.filter { it.isFile && relativePath(it) !in referencedPaths }?.forEach { it.delete() }
         val staleBefore = System.currentTimeMillis() - STALE_STAGE_GRACE_MS
         staging.listFiles()?.filter { f -> f.isFile && f.nameWithoutExtension !in retainedStageIds && f.lastModified() < staleBefore }?.forEach { it.delete() }
+    }
+
+    fun tidyBooks(referencedPaths: Set<String>) {
+        val before = System.currentTimeMillis() - STALE_STAGE_GRACE_MS
+        books.listFiles()?.filter { it.isFile && it.lastModified() < before && relativePath(it) !in referencedPaths }?.forEach { it.delete() }
     }
 
     private fun extension(mime: String): String = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"

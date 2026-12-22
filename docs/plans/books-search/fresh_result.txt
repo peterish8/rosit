@@ -1,0 +1,16 @@
+small   fresh all     first 94% top3 98% (n=50)
+        english       first 98% top3 98% (n=46)
+        tanglish      first 50% top3 100% (n=4)
+        gate keeps 100% of right answers, says nothing 50% (n=20)
+        missed: ['the love story where both of them were wrong about each other at first']
+medium  fresh all     first 96% top3 98% (n=50)
+        english       first 98% top3 100% (n=46)
+        tanglish      first 75% top3 75% (n=4)
+        gate keeps 100% of right answers, says nothing 50% (n=20)
+        missed: ['amma maadhiri illa, romba strict apple boss pathi oru book']
+large   fresh all     first 94% top3 96% (n=50)
+        english       first 98% top3 98% (n=46)
+        tanglish      first 50% top3 75% (n=4)
+        gate keeps 100% of right answers, says nothing 55% (n=20)
+        missed: ['the love story where both of them were wrong about each other at first', 'amma maadhiri illa, romba strict apple boss pathi oru book']
+words only, fresh: first 76% top3 92% (n=50)

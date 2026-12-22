@@ -108,7 +108,7 @@ fun withPs(letter: String, ps: String) = listOf(letter.trim(), if (ps.isBlank())
 
 /** Words that make a phrase a sentence rather than a name for it. */
 private val TELLING = setOf("i", "we", "he", "she", "they", "it", "you", "me", "us", "him", "them", "was", "were", "is", "are", "am", "be", "been", "had", "have", "has", "did", "do", "does", "said", "says", "went", "got", "took", "came", "did", "not", "nobody", "there", "that", "this", "which", "who", "when", "then", "because", "if", "would", "could", "will", "can", "complained", "today", "really", "very", "just", "also", "it's", "didn't", "don't", "wasn't", "as", "up", "out", "back", "again", "all")
-private val ENGLISH = setOf("the", "and", "was", "we", "i", "my", "of", "it", "with", "then")
+private val ENGLISH = setOf("the", "and", "was", "we", "i", "my", "of", "it", "with", "then", "for", "from", "to", "our", "her", "his", "this", "that", "during", "every", "after", "before", "were", "had")
 private val OPENS = setOf("the", "our", "my", "her", "his", "one", "two", "three", "four", "a", "an")
 private fun bare(word: String) = word.lowercase().trim { !it.isLetterOrDigit() }
 
@@ -126,7 +126,7 @@ fun echoes(title: String, body: String): Boolean {
 fun ownTitle(text: String): String {
     val clean = text.replace(Regex("""(?i)^dear diary,?\s*"""), "").trim()
     val all = clean.split(Regex("\\s+")).map(::bare)
-    if (all.size < 5 || all.none { it in ENGLISH }) return plainTitle(clean)
+    if (all.size < 5 || all.filter { it in ENGLISH }.toSet().size < 2) return plainTitle(clean)
     var best: List<String>? = null; var top = 1.9f
     clean.split(Regex("""[,.!?…;:]+\s*|\s+(?=(?:and|but|so|because|then|while|until|when)\s)""")).forEachIndexed { part, clause ->
         val words = clause.trim().split(Regex("\\s+")).filter { bare(it).isNotEmpty() }

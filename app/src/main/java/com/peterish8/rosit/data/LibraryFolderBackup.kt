@@ -121,8 +121,7 @@ object LibraryFolderBackup {
     private suspend fun writeBackup(context: Context, tree: Uri, password: CharArray) {
         val temp = File(context.cacheDir, "rosit-folder-backup-${newId()}.enc")
         try {
-            val db = RositData.database(context); val count = db.memoryDao().liveMemories().size
-            EncryptedBackup(context, db).export(temp, password)
+            val count = EncryptedBackup(context, RositData.database(context)).export(temp, password)
             val name = "$BACKUP_PREFIX${System.currentTimeMillis()}$BACKUP_SUFFIX"
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val output = DocumentsContract.createDocument(context.contentResolver, root, "application/octet-stream", name)

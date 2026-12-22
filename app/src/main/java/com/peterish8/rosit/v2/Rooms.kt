@@ -239,6 +239,8 @@ private var padRight: ((String) -> Unit)? = null
         Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
         Entry("Backup and restore", LibraryFolderBackup.short(context)) { a.go("backup") }
         Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
+        Entry("Books", switch = prefs.books) { V2Store.update(context) { it.copy(books = !it.books) }; if (!prefs.books) a.say("Swipe the bar at the bottom to the left to find Books") else st.reveal = false }
+        Entry("Search by meaning", com.peterish8.rosit.features.meaning.Meaning.on(context).tier?.title ?: "Off") { a.go("meaning") }
         Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
         Entry("Allow screenshots", switch = settings.screenshotsAllowed) { a.go("screenshots") }
         // The only way to what is shared. It says nothing about what is behind it.
@@ -312,12 +314,15 @@ private var padRight: ((String) -> Unit)? = null
         if (asks) Tap("Delete ${m.title} for good", { sure = null; a.erase(m) }, Modifier.at(244f, 20f).height(48.dp), RoundedCornerShape(24.dp), Color.White) { T("Delete", 16f, 22f, Modifier.padding(horizontal = 16.dp), color = NIGHT_INK, lines = 1, most = 1.1f) }
         else Tap("Delete for good", { sure = m.id }, Modifier.at(284f, 10f).box(48f, 48f)) { Glyph(Icon.Trash, 22f, NIGHT_META) }
     } }
-    var query by remember { mutableStateOf("") }
-    LaunchedEffect(query, st.s == "search", lib.memories) { if (st.s == "search") { if (query.isBlank()) st.found = lib.memories.take(40) else { delay(160); st.found = runCatching { a.find(query.trim()) }.getOrDefault(emptyList()) + lib.memories.filter { it.title.contains(query.trim(), true) || it.letter.contains(query.trim(), true) || it.ps.contains(query.trim(), true) }; st.found = st.found.distinctBy { it.id } } } }
+    var query by remember { mutableStateOf("") }; var close by remember { mutableStateOf(emptySet<String>()) }; var looking by remember { mutableStateOf(false) }
+    val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
+    LaunchedEffect(query, st.s == "search", lib.memories, sense.learned) { if (st.s == "search") { if (query.isBlank()) { st.found = lib.memories.take(40); close = emptySet() } else { delay(160); st.found = runCatching { a.find(query.trim()) }.getOrDefault(emptyList()) + lib.memories.filter { it.title.contains(query.trim(), true) || it.letter.contains(query.trim(), true) || it.ps.contains(query.trim(), true) }; st.found = st.found.distinctBy { it.id }; close = emptySet()
+        // What means the same joins below what has the words, a moment later.
+        if (sense.ready && query.trim().length > 2) { looking = true; try { delay(220); val more = a.near(query.trim()).filter { m -> st.found.none { it.id == m.id } }; close = more.map { it.id }.toSet(); st.found = st.found + more } finally { looking = false } } } } }
     Sheet(st, "search", "Search", 206f, { a.back() }) { top -> Rows("search", st.found.size, top, if (query.isBlank()) "Nothing kept yet." else "Nothing with those words.") { i -> val m = st.found[i]
-        Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.box(334f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(whenText(m.at), 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) } } }
+        Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.box(334f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T((if (m.id in close) "Close in meaning. " else "") + whenText(m.at), 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) } } }
     Kid(st, "search-field", 1, Modifier.at(36f, 140f).box(318f, 52f), on = { it.s == "search" }) { Row(Modifier.fillMaxSize().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Glyph(Icon.Search, 20f, NIGHT_META); Write(query, { query = it.take(80) }, "A word you remember", Modifier.weight(1f), 18f, 26f, single = true); if (query.isNotEmpty()) Tap("Clear", { query = "" }, Modifier.size(48.dp)) { Glyph(Icon.Close, 18f, NIGHT_META) } } }
+        Box(Modifier.graphicsLayer { if (looking && !st.still) { st.m.beat; alpha = .62f + .38f * wave(st.m.t, 5.0) } }) { Glyph(Icon.Search, 20f, NIGHT_META) }; Write(query, { query = it.take(80) }, "A word you remember", Modifier.weight(1f), 18f, 26f, single = true); if (query.isNotEmpty()) Tap("Clear", { query = "" }, Modifier.size(48.dp)) { Glyph(Icon.Close, 18f, NIGHT_META) } } }
 }
 
 @Composable fun EditPage(f: Flow, save: (() -> Unit) -> Unit) {
@@ -412,7 +417,7 @@ private var padRight: ((String) -> Unit)? = null
                         else { pack.export(file, key); checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out -> file.inputStream().use { it.copyTo(out) } } }
                     } finally { file.delete() }
                 }
-                a.reload(); if (restore) LibraryFolderBackup.schedule(context); a.say(if (restore) "Your memories are back" else "The backup is saved")
+                if (restore) a.reloadAll() else a.reload(); if (restore) LibraryFolderBackup.schedule(context); a.say(if (restore) "Your memories are back" else "The backup is saved")
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the file and the free space.") } finally { key.fill(' '); busy = "" }
         }
     }
@@ -425,7 +430,7 @@ private var padRight: ((String) -> Unit)? = null
             try {
                 context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 val holds = withContext(Dispatchers.IO) { LibraryFolderBackup.containsRecoveryCopy(context, tree) }; val mine = LibraryFolderBackup.isOurs(context, tree)
-                if (holds && !mine) { busy = "Bringing your memories back…"; LibraryFolderBackup.restore(context, tree, key); a.reload(); a.say("Your memories are back") }
+                if (holds && !mine) { busy = "Bringing your memories back…"; LibraryFolderBackup.restore(context, tree, key); a.reloadAll(); a.say("Your memories are back") }
                 else { busy = "Making a copy…"; LibraryFolderBackup.configure(context, tree, key); a.say("Rosit now keeps a copy in that folder") }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the folder and the free space.") } finally { key.fill(' '); busy = "" }
         }

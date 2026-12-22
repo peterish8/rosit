@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -142,7 +143,10 @@ private fun DrawScope.units(draw: DrawScope.() -> Unit) = scale(density, density
     Canvas(Modifier.fillMaxSize()) {
         val m = st.m; m.tick; if (st.s == "letter" || st.s == "share") m.beat
         // Anything filling the screen is on top; then by the order of its screen.
-        units { for (z in 3..9) for (p in st.sprites) if ((if (p.f.x > .02f) 8 else p.z) == z) photo(st, p, fade, blank) }
+        units { for (z in 3..9) for (p in st.sprites) if ((if (p.f.x > .02f) 8 else p.z) == z) {
+            // A cover slides under the top of its page, like the words beside it. On its way to another page it is whole.
+            if (p.top > 0 && p.key.startsWith("k:")) clipRect(-400f, min(p.top, p.y.x), 800f, 4000f) { photo(st, p, fade, blank) } else photo(st, p, fade, blank)
+        } }
     }
 }
 
@@ -153,7 +157,7 @@ private fun DrawScope.photo(st: Stage, p: Sprite, fade: Fade, blank: Paint) {
     val w = max(1f, p.w.x); val h = max(1f, p.h.x); val tall = h + (st.h + st.foot - 470 - st.ly) * vw * ff
     val x = p.x.x + st.nudgeX(p.key); val y = p.y.x - st.offset(p.list) - up * (480 + st.ly) + st.nudgeY(p)
     if (y > st.h + 60 || y + tall < -60) return
-    if (p.top > 0) o *= ((y + 24 - p.top) / 24).coerceIn(0f, 1f)
+    if (p.top > 0 && !p.key.startsWith("k:")) o *= ((y + 24 - p.top) / 24).coerceIn(0f, 1f)
     // Round all the way: the corners only melt once the photo is touching the edges of the screen.
     val gap = (maxOf(x, 390 - x - w, p.y.x) / 46).coerceIn(0f, 1f); val melt = 1 - ff + ff * gap * gap * (3 - 2 * gap); val r = min(p.r.x, w / 2).coerceAtLeast(0f) * melt
     val at = if (st.onCard(p.key)) SPOT.also { it[0] = x + w / 2; it[1] = y + tall / 2; it[2] = 1f; it[3] = 1f } else st.drawn(x + w / 2, y + tall / 2, SPOT); o *= at[3] * st.passing(p.key); if (o < .01f) return; val inX = at[0] - w / 2; val inY = at[1] - tall / 2; val size = at[2]
@@ -298,10 +302,10 @@ private val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i * 
     }
 }
 
-@Composable fun NavPill(st: Stage, home: () -> Unit, look: () -> Unit) {
+@Composable fun NavPill(st: Stage, home: () -> Unit, look: () -> Unit, books: () -> Unit) {
     if (!st.m.seen { st.m["nav"] > .01f || st.m.spring("nav").goal > 0f }) return
     val on = st.m.seen { st.m.spring("nav").goal > 0 }
-    Box(Modifier.graphicsLayer { st.m.tick; val n = st.m["nav"]; translationX = 87 * density; translationY = (750 + st.dy + (1 - n) * 40) * density; alpha = n.coerceIn(0f, 1f); scaleX = .9f + .1f * n; scaleY = scaleX }.size(216.dp, 68.dp)
+    Box(Modifier.graphicsLayer { st.m.tick; val n = st.m["nav"]; translationX = (87 - ASIDE * st.m["bk"]) * density; translationY = (750 + st.dy + (1 - n) * 40) * density; alpha = n.coerceIn(0f, 1f); scaleX = .9f + .1f * n; scaleY = scaleX }.size(216.dp, 68.dp).shelfDrag(st, books)
         .drawBehind {
             drawRoundRect(Color(60, 42, 58, 150), cornerRadius = CornerRadius(34 * density)); drawRoundRect(Color.White.copy(alpha = .13f), Offset(density / 2, density / 2), Size(size.width - density, size.height - density), CornerRadius(33.5f * density), Stroke(density))
             st.m.tick; drawCircle(Color.White.copy(alpha = .16f), 26 * density, Offset((38 + st.m["act"] * 140) * density, 34 * density))
@@ -311,10 +315,12 @@ private val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i * 
     }
 }
 
+/** The screens that have the bar. */
+private val BARRED = setOf("home", "all", "days", "buckets", "bucket", "month")
 /** The one white button. It never leaves: it stretches, moves and changes its words. */
-@Composable fun BigButton(st: Stage, name: String, enabled: Boolean, onClick: () -> Unit, labels: List<Triple<String, (Stage) -> Boolean, @Composable () -> Unit>>) {
+@Composable fun BigButton(st: Stage, name: String, enabled: Boolean, onClick: () -> Unit, books: () -> Unit, labels: List<Triple<String, (Stage) -> Boolean, @Composable () -> Unit>>) {
     val m = st.m
-    Box(Modifier.spot(m, { m["bx"] }, { m["by"] }, { max(2f, m["bw"]) }, { max(2f, m["bh"]) }).graphicsLayer { m.tick; if (st.s == "ring") m.beat; alpha = m["bo"].coerceIn(0f, 1f); val s = 1 + st.live * .05f * st.beat; scaleX = s; scaleY = s }) {
+    Box(Modifier.spot(m, { m["bx"] - ASIDE * m["bk"] }, { m["by"] }, { max(2f, m["bw"]) }, { max(2f, m["bh"]) }).then(if (st.s in BARRED) Modifier.shelfDrag(st, books) else Modifier).graphicsLayer { m.tick; if (st.s == "ring") m.beat; alpha = m["bo"].coerceIn(0f, 1f); val s = 1 + st.live * .05f * st.beat; scaleX = s; scaleY = s }) {
         val on = m.seen { m.spring("bo").goal > .5f } && enabled && st.s.isNotEmpty()
         Tap(name, onClick, Modifier.fillMaxSize(), RoundedCornerShape(50), Color.White, give = false, enabled = on) {
             for ((id, shown, what) in labels) key(id) {

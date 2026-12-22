@@ -7,9 +7,9 @@ plugins {
 }
 
 // The release keeps the old app's id, so Android installs it over the old app and the library stays.
-// Its version code must stay above every published build (2.0.1 is 21).
-val appVersionCode = providers.gradleProperty("appVersionCode").orElse("22").get().toInt()
-val appVersionName = providers.gradleProperty("appVersionName").orElse("2.0.2").get()
+// Its version code must stay above every published build (2.0.2 is 22).
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("23").get().toInt()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("2.1.0").get()
 val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).orElse("860094116041-uofjhmji8vndnhdvv4s29rd2k0pq95sn.apps.googleusercontent.com").get()
 val sharedConvexUrl = providers.gradleProperty("sharedConvexUrl").orElse(providers.environmentVariable("SHARED_CONVEX_URL")).orElse("").get()
 val sharedWorkerUrl = providers.gradleProperty("sharedWorkerUrl").orElse(providers.environmentVariable("SHARED_WORKER_URL")).orElse("").get()
@@ -75,10 +75,17 @@ android {
             it.systemProperty("rosit.shots", rootProject.layout.buildDirectory.dir("shots").get().asFile.path)
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             // Pictures to use in the screen tests; without them plain colours stand in.
+            providers.gradleProperty("rosit.models").orNull?.let { models -> it.systemProperty("rosit.models", models) }
             providers.gradleProperty("rosit.photos").orNull?.let { photos -> it.systemProperty("rosit.photos", photos) }
         }
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // The search engine is large. Packed, the update stays small enough to download.
+        jniLibs.useLegacyPackaging = true
+        // Only emulators have this processor, and words still work there.
+        jniLibs.excludes += "lib/x86/libonnxruntime*.so"
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -117,6 +124,8 @@ dependencies {
     implementation(libs.mlkit.labels)
     implementation(libs.mlkit.prompt)
     implementation(libs.mlkit.speech)
+    // Runs the search models on the phone. The models themselves are downloaded only when asked for.
+    implementation(libs.onnxruntime.android)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
@@ -126,6 +135,8 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.work.testing)
     testImplementation(libs.room.testing)
+    // Only where the models are at hand: the same engine on this computer, to compare it with what was measured.
+    if (providers.gradleProperty("rosit.models").isPresent) testImplementation(libs.onnxruntime.jvm)
     debugImplementation(libs.compose.ui.test.manifest)
 }
 

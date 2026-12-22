@@ -128,6 +128,11 @@ import kotlin.math.min
         // Whatever is being made is safe in Drafts before anything else opens.
         if (a.route in Flow.MAKING && !c.state.empty) c.saveDraft { go() } else go()
     }
+    // Reads what is new for finding by meaning, only while Rosit is open and unlocked, and only once a model is here.
+    val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
+    val may = !quick && !locked && sense.ready
+    LaunchedEffect(may, sense.changes, a.library.memories, a.library.loaded, a.library.problem, a.shelf.books, a.shelf.loaded) { if (may) { delay(400); if (a.shelf.loaded) sense.learn("book", a.shelf.books.map { it.entry() }); if (a.library.loaded && a.library.problem == null) sense.learn("memory", a.entries()) } }
+    LaunchedEffect(sense.learned) { if (sense.learned > 0) a.shelf.again() }
     LaunchedEffect(c.state.adding, c.origin.size) { f.settle() }
     if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
@@ -162,24 +167,24 @@ import kotlin.math.min
                 if (!quick) {
                     Home(f, today); Wall(f); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
-                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; BucketPages(f) { save = it }; FilePage(f); TalkPage(f)
+                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {
                         PadPage(st, pad, if (st.dawn) "Good to see you" else pad.say ?: "Enter your PIN", { it.s == "lock" && !it.dawn && it.keypad }, "lock")
                         Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: "Rosit is locked", 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }
                     }
                 }
                 CamPage(f); ReadPage(f)
-                NavPill(st, { a.tab("home") }, { a.tab("days") }); PauseButton(st) { f.pause() }
+                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) ShelfButton(f); PauseButton(st) { f.pause() }
                 val n = st.chosen.size; val call = c.state.call
                 val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (n == 0) "Pick a photo first" else if (n == 1) "Talk about this one" else "Talk about these $n"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
-                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "file" -> "Done"; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
+                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else "Keep it"; "file" -> "Done"; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
                 BigButton(st, name, !(st.s == "pick" && n == 0 && !call) && !(st.s == "read" && c.state.saving) && !st.sent, {
-                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew" -> save(); "file" -> a.back(); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
-                }, remember(pick, add) { labels(c, pick, add) })
-                SurePage(f)
+                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "file" -> a.back(); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
+                }, books, remember(pick, add) { labels(st, c, pick, add) })
                 Ripples(st)
                 NoteBar(st)
+                SurePage(f)
             }
         }
         if (st.s == "shared" && !quick) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, primary = Color.White, onPrimary = NIGHT_INK)) { Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { SharedDoor { a.back() } } } }
@@ -199,17 +204,17 @@ private fun enter(st: Stage, gate: Gate?) {
     SideEffect { if (st.locked && !locked) st.dawn = false; st.locked = locked; val first = !st.m.knows("hr"); st.route(route); st.place(first) }
 }
 
-private fun labels(c: CreateModel, pick: String, add: String): List<Triple<String, (Stage) -> Boolean, @Composable () -> Unit>> {
+private fun labels(st: Stage, c: CreateModel, pick: String, add: String): List<Triple<String, (Stage) -> Boolean, @Composable () -> Unit>> {
     fun on(vararg names: String): (Stage) -> Boolean { val set = names.toSet(); return { it.s in set } }
     @Composable fun Say(text: String) = T(text, 19f, 26f, color = WHITE_INK, lines = 1, most = 1.1f)
     @Composable fun Timed(text: String, ink: Color) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { val sec by remember { derivedStateOf { c.seconds.toInt() } }; Say(text); T("${sec / 60}:${"%02d".format(sec % 60)}", 19f, 26f, weight = 500, color = ink, lines = 1, tabular = true, most = 1.1f) }
     @Composable fun With(icon: androidx.compose.ui.graphics.vector.ImageVector, size: Float, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, size, WHITE_INK); Say(text) }
     return listOf(
-        Triple("plus", on("home", "all", "days", "buckets", "bucket", "month")) { Glyph(Icon.Plus, 28f, WHITE_INK) },
+        Triple("plus", on("home", "all", "days", "buckets", "bucket", "month", "books")) { Glyph(Icon.Plus, 28f, WHITE_INK) },
         Triple("pick", on("pick")) { Say(pick) }, Triple("add", on("add")) { Say(add) },
         Triple("calltime", on("calltime")) { With(Icon.Phone, 24f, "Ring me now") }, Triple("ring", on("ring")) { Glyph(Icon.Phone, 36f, WHITE_INK) },
         Triple("call", on("call")) { Timed("Hang up", Color(0xFF4D5672)) }, Triple("talk", on("talk")) { Timed("Done", Color(0xFF6B4A60)) },
-        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else "Keep it") }, Triple("edit", on("edit", "bucketedit")) { Say("Save") }, Triple("newbucket", on("bucketnew")) { Say("Make this bucket") }, Triple("filed", { s: Stage -> s.s == "file" && s.also }) { Say("Done") }, Triple("lock", on("lock")) { Say("Unlock") },
+        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else "Keep it") }, Triple("edit", on("edit", "bucketedit")) { Say("Save") }, Triple("bookedit", on("bookedit")) { Say(if (st.a.shelf.making?.row?.kept == true) "Save" else "Keep it") }, Triple("newbucket", on("bucketnew")) { Say("Make this bucket") }, Triple("filed", { s: Stage -> s.s == "file" && s.also }) { Say("Done") }, Triple("lock", on("lock")) { Say("Unlock") },
         Triple("share", { s: Stage -> s.s == "share" && !s.sent && !s.solo }) { With(Icon.Share, 22f, "Share") }, Triple("sent", { s: Stage -> s.s == "share" && s.sent }) { Glyph(Icon.Check, 28f, WHITE_INK) })
 }
 

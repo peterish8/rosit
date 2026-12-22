@@ -23,6 +23,7 @@ object Icon {
     val Plus by lazy { line("Plus", "M12 5v14M5 12h14") }
     val Calendar by lazy { line("Calendar", "M7.5 5.5h9.0a3.5 3.5 0 0 1 3.5 3.5v8.0a3.5 3.5 0 0 1 -3.5 3.5h-9.0a3.5 3.5 0 0 1 -3.5 -3.5v-8.0a3.5 3.5 0 0 1 3.5 -3.5z M8.5 3.5v4M15.5 3.5v4M4 11h16") }
     val Bucket by lazy { line("Bucket", "M4.5 8.5h15l-1.7 10.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z M6.5 8.5a5.5 5.5 0 0 1 11 0") }
+    val Book by lazy { line("Book", "M12 6.500C10 5 7 4.500 4 5v13c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500z M12 6.500v13") }
     val Close by lazy { line("Close", "m6 6 12 12M18 6 6 18") }
     val Back by lazy { line("Back", "m14.5 5-7 7 7 7") }
     val Search by lazy { line("Search", "M4.5 11.0a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0z M16 16l4 4") }

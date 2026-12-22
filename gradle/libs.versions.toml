@@ -24,6 +24,7 @@ robolectric = "4.16"
 mlkitLabels = "17.0.9"
 mlkitPrompt = "1.0.0"
 mlkitSpeech = "1.0.0-beta1"
+onnxruntime = "1.27.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -64,6 +65,8 @@ androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "andro
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "testRunner" }
 androidx-test-espresso = { module = "androidx.test.espresso:espresso-core", version.ref = "espresso" }
 
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
+onnxruntime-jvm = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
 mlkit-labels = { module = "com.google.mlkit:image-labeling", version.ref = "mlkitLabels" }
 mlkit-speech = { module = "com.google.mlkit:genai-speech-recognition", version.ref = "mlkitSpeech" }
 mlkit-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitPrompt" }

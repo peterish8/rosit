@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only rendered keepsake exports are shareable, never originals or the database. -->
+<!-- Only rendered keepsake exports and one empty file for the camera to fill are shareable, never originals or the database. -->
 <paths>
     <cache-path name="keepsake_exports" path="keepsake_exports/" />
+    <cache-path name="camera" path="camera/" />
 </paths>

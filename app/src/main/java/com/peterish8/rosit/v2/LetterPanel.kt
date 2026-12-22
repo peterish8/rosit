@@ -160,11 +160,13 @@ private fun said(d: LocalDate) = d.format(day("EE d MMM yyyy"))
 
 /** The year, then the month, then the day, one after the other. */
 @Composable private fun Dials(step: Int, picked: LocalDate, today: LocalDate, still: Boolean, pick: (LocalDate) -> Unit, back: () -> Unit, next: () -> Unit) = Box(Modifier.requiredSize(WIDE.dp, DIAL_TALL.dp)) {
+    // The list of years stays the same while a finger is on it.
+    val first = remember { min(FIRST_YEAR, picked.year) }
     fun put(y: Int, mo: Int, d: Int) { val at = YearMonth.of(y, mo).coerceAtMost(YearMonth.from(today)); pick(at.atDay(d.coerceAtMost(at.lengthOfMonth())).coerceAtMost(today)) }
     Tap(if (step == 0) "Back to the calendar" else "One step back", back, Modifier.at(6f, 6f).box(48f, 48f)) { Glyph(Icon.Back) }
     T(listOf("Which year?", "Which month?", "Which day?")[step], 18f, 26f, Modifier.at(62f, 17f), lines = 1, most = 1.15f)
     Turn(step, still, Modifier.at(0f, 68f)) { s -> when (s) {
-        0 -> Dial("Year", remember(today.year) { (min(FIRST_YEAR, picked.year)..today.year).map(Int::toString) }, picked.year - min(FIRST_YEAR, picked.year), 92f, still) { put(min(FIRST_YEAR, picked.year) + it, picked.monthValue, picked.dayOfMonth) }
+        0 -> Dial("Year", remember(today.year) { (first..today.year).map(Int::toString) }, picked.year - first, 92f, still) { put(first + it, picked.monthValue, picked.dayOfMonth) }
         1 -> Dial("Month", remember(picked.year) { (1..if (picked.year == today.year) today.monthValue else 12).map { Month.of(it).getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()) } }, picked.monthValue - 1, 136f, still) { put(picked.year, it + 1, picked.dayOfMonth) }
         else -> Dial("Day", remember(picked.year, picked.month) { (1..if (YearMonth.from(picked) == YearMonth.from(today)) today.dayOfMonth else picked.lengthOfMonth()).map(Int::toString) }, picked.dayOfMonth - 1, 68f, still) { put(picked.year, picked.monthValue, it + 1) }
     } }

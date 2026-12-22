@@ -73,6 +73,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     var settings by mutableStateOf<RositPreferences?>(null); private set
     var library by mutableStateOf(Library()); private set
     var note by mutableStateOf<Note?>(null); private set
+    val shelf = Shelf(application, viewModelScope, ::say)
     private val refresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var opened = false
 
@@ -104,6 +105,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             }
             runCatching { ShareImportCoordinator(getApplication(), db, repo).resumeStagedImports() }
             runCatching { withContext(Dispatchers.IO) { recoverVoices(getApplication()) } }
+            launch { shelf.load() }
             val v2 = db.v2Dao()
             combine(v2.watchMemoryCount(), v2.watchDrafts(), v2.watchJobs(), refresh.onStart { emit(Unit) }) { _, drafts, jobs, _ -> drafts to jobs }
                 .catch { e -> opened=false; library = library.copy(loaded = true, problem = plainProblem(e)) }
@@ -114,13 +116,16 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
                 }
         }
     }
-    fun reload() { if(opened) refresh.tryEmit(Unit) else { library=Library(); open() } }
+    fun reload() { if(opened) { refresh.tryEmit(Unit); if (!shelf.loaded) viewModelScope.launch { shelf.load() } } else { library=Library(); open() } }
+    /** After a backup came back, books may have come with it. */
+    fun reloadAll() { reload(); viewModelScope.launch { shelf.load() } }
     fun close() { opened = opened && library.loaded }
 
     private suspend fun read(times: Map<String, Long>, jobs: List<JobEntity>): Library = withContext(Dispatchers.Default) {
         val zone = ZoneId.systemDefault(); val since = V2Store.binSince(getApplication())
-        val (over, binned) = repo.trash().partition { m -> m.trashedAt?.let { daysLeft(it, since) == 0 } == true }
-        over.forEach { try { repo.permanentlyDelete(it.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+        val (over, waiting) = repo.trash().partition { m -> m.trashedAt?.let { daysLeft(it, since) == 0 } == true }
+        // One that could not be deleted stays in sight, and is tried again next time.
+        val binned = waiting + over.filter { try { repo.permanentlyDelete(it.id); false } catch (e: CancellationException) { throw e } catch (_: Exception) { true } }
         val records = repo.timeline()
         val files = db.memoryDao().allAssets().associate { it.id to media.file(it.relativePath) }
         val used = records.flatMap { it.buckets }.groupingBy { it }.eachCount()
@@ -200,7 +205,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         val staged = ArrayList<StagedMedia>()
         try {
             uris.take(room).forEach { uri -> val item = media.stage(getApplication<Application>().contentResolver, uri); staged += item; require(item.mimeType.startsWith("image/") && opens(media.stagedFile(item.stagingId))) { "Unsupported media type" } }
-            val fresh = repo.addMedia(id, staged)
+            val fresh = repo.addMedia(id, staged, MOST_PHOTOS)
             if (fresh.isEmpty()) say("Already in this memory")
             else say((if (fresh.size == 1) "One photo added" else "${fresh.size} photos added") + if (uris.size > room) ". A memory holds $MOST_PHOTOS" else "", "Undo") { change("They are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
         } finally { staged.forEach { media.discardStage(it.stagingId) } }
@@ -249,6 +254,12 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         say("Draft removed", "Undo") { change("The draft could not be brought back.") { repo.saveDraft(card.draft) } }
     }
     fun set(change: (RositPreferences) -> RositPreferences) = viewModelScope.launch { runCatching { preferences.update(change) }.onFailure { say("That setting was not saved. Try again.") } }
+    fun entries() = library.memories.map { m -> com.peterish8.rosit.features.meaning.Entry(m.id, m.record.title.orEmpty(), listOf(m.letter, m.ps)) }
+    /** Memories close to what was asked, though the words may be different. Never books. */
+    suspend fun near(query: String): List<Mem> {
+        val answer = com.peterish8.rosit.features.meaning.Sense.of(getApplication()).near("memory", query)?.takeIf { it.close } ?: return emptyList(); val by = library.memories.associateBy { it.id }
+        return answer.all.take(6).filter { it.gate >= answer.least }.mapNotNull { by[it.id] }
+    }
     suspend fun find(query: String): List<Mem> { val ids = repo.search(query).map { it.id }.toSet(); return library.memories.filter { it.id in ids } }
 }
 

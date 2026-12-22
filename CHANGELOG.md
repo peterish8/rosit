@@ -2,7 +2,11 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
-## 2.0.2 (22), not released yet
+## 2.1.0 (23), not released yet
+
+- Books, if you want them: turn them on in Settings, then swipe the bar at the bottom to the left. Take a photo of a book and say or write what it said and what you felt. Books stay apart from your memories, and are in your backup too.
+- Search by meaning: ask for "the one that made me call home" and find it without the exact words, among books and among memories. It works on the phone and needs one download, which you choose. Rosit suggests one that suits your phone.
+- Everything below, which was to be 2.0.2.
 
 - Calendar: pick any day, even an empty one, and add a memory to it. Hold a date and the dates fold into one box for adding photos to that day.
 - Swipe the card under the calendar to go through that day's memories.
@@ -12,10 +16,10 @@ Notable changes to Rosit are recorded here. The app reads release notes from Git
 - Each new memory asks how to write it: a diary, a text, or just the facts.
 - A memory has a three-dot menu with four things: Share, Edit, Move or copy, and Delete.
 - Change the day of a memory you already kept, in a small calendar or with a slider for the year, the month and the day. The time of day stays, and you can undo it.
-- Add a P.S. to a letter. It opens from its own small button beside the menu, and the letter stays as it was.
+- Add a P.S. to a letter, under Edit. It opens from its own small button beside the menu, and the letter stays as it was.
 - Add more photos to a memory you already kept.
-- Settings shows how many memories were copied to your folder and when. Rosit tells you if a copy did not work.
-- Deleting waits two seconds and asks once more. The bin keeps a memory for 10 days, then empties itself. What is in the bin now gets 10 days from this update.
+- Settings shows how many memories were copied to your folder. Rosit tells you if a copy did not work.
+- Deleting waits two seconds and asks once more. The bin keeps a memory for 10 days, then empties itself. What is in the bin now gets 10 days from the first time you open Rosit after this update.
 - Titles name the moment instead of repeating the first words. You can still change them.
 - Backup: choose a folder and Rosit keeps a locked copy of everything in it. After installing Rosit again, choose the same folder and type the same password to bring it all back.
 - Messages with Undo have a close button.
