@@ -134,12 +134,23 @@ import kotlin.math.min
 }
 
 /** Turning the lock or screenshots on or off always asks for the PIN, in both directions. */
-@Composable fun PrivacyPage(f: Flow) {
+@Composable fun PrivacyPage(f: Flow, ask: ((String) -> Unit) -> Unit) {
     val st = f.st; val a = f.a; val context = LocalContext.current; val scope = rememberCoroutineScope(); val store = remember { RositPinStore(context) }
     val on = { s: Stage -> s.s == "privacy" }; val route = held(st.s == "privacy", a.route); val settings = a.settings ?: return
     val fresh = remember(route, st.s) { !store.isConfigured() }; val change = route == "pin/change"
     var step by remember(route, st.s) { mutableIntStateOf(0) }; var first by remember(route, st.s) { mutableStateOf("") }; var old by remember(route, st.s) { mutableStateOf("") }
     val making = fresh || change && step > 0
+    // Rosit opens with the phone's own lock and has no PIN, so that lock has to agree before anything here changes. A new PIN proves nothing.
+    val guarded = fresh && settings.appLockEnabled
+    LaunchedEffect(st.s, route) {
+        if (st.s == "privacy" && guarded) ask { problem ->
+            if (st.s != "privacy" || a.route != route) return@ask
+            if (problem.isNotEmpty()) a.say(problem)
+            else if (route == "screenshots") a.set { it.copy(screenshotsAllowed = !settings.screenshotsAllowed) }
+            else if (route == "pin") a.set { it.copy(appLockEnabled = false) }
+            a.back()
+        }
+    }
     fun finish(length: Int) {
         V2Store.update(context) { it.copy(pinLength = length) }
         when { change -> a.say("Your PIN is changed"); route == "screenshots" -> a.set { it.copy(screenshotsAllowed = !settings.screenshotsAllowed) }
@@ -147,12 +158,12 @@ import kotlin.math.min
         a.back()
     }
     val pad = remember(route, st.s) { Pad(scope, st, { if (making) (if (first.isEmpty()) 0 else first.length) else V2Store.now(context).pinLength }, { pin ->
-        if (!making) store.verify(pin) else if (first.isEmpty()) PinResult.Approved else if (pin != first) PinResult.Incorrect else if (change) store.change(old, pin) else store.create(pin) }) { pin -> Unit.also { padRight?.invoke(pin) } } }
+        if (a.settings?.appLockEnabled == true && !store.isConfigured()) PinResult.Unavailable else if (!making) store.verify(pin) else if (first.isEmpty()) PinResult.Approved else if (pin != first) PinResult.Incorrect else if (change) store.change(old, pin) else store.create(pin) }) { pin -> Unit.also { padRight?.invoke(pin) } } }
     padRight = { pin -> when { !making && change -> { old = pin; step = 1; pad.clear() }; !making -> finish(pin.length); first.isEmpty() -> { first = pin; pad.clear() }; else -> finish(pin.length) } }
     LaunchedEffect(st.s, route) { if (st.s == "privacy") { st.pin = 0 } }
     LaunchedEffect(pad.say) { if (pad.say != null && making && first.isNotEmpty()) { first = ""; pad.say = "Those were not the same. Choose again" } }
-    val title = pad.say ?: when { making && first.isEmpty() -> if (change) "Choose a new PIN" else "Choose a PIN"; making -> "And once more"; else -> "Enter your PIN" }
-    val help = when { making && first.isEmpty() -> "Four to six digits, only for Rosit. It can not be looked up if you forget it."; making -> null; change -> "The one you use now."
+    val title = pad.say ?: when { guarded -> "Confirm it is you"; making && first.isEmpty() -> if (change) "Choose a new PIN" else "Choose a PIN"; making -> "And once more"; else -> "Enter your PIN" }
+    val help = when { guarded -> "With the lock you use for this phone."; making && first.isEmpty() -> "Four to six digits, only for Rosit. It can not be looked up if you forget it."; making -> null; change -> "The one you use now."
         route == "screenshots" -> if (settings.screenshotsAllowed) "To block screenshots again." else "To allow screenshots of what is open in Rosit."; else -> if (settings.appLockEnabled) "To open Rosit without a PIN from now on." else "To lock Rosit whenever the screen goes off." }
     Kid(st, "v-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
     PadPage(st, pad, title, on, "v", help)
