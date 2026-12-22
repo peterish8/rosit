@@ -3,6 +3,15 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.1.0 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51135318130), source `c8aa754`, second attempt: release lint, tests and production signing passed. The first attempt stopped at `packageRelease` without a reason. The [published APK](https://github.com/peterish8/rosit/releases/tag/v2.1.0) is that same file, version 2.1.0 (23), original production key, SHA-256 `01e83845be06bbb7b1b4ce310eb12f5c3abbdabcf1848dc4087b152744ea5e74`. The public download was checked against it. It carries everything meant for 2.0.2, which was never published.
+- 60 debug and 60 release tests passed, with the three real search models in the release run.
+- Signed upgrade on an Android 15 emulator, published 2.0.1 to this APK, made-up data: two memories, a bucket, a draft, the PIN and the screenshot setting carried over. A recording cut off by an emulator crash came back as a draft.
+- On that phone: a new memory, the memory menu, the calendar, Books with the real photo picker, the real 23 MB Light download, and search by meaning in memories and in books.
+- In-app update from the unpublished 2.0.2 candidate: found, downloaded, installed and opened as 2.1.0 with its memory, draft and PIN.
+- Not verified: Google sign-in, letters and recordings written online, the online photo suggestion, a physical phone, a real microphone or camera, folder backup on a device (tests only), Balanced and Best on a phone, and the speed of any search model on a phone.
+
 ## 2.0.0 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51045991819), source `866fceb`: release lint, unit and screen tests, and production signing passed. The [published APK](https://github.com/peterish8/rosit/releases/tag/v2.0.0) is that same file, version 2.0.0 (20), signed with the original production key, SHA-256 `f841b1a096df9c5a89dbfb9fb77c0d7ac3740f054b446eeca0c502d8bfb9fc60`. The public download was checked against it.
