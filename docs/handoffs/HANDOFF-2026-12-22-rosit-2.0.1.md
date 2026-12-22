@@ -1,6 +1,6 @@
 # Handoff: Rosit 2.0.1 (21), 2026-12-22
 
-The code for 2.0.1 is written and committed. **The current state has never been compiled, tested or run.** The next agent tests it, fixes what breaks, builds it, and releases it.
+The code for 2.0.1 is written and committed. **The app in its current state has never been compiled or tested on this computer.** The backend tests pass. The next agent tests it, fixes what breaks, builds it, and releases it.
 
 This repository is public. Keep names, email addresses, passwords and keys out of commits, pull requests and release notes.
 
@@ -81,7 +81,7 @@ App paths are under `app/src/main/java/com/peterish8/rosit/`.
 
 | Item | Place |
 |---|---|
-| Branch | `codex/hear-the-call` |
+| Branch and pull request | `codex/hear-the-call`, https://github.com/peterish8/rosit/pull/4 |
 | Speech commit | `aeba101` |
 | Password helper, run by the owner | `backend/scripts/shared-password.mjs` |
 | New tests | `backend/tests/door.test.ts`, `app/src/test/java/com/peterish8/rosit/v2/DoorTest.kt`, and new cases in `ScreensTest.kt` with `FakeKeys.kt` |
@@ -92,7 +92,7 @@ App paths are under `app/src/main/java/com/peterish8/rosit/`.
 
 ## 7. Release steps
 
-1. Push the branch, open a pull request, wait for checks, merge. "Android checks" now lints, tests and assembles the app that ships.
+1. The pull request is open: https://github.com/peterish8/rosit/pull/4. Fix what its checks find, then merge. "Android checks" now lints, tests and assembles the app that ships.
 2. Deploy the backend to production Convex (`npx convex deploy` from `backend/`) **before** the app is published. With `SHARED_PASSWORD` unset this changes nothing for 2.0.0.
 3. `gh workflow run release.yml --ref main -f publish=false`. It took about 6 to 8 minutes last time. Download the artifact.
 4. Check the checksum, package, version 2.0.1 (21), and signer SHA-256 `68d6c0aa366ce74dfa88391486bd945462f791f17398584c94b251748c4b30f2`.
@@ -114,8 +114,9 @@ Release notes appear inside the app. They must not mention shared buckets, the i
 | `LookingScreensTest.reel` | **Failed**: "It waits" | The test compared against a photo that had not changed yet. The helper `seen()` is corrected, not rerun |
 | `LookingScreensTest.swipesOnALetter` | **Failed**: last step opened the photo | Fixed with `grab()`, not rerun |
 | Speech on a hosted Pixel 7, Android 14, using a sound file | Letter written, two words misheard, second tap needed | Before the wait added to `hear()` |
-| `door.test.ts`, `DoorTest` | Never run | |
-| Full app tests, release tests, lint, backend tests, any build | Never run on this state | |
+| Backend typecheck and all backend tests, including `door.test.ts` | Passed on GitHub | `6bd71bc` |
+| `DoorTest` | Not confirmed; see "Android checks" on the pull request | |
+| Full app tests, release tests, lint, build | Never run locally on this state. "Android checks" on the pull request runs them; read that result first | |
 
 Convex support for PBKDF2 in mutations was read in its public runtime source (`crates/webcrypto/src/pbkdf2.rs`), which also caps the work. 600,000 rounds is under that cap. It has not been run on a deployment.
 
