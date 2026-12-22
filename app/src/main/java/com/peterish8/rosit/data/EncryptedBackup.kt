@@ -12,6 +12,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
+import com.peterish8.rosit.v2.MOST_PINS
+import com.peterish8.rosit.v2.V2Store
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -50,6 +52,8 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                     JSONObject().put("format", FORMAT_VERSION)
                         .put("tables", snapshot)
                         .put("resurfacingExclusions", readResurfacingExclusions(sqlite))
+                        .put("chosenDays", JSONArray(snapshot.columnValues("drafts", "id").filter { V2Store.chosenDay(context, it) }))
+                        .put("pins", JSONArray(snapshot.columnValues("memories", "id").let { kept -> V2Store.now(context).pins.filter { it in kept } }))
                 }
                 val snapshot = payload.getJSONObject("tables")
                 val metadata = payload.toString().toByteArray(Charsets.UTF_8)
@@ -94,6 +98,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
     }
 
     suspend fun restore(backup: File, recoveryPassword: CharArray, mode: RestoreMode): Unit = withContext(Dispatchers.IO) {
+        V2Store.renewBin(context)
         require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Recovery password is too short" }
         val unpack = File(context.cacheDir, "rosit-restore-${newId()}").apply { mkdirs() }
         try {
@@ -140,7 +145,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             PrivateMediaStore.mediaWriteLock.withLock {
                 // Observe an unambiguous Room commit before deciding which files can be discarded.
                 withContext(NonCancellable) {
-                    val createdFiles = mutableListOf<File>()
+                    val createdFiles = mutableListOf<File>(); var moved = emptyMap<String, String>()
                     val exclusions = try {
                         extracted.filter { it.toPath().startsWith(mediaRoot.toPath()) }.forEach { source ->
                             restoreContext.ensureActive()
@@ -173,6 +178,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                             val sqlite = db.openHelper.writableDatabase
                             if (mode == RestoreMode.REPLACE_LIBRARY) deleteOrder.forEach { sqlite.execSQL("DELETE FROM $it") }
                             val idMap = if (mode == RestoreMode.ADDITIVE) buildAdditiveIdMap(sqlite, stored) else emptyMap()
+                            moved = idMap
                             val ownKeepsakes = keepsakesValue(sqlite)
                             insertOrder.forEach { table ->
                                 val rows = stored.getJSONArray(table)
@@ -194,6 +200,13 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                         throw e
                     }
                     ResurfacingExclusionStore(context).update(exclusions)
+                    strings(payload, "chosenDays").forEach { V2Store.chooseDay(context, moved[it] ?: it, true) }
+                    val pins = strings(payload, "pins").map { moved[it] ?: it }
+                    val kept = db.openHelper.readableDatabase.query("SELECT id FROM memories").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+                    V2Store.update(context) { now ->
+                        val own = if (mode == RestoreMode.ADDITIVE) now.pins.filter { it in kept } else emptyList()
+                        now.copy(pins = own.ifEmpty { pins.filter { it in kept }.take(MOST_PINS) })
+                    }
                 }
             }
         } catch (e: AEADBadTagException) {
@@ -398,6 +411,8 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             "import_items" -> { remap("batchId"); remapStagingId() }
         }
     }
+    /** Written since 2.0.2; an older backup simply has none. */
+    private fun strings(from: JSONObject, name: String): List<String> = from.optJSONArray(name)?.let { all -> List(all.length()) { all.getString(it) } }.orEmpty()
     private fun nullableString(row: JSONObject, key: String): String? = if (row.isNull(key)) null else row.getString(key)
 
     companion object {

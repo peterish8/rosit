@@ -80,6 +80,25 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         reconcileMedia()
     }
 
+    suspend fun setDay(id: String, day: Long) = withContext(Dispatchers.IO) { check(dao.setDay(id, day, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" } }
+    /** Puts more files behind what a memory has. Gives back the ones it did not have yet. */
+    suspend fun addMedia(id: String, items: List<StagedMedia>): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
+        val promoted = items.distinctBy { it.sha256 }.map { it to files.promote(it) }; val now = System.currentTimeMillis()
+        db.withTransaction {
+            check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
+            val had = dao.orderedAssets(id).map { it.sha256 }.toSet(); var at = dao.lastPosition(id)
+            promoted.filter { it.first.sha256 !in had }.map { (item, file) ->
+                dao.insertAsset(AssetEntity(newId(), item.sha256, item.mimeType, item.byteCount, files.relativePath(file), now))
+                val asset = dao.assetByHash(item.sha256) ?: error("Asset metadata insert failed")
+                dao.linkAsset(MemoryAssetEntity(id, asset.id, ++at)); asset.id
+            }
+        }
+    } }
+    suspend fun removeMedia(id: String, assets: List<String>) = withContext(Dispatchers.IO) {
+        db.withTransaction { dao.unlinkAssets(id, assets); assets.filter { dao.assetReferenceCount(it) == 0 }.forEach { dao.deleteAsset(it) } }
+        reconcileMedia()
+    }
+
     suspend fun reconcileMedia() = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
         val paths = dao.allAssets().map { it.relativePath }.toSet()
         val stages = db.openHelper.readableDatabase.query("SELECT stagingId FROM draft_assets UNION SELECT stagingId FROM import_items WHERE state!='saved' AND stagingId IS NOT NULL").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
@@ -88,8 +107,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
 
     suspend fun createBucket(name: String, color: Int = 0): BucketEntity = withContext(Dispatchers.IO) {
         val clean = name.trim(); require(clean.isNotEmpty())
-        val entity = BucketEntity(name = clean, color = color)
-        dao.insertBucket(entity); dao.buckets().first { it.name.equals(clean, true) }
+        // "chai" and "Chai" are the same bucket to a person, though not to the database.
+        db.withTransaction { dao.buckets().firstOrNull { it.name.equals(clean, true) } ?: BucketEntity(name = clean, color = color).also { check(dao.insertBucket(it) != -1L) } }
     }
     suspend fun buckets(): List<BucketEntity> = withContext(Dispatchers.IO) { dao.buckets() }
     suspend fun bucketCount(bucketId: String): Int = withContext(Dispatchers.IO) { dao.bucketCount(bucketId) }
@@ -116,8 +135,64 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             }
         }
     }
+    /** Files each memory in exactly the buckets given, all together or not at all. Gives back where they were, so it can be undone. */
+    suspend fun setBuckets(where: Map<String, Set<String>>): Map<String, Set<String>> = withContext(Dispatchers.IO) {
+        db.withTransaction { place(where) }
+    }
+    /** The same, but [change] starts from the buckets each memory is in at that moment, so two quick taps never undo each other. */
+    suspend fun refile(ids: Collection<String>, change: (Set<String>) -> Set<String>): Map<String, Set<String>> = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val known = dao.buckets().map { it.id }.toSet()
+            place(ids.associateWith { id -> val now = dao.bucketLinks(id).map { it.bucketId }.toSet(); change(now).also { require(known.containsAll(it - now)) { "Bucket not found" } } })
+        }
+    }
+    private suspend fun place(where: Map<String, Set<String>>): Map<String, Set<String>> {
+        val known = dao.buckets().map { it.id }.toSet()
+        return where.filterKeys { dao.memoryEntity(it) != null }.mapValues { (memoryId, wanted) ->
+            val before = dao.bucketLinks(memoryId).map { it.bucketId }.toSet()
+            // A bucket that is gone by now is passed over, but never at the price of every other one.
+            require(wanted.isEmpty() || wanted.any { it in known }) { "Bucket not found" }
+            (before - wanted).forEach { dao.removeFromBucket(memoryId, it) }
+            ((wanted intersect known) - before).forEach { dao.linkBucket(MemoryBucketEntity(memoryId, it)) }
+            before
+        }
+    }
+    /** The name must be free, whatever its capitals. The bucket keeps its id, so every memory stays in it. */
+    suspend fun renameBucket(bucketId: String, name: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = name.trim(); require(clean.isNotEmpty())
+        db.withTransaction {
+            val all = dao.buckets(); val old = checkNotNull(all.firstOrNull { it.id == bucketId }) { "Bucket not found" }
+            if (all.any { it.id != bucketId && it.name.equals(clean, true) }) false
+            else { dao.updateBucket(bucketId, clean, old.color, old.coverAssetId, old.pinned, System.currentTimeMillis()); true }
+        }
+    }
+    /** Reads the bucket as it is now, so quick taps each count. */
+    suspend fun changeBucket(bucketId: String, change: (BucketEntity) -> BucketEntity) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val next = change(checkNotNull(dao.buckets().firstOrNull { it.id == bucketId }) { "Bucket not found" })
+            require(next.coverAssetId == null || dao.asset(next.coverAssetId) != null) { "Bucket cover asset not found" }
+            dao.updateBucket(bucketId, next.name, next.color, next.coverAssetId, next.pinned, System.currentTimeMillis())
+        }
+    }
+    /** Takes a bucket away, moving what it held [into] another when one is given. The memories themselves are never touched, in the bin or out of it. */
+    suspend fun removeBucket(bucketId: String, into: String? = null): RemovedBucket = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val all = dao.buckets(); val old = checkNotNull(all.firstOrNull { it.id == bucketId }) { "Bucket not found" }
+            require(into == null || into != bucketId && all.any { it.id == into }) { "Bucket not found" }
+            val before = dao.memoryIdsInBucket(bucketId).associateWith { id -> dao.bucketLinks(id).map { it.bucketId }.toSet() }
+            if (into != null) before.keys.forEach { dao.linkBucket(MemoryBucketEntity(it, into)) }
+            dao.deleteBucket(bucketId)
+            RemovedBucket(old, before)
+        }
+    }
+    suspend fun bringBack(removed: RemovedBucket) = withContext(Dispatchers.IO) {
+        db.withTransaction { check(dao.insertBucket(removed.bucket) != -1L) { "That bucket name is in use" }; place(removed.where) }
+    }
     suspend fun setFavorite(ids: Collection<String>, value: Boolean) = withContext(Dispatchers.IO) {
         db.withTransaction { val now = System.currentTimeMillis(); ids.forEach { dao.setFavorite(it, value, now) } }
+    }
+    suspend fun restore(ids: Collection<String>) = withContext(Dispatchers.IO) {
+        db.withTransaction { val now = System.currentTimeMillis(); ids.forEach { dao.restore(it, now) } }
     }
     suspend fun moveToTrash(ids: Collection<String>) = withContext(Dispatchers.IO) {
         db.withTransaction { val now = System.currentTimeMillis(); ids.forEach { dao.moveToTrash(it, now) } }

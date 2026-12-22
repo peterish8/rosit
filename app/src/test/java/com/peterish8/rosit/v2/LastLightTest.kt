@@ -25,8 +25,63 @@ class LastLightTest {
         assertEquals(Again(1460),understand("call me in thirty minutes",1430))
         assertNull(understand("We walked for thirty minutes",1430))
     }
+    @Test fun aPostscriptIsItsOwn() {
+        assertEquals("One day" to "And cake",splitPs(withPs(" One day ","And cake ")))
+        assertEquals("" to "Only this",splitPs(withPs("","Only this")))
+        assertEquals("One day",withPs("One day"," "));assertEquals("A letter\n\nP.S. typed by hand" to "",splitPs("A letter\n\nP.S. typed by hand"))
+    }
+    @Test fun theBinWaitsTenDays() {
+        val day=86_400_000L;val now=100*day
+        assertEquals(10,daysLeft(now,0,now));assertEquals(1,daysLeft(now-10*day+1,0,now));assertEquals(0,daysLeft(now-10*day,0,now))
+        assertEquals("An old one gets the full time after the update",10,daysLeft(5*day,now,now))
+    }
     @Test fun localLetterKeepsTamil() {
         assertTrue(plainLetter("இன்று ஒரு நல்ல நாள்",0).body.contains("இன்று ஒரு நல்ல நாள்"))
+    }
+    @Test fun aTitleIsNotTheFirstLine() {
+        fun title(said:String)=plainLetter(said,0).let { assertFalse(it.title,echoes(it.title,it.body)); it.title }
+        assertEquals("The long way home",title("the auto uncle took the long way home and nobody complained, it was raining a little"))
+        assertEquals("Chai near the station",title("it was fine we had chai near the station and then it rained"))
+        assertEquals("Chai near the station",title("we had chai near the station"))
+        assertTrue(echoes("We had chai","We had chai."))
+        assertEquals("Fuimos a la playa y comimos",plainLetter("fuimos a la playa y comimos maíz con mucho chile en la arena",1).title)
+        assertEquals("Rain",plainLetter("rain",0).title)
+        assertTrue(echoes("We went to the sea","Dear Diary, we went to the sea and sat there."))
+        assertFalse(echoes("A ship by the sea","Dear Diary, we went to the sea."))
+        kotlinx.coroutines.runBlocking {
+            val before=LetterWriters.inFront
+            try {
+                LetterWriters.inFront=listOf(LetterWriter { _,_ -> Letter("We had chai","Dear Diary, we had chai near the station.") })
+                assertEquals("Chai near the station",LetterWriters.write("well we had chai near the station and then it rained",0).title)
+            } finally { LetterWriters.inFront=before }
+        }
+    }
+}
+
+/** What one phone packs, a new one unpacks: one memory in two buckets stays one memory, with one copy of its photo. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[35])
+class BackupTest {
+    private val ctx get()=InstrumentationRegistry.getInstrumentation().targetContext
+    private fun fresh() { RositData::class.java.getDeclaredField("instance").apply { isAccessible=true;(get(null) as? RositDatabase)?.close();set(null,null) };ctx.deleteDatabase(RositData.DATABASE_NAME) }
+    @Test fun everythingComesBackOnce()=kotlinx.coroutines.runBlocking {
+        fresh();val repo=RositData.repository(ctx);val media=PrivateMediaStore(ctx)
+        fun file(name:String,n:Int)=java.io.File(ctx.cacheDir,name).also { it.writeBytes(ByteArray(n) { i->(i%97).toByte() }) }
+        val photo=media.stage(ctx.contentResolver,android.net.Uri.fromFile(file("p.jpg",5000)),"image/jpeg");val voice=media.stage(ctx.contentResolver,android.net.Uri.fromFile(file("v.wav",7000)),"audio/wav")
+        val sea=repo.createBucket("Sea");val chai=repo.createBucket("Chai");assertEquals(chai.id,repo.createBucket("chai").id)
+        val id=repo.save(MemoryDraft(title="Both",story="One day",eventDate=100,media=listOf(photo,voice),bucketIds=setOf(sea.id,chai.id))).memoryId
+        val draft=MemoryDraft(story="Half",eventDate=200);repo.saveDraft(draft);V2Store.chooseDay(ctx,draft.id,true);V2Store.update(ctx) { it.copy(pins=listOf(id)) }
+        val pack=java.io.File(ctx.cacheDir,"all.rosit");EncryptedBackup(ctx,RositData.database(ctx)).export(pack,"a made up one".toCharArray())
+        fresh();media.file("x").parentFile!!.deleteRecursively();V2Store.chooseDay(ctx,draft.id,false);V2Store.update(ctx) { it.copy(pins=emptyList()) }
+        try { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"not that one at all".toCharArray(),RestoreMode.ADDITIVE);fail("A wrong password opened it") } catch (_:IllegalArgumentException) { }
+        ctx.getSharedPreferences("rosit_v2",0).edit().putLong("bin_since",1).commit()
+        repeat(2) { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"a made up one".toCharArray(),RestoreMode.ADDITIVE) }
+        assertEquals("What comes back into the bin gets its ten days",10,daysLeft(100,V2Store.binSince(ctx)))
+        val db=RositData.database(ctx).openHelper.readableDatabase;fun count(t:String)=db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst();it.getInt(0) }
+        assertEquals(listOf(1,2,2,2,2),listOf("memories","assets","buckets","memory_buckets","memory_assets").map(::count))
+        assertEquals("Half",db.query("SELECT story FROM drafts WHERE id='${draft.id}'").use { assertTrue(it.moveToFirst());it.getString(0) })
+        db.query("SELECT relativePath,byteCount FROM assets").use { while(it.moveToNext()) assertEquals(it.getLong(1),media.file(it.getString(0)).length()) }
+        assertEquals(listOf(id),V2Store.now(ctx).pins);assertTrue(V2Store.chosenDay(ctx,draft.id))
     }
 }
 

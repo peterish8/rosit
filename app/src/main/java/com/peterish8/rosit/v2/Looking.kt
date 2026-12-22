@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -18,7 +19,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +63,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
@@ -99,7 +105,13 @@ private const val PILL = "photo"
         T(AnnotatedString.Builder().apply { append(today.format(day("EEEE"))); pushStyle(SpanStyle(DIM, fontWeight = FontWeight(500))); append(today.format(day(" d MMMM"))); pop() }.toAnnotatedString(), 18f, 48f, most = 1.1f)
     }
     Kid(st, "h-top", 1, on = on) { Round(Icon.Phone, "Nightly call", 268f) { a.go("nightly") }; Round(Icon.Cog, "Settings", 326f) { a.go("settings") } }
-    Kid(st, "h-say", 2, Modifier.at(24f, 126f).width(346.dp), on = on) {
+    val top = st.pinned(); val sayTop = st.sayTop()
+    /** What is under the panel comes down with it. */
+    val follow = Modifier.graphicsLayer { st.m.tick; translationY = st.m["hd"] * density }
+    Kid(st, "h-pins", 1, on = { on(it) && it.pinned().isNotEmpty() }) {
+        held(top.isNotEmpty(), top).forEachIndexed { n, m -> Tap("Pinned: ${m.title}", { a.go("memory/${m.id}") }, Modifier.at(st.pinAt(n), 102f).box(52f, 52f), RoundedCornerShape(18.dp), hold = { f.pin(m) }, holdLabel = "Take it off the top") { } }
+    }
+    Kid(st, "h-say", 2, Modifier.at(24f, sayTop).width(346.dp), on = on) {
         val look = lib.look; val k = min(LocalText.current, 1.08f)
         val text = AnnotatedString.Builder().apply {
             fun dim(s: String) { pushStyle(SpanStyle(DIM)); append(s); pop() }
@@ -120,21 +132,23 @@ private const val PILL = "photo"
         }.toAnnotatedString()
         SideEffect { if (look == null) st.pill = null }
         val open = look?.memory
-        BasicText(text, (if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).clickable(enabled = LocalLive.current) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) contentDescription = "${look.since}. ${open.title}" },
-            style(35f * k, 43f * k, track = -.025f), onTextLayout = { l -> l.placeholderRects.firstOrNull()?.let { r -> val d = st.density; st.pill = Pose(24 + r.left / d, 126 + r.top / d + (r.height / d - 36) / 2, 58f, 36f, 18f) } }, maxLines = 5,
+        BasicText(text, (if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = LocalLive.current, onLongClickLabel = if (open.id in st.pins) "Take it off the top" else "Pin to the top of Home", onLongClick = { f.pin(open) }) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) contentDescription = "${look.since}. ${open.title}" },
+            style(35f * k, 43f * k, track = -.025f), onTextLayout = { l -> l.placeholderRects.firstOrNull()?.let { r -> val d = st.density; st.pill = Pose(24 + r.left / d, r.top / d + (r.height / d - 36) / 2, 58f, 36f, 18f) } }, maxLines = 5,
             inlineContent = mapOf(PILL to InlineTextContent(Placeholder(58.sp, 40.sp, PlaceholderVerticalAlign.TextCenter)) { }))
     }
     Kid(st, "h-retry", 3, Modifier.at(24f, 340f), on = { on(it) && it.lib.problem != null }) { Pill("Try again") { a.reload() } }
     Kid(st, "h-lately", 3, Modifier.at(24f, 454f).box(350f, 44f), on = on) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            T(if (lib.memories.isEmpty()) "Been here before?" else "Lately", 18f, 24f, Modifier.weight(1f), most = 1.2f)
+        if (lib.memories.isNotEmpty()) Box(follow.at(155f, -8f).box(40f, 5f).background(Color.White.copy(alpha = .28f), CircleShape))
+        Row(follow.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (lib.memories.isEmpty()) T("Been here before?", 18f, 24f, Modifier.weight(1f), most = 1.2f)
+            else Box(Modifier.weight(1f)) { Tap("Lately. See all memories", { a.go("all") }, Modifier.height(48.dp), RoundedCornerShape(16.dp)) { Row(Modifier.padding(end = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { T("Lately", 18f, 24f, most = 1.2f); Glyph(Icon.Down, 20f, META) } } }
             if (lib.drafts.isNotEmpty()) Tap("Drafts, ${lib.drafts.size}", { a.go("drafts") }, Modifier.height(44.dp), RoundedCornerShape(22.dp), Color.White.copy(alpha = .12f)) { T("Drafts  ${lib.drafts.size}", 16f, 22f, Modifier.padding(horizontal = 16.dp), lines = 1, most = 1.15f) }
             if (lib.memories.isNotEmpty()) Tap("Search", { a.go("search") }, Modifier.size(48.dp)) { Glyph(Icon.Search) }
         }
     }
     Kid(st, "h-rows", 4, on = on) {
-        val rows = st.lately().filter { it.id != lib.look?.memory?.id }
-        rows.forEachIndexed { n, m -> Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.at(16f, 498f + 68 * n).box(358f, 68f), RoundedCornerShape(22.dp)) {
+        val rows = st.lately()
+        rows.forEachIndexed { n, m -> Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, follow.at(16f, 498f + 68 * n).box(358f, 68f), RoundedCornerShape(22.dp), hold = { f.pin(m) }, holdLabel = "Pin to the top of Home") {
             T(whenText(m.at), 15f, 20f, Modifier.align(Alignment.TopStart).padding(start = 74.dp, top = 41.dp), 500, META, lines = 1, most = 1.15f) } }
         if (lib.loaded && lib.memories.isEmpty() && lib.problem == null) Column(Modifier.at(24f, 500f).width(342.dp)) {
             Entry("Bring back a backup") { a.go("backup") }; Entry("Put a lock on Rosit") { a.go("opening") }
@@ -142,11 +156,76 @@ private const val PILL = "photo"
     }
 }
 
+/** Goes into a held date with the other dates. [x] and [y] are its middle, in design units. */
+private fun Modifier.falls(st: Stage, x: Float, y: Float): Modifier { val at = FloatArray(4); return graphicsLayer { st.m.tick; st.drawn(x, y, at); translationX = (at[0] - x) * density; translationY = (at[1] - y) * density; scaleX = at[2]; scaleY = at[2]; alpha = if (st.gone) 0f else at[3] } }
+/** Held long enough, a date takes in the other dates and opens into one box where they were: its name, the way back, and adding to it. */
+@Composable private fun AddBox(f: Flow, today: LocalDate) {
+    val st = f.st; val m = st.m; val inside = { s: Stage -> s.s == "days" && s.adding != null }; val to = held(st.adding != null, st.adding); val tall = 304f + st.dy
+    if (inside(st)) Box(Modifier.at(0f, 180f).box(390f, tall).pointerInput(Unit) { detectTapGestures { } })
+    Kid(st, "d-box", 0, Modifier.fillMaxSize(), on = { inside(it) || it.s == "days" && it.boxed }) { if (to != null) {
+        val (cx, cy) = remember(to, st.dy) { st.cell(to) }; fun n() = st.opened()
+        Box(Modifier.spot(m, { cx - 24 + (40 - cx) * n() }, { cy - 24 + (204 - cy) * n() }, { 48 + 310 * n() }, { 48 + (tall - 48) * n() }).graphicsLayer { m.tick; alpha = (n() * 6).coerceIn(0f, 1f); clip = true; shape = RoundedCornerShape((24 + 8 * n().coerceAtMost(1f)) * density) }.background(Color.White.copy(alpha = .13f))) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalLive provides (st.adding != null)) {
+                Box(Modifier.requiredSize(358.dp, tall.dp).graphicsLayer { m.tick; alpha = ((n() - .5f) * 2.2f).coerceIn(0f, 1f) }) {
+                    Tap("Add photos to ${to.format(day("d MMMM"))}", { f.plus(to) }, Modifier.align(Alignment.Center).offset(y = 16.dp).box(160f, 144f), RoundedCornerShape(32.dp), give = false) {
+                        Column(Modifier, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                            Box(Modifier.size(72.dp).background(Color.White, CircleShape), Alignment.Center) { Glyph(Icon.Plus, 34f, WHITE_INK) }
+                            T("Add photos", 18f, 26f, lines = 1, most = 1.2f) } }
+                    Tap("Back to the calendar", { st.adding = null }, Modifier.at(8f, 8f).box(48f, 48f)) { Glyph(Icon.Back) }
+                    T(to.format(day(if (to.year == today.year) "EEEE d MMMM" else "d MMMM yyyy")), 18f, 26f, Modifier.at(60f, 19f).width(282.dp), lines = 1, most = 1.15f)
+                }
+            }
+        }
+    } }
+}
+
+/** Everything there is, side by side. The panel of Home has gone down out of the way; pulling down at the top brings it back. */
+@Composable fun Wall(f: Flow) {
+    val st = f.st; val a = f.a; val on = { s: Stage -> s.s == "all" }; val all = held(st.s == "all", a.library.memories)
+    Kid(st, "a-all", 1, Modifier.box(390f, st.h + st.foot), on = on) {
+        Box(Modifier.fillMaxSize().graphicsLayer { st.m.tick; translationY = st.m["hd"] * .5f * density }.verticalScroll(st.scroll("all"))) { Box(Modifier.width(390.dp).height(max(st.h, st.wallEnd() + 110).dp)) {
+            T(quiet("Everything you kept.\n*${count(all.size)}.*"), 32f, 39f, Modifier.at(24f, 112f).width(342.dp), track = -.025f, lines = 2, most = 1.05f)
+            val wall = st.wall()
+            all.forEachIndexed { j, m -> val p = wall.getOrNull(j) ?: return@forEachIndexed; if (!st.near(p[1])) return@forEachIndexed; val kept = m.id in st.pins
+                Tap("${m.title}, ${whenText(m.at)}" + if (kept) ", pinned" else "", { a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(26.dp), hold = { f.pin(m) }, holdLabel = if (kept) "Take it off the top" else "Pin to the top of Home") {
+                    if (kept) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).background(Color.White, CircleShape), Alignment.Center) { Glyph(Icon.Pin, 18f, WHITE_INK) }
+                    Name(m.title) } }
+        } }
+    }
+    Kid(st, "a-back", 0, on = on) { Tap("Back to Home", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).glass()) { Glyph(Icon.Back) } }
+}
+@Composable private fun androidx.compose.foundation.layout.BoxScope.Name(text: String) = BasicText(text, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 12.dp, bottom = 13.dp), style(16f, 22f).copy(shadow = LIFT), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+/** Dark frost for what floats over photos and dates where there is no single photo to blur. */
+private val FROST = Color(34, 38, 74, 236)
+private fun Modifier.glass(radius: Float = 24f) = background(FROST, RoundedCornerShape(radius.dp)).border(1.dp, Color.White.copy(alpha = .16f), RoundedCornerShape(radius.dp))
+
+/** On Home a pull down moves the panel away and shows everything; there, the same pull at the top brings Home back. */
+@Composable internal fun Modifier.homeDrag(st: Stage): Modifier = pointerInput(st) {
+    awaitEachGesture {
+        val pass = PointerEventPass.Initial; val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+        if (!st.canPull) return@awaitEachGesture
+        val screen = st.s; val velocity = VelocityTracker(); velocity.addPosition(down.uptimeMillis, down.position); var dragging = false; var lastY = down.position.y
+        while (true) {
+            val point = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: break
+            if (!point.pressed || st.s != screen) break
+            if (!dragging) {
+                val delta = point.position - down.position; val slop = viewConfiguration.touchSlop
+                if (abs(delta.x) > slop && abs(delta.x) >= abs(delta.y) || delta.y < -slop) break
+                if (delta.y <= slop) continue
+                dragging = true
+            }
+            point.consume(); velocity.addPosition(point.uptimeMillis, point.position)
+            st.pull((point.position.y - lastY) / st.density); lastY = point.position.y
+        }
+        if (dragging && st.s == screen) st.letGo(velocity.calculateVelocity().y / st.density)
+    }
+}
+
 /* ---------- looking back ---------- */
 private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..15 -> 0xFF9BDCFF; in 16..19 -> 0xFFFF7A55; else -> 0xFF6D9BFF })
 @Composable fun LookBack(f: Flow, today: LocalDate) {
     val st = f.st; val a = f.a; val lib = a.library; val both = { s: Stage -> s.s == "days" || s.s == "buckets" }; val days = { s: Stage -> s.s == "days" }
-    fun turn(by: Long) { val next = st.month.plusMonths(by); if (next > YearMonth.from(today)) return; st.month = next; st.day = st.inMonth().firstOrNull()?.day; st.nth = 0 }
+    fun turn(by: Long) { val next = st.month.plusMonths(by); if (next > YearMonth.from(today)) return; st.month = next; st.day = st.inMonth().firstOrNull()?.day; st.nth = 0; st.picked = false; st.adding = null }
     Kid(st, "d-month", 0, Modifier.at(16f, 50f), on = both) {
         Tap("${st.month.format(day("MMMM yyyy"))}. See the whole month", { a.go("month") }, Modifier.height(48.dp), RoundedCornerShape(16.dp)) { T(st.month.format(day(if (st.month.year == today.year) "MMMM" else "MMM yyyy")), 35f, 48f, Modifier.padding(horizontal = 8.dp), track = -.025f, lines = 1, most = 1.05f) } }
     Kid(st, "d-turn", 1, on = days) { Round(Icon.Back, "The month before", 268f, fill = Color.Transparent) { turn(-1) }; Round(Icon.Next, "The month after", 326f, fill = Color.Transparent, enabled = st.month < YearMonth.from(today), modifier = Modifier.graphicsLayer { alpha = if (st.month < YearMonth.from(today)) 1f else .3f }) { turn(1) } }
@@ -165,25 +244,40 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
         val month = st.inMonth().groupBy { it.day }
         for (n in 1..st.month.lengthOfMonth()) {
             val d = st.month.atDay(n); val (x, y) = st.cell(d); val here = month[d].orEmpty(); val pictured = here.any { it.photos.isNotEmpty() }; val chosen = d == st.day
-            if (here.isNotEmpty()) Tap(d.format(day("d MMMM")) + ", " + if (here.size == 1) here[0].title else count(here.size), { st.day = d; st.nth = 0 }, Modifier.at(x - 24, y - 24).box(48f, 48f), chosen = chosen) {
+            Tap(d.format(day("d MMMM")) + ", " + if (here.isEmpty()) "nothing kept" else if (here.size == 1) here[0].title else count(here.size), { st.adding = null; st.day = d; st.nth = 0; st.picked = true }, Modifier.at(x - 24, y - 24).falls(st, x, y).box(48f, 48f), chosen = chosen,
+                hold = { st.day = d; st.nth = 0; st.picked = true; st.adding = d }, holdLabel = "Add to this day") { if (here.isNotEmpty()) {
                 Box(Modifier.size(38.dp).then(if (pictured || chosen) Modifier else Modifier.border(2.dp, hue(here[0].at.hour), CircleShape)), Alignment.Center) { if (!pictured || chosen) T("$n", 17f, 22f, weight = if (pictured) 600 else 500, most = 1.05f) }
-            } else Box(Modifier.at(x - 23, y - 23).box(46f, 46f), Alignment.Center) { T("$n", 17f, 22f, weight = 500, color = if (d > today) Color.White.copy(alpha = .62f) else Color.White, most = 1.05f) }
+            } else { T("$n", 17f, 22f, weight = 500, color = if (d > today) Color.White.copy(alpha = .62f) else Color.White, most = 1.05f) } }
         }
     }
     Kid(st, "d-card", 3, Modifier.at(16f, 496f + st.dy).box(358f, 214f), on = { days(it) && it.today != null }) {
         val m = held(st.today != null, st.today) ?: return@Kid; val all = st.onDay(st.day)
-        Tap("Open ${m.title}", { a.go("memory/${m.id}") }, Modifier.fillMaxSize(), RoundedCornerShape(32.dp), align = Alignment.TopStart) {
+        // Swiped sideways, the card goes through everything kept that day.
+        Box(Modifier.fillMaxSize().pointerInput(st.day) { detectHorizontalDragGestures(onDragEnd = { st.slideEnd(true) }, onDragCancel = { st.slideEnd(false) }) { change, by -> change.consume(); st.slide(by / density) } }) {
+        Tap("Open ${m.title}", { a.go("memory/${m.id}") }, Modifier.fillMaxSize().semantics { if (all.size > 1) customActions = listOf(CustomAccessibilityAction("Next memory of this day") { st.nextOfDay(1); true }, CustomAccessibilityAction("Memory before") { st.nextOfDay(-1); true }) }, RoundedCornerShape(32.dp), align = Alignment.TopStart) { Box(Modifier.fillMaxSize().graphicsLayer { st.m.tick; val x = st.m["dx"]; translationX = x * density; alpha = (1 - abs(x) / 130f).coerceIn(0f, 1f) }) {
             T(m.at.format(day("EEEE d")), 15f, 22f, Modifier.at(176f, 18f), color = Color(0xFFB6C3EC), lines = 1, most = 1.1f)
             T(m.letter.removePrefix("Dear Diary, ").replaceFirstChar(Char::uppercase), 16f, 23f, Modifier.at(176f, 78f).width(166.dp), color = Color(0xFFD6DFF8), lines = if (all.size > 1) 3 else 5, most = 1.15f)
+        } }
+        val here = st.nth % max(1, all.size)
+        if (all.size > 1) Tap("${here + 1} of ${all.size}. The next memory of this day", { st.nextOfDay(1) }, Modifier.at(166f, 160f).height(48.dp), RoundedCornerShape(24.dp)) { Row(Modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            if (all.size <= 7) repeat(all.size) { Box(Modifier.size(if (it == here) 8.dp else 6.dp).background(if (it == here) Color.White else Color.White.copy(alpha = .38f), CircleShape)) }
+            T("${here + 1} of ${all.size}", 15f, 22f, Modifier.padding(start = 4.dp), color = Color(0xFFB6C3EC), most = 1.1f) } }
         }
-        if (all.size > 1) Tap("The next memory of this day", { st.nth = (st.nth + 1) % all.size }, Modifier.at(166f, 160f).height(48.dp), RoundedCornerShape(24.dp)) { Row(Modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { T("${st.nth % all.size + 1} of ${all.size}", 15f, 22f, color = Color(0xFFB6C3EC), most = 1.1f); Glyph(Icon.Next, 18f, Color(0xFFB6C3EC)) } }
     }
-    Kid(st, "d-none", 3, Modifier.at(24f, 560f + st.dy).width(342.dp), on = { days(it) && it.a.library.loaded && it.inMonth().isEmpty() }) { T(quiet("*Nothing kept in* ${st.month.format(day("MMMM"))} *yet.*"), 22f, 30f, track = -.015f) }
+    val bare = { s: Stage -> days(s) && s.today == null && s.day != null && YearMonth.from(s.day) == s.month && s.a.library.loaded }; val empty = held(bare(st), st.day)
+    Kid(st, "d-bare", 3, Modifier.at(16f, 496f + st.dy).box(358f, 214f), on = bare) { if (empty != null) Column(Modifier.padding(horizontal = 24.dp, vertical = 26.dp)) {
+        T(empty.format(day("EEEE d MMMM")), 15f, 22f, color = Color(0xFFB6C3EC), lines = 1, most = 1.2f)
+        T(if (empty > today) "Nothing here yet" else "Nothing kept this day", 24f, 32f, Modifier.padding(top = 6.dp), track = -.02f, lines = 1, most = 1.15f)
+        if (st.adding == null) Tap("Add a memory to ${empty.format(day("d MMMM"))}", { f.plus(empty) }, Modifier.padding(top = 22.dp).height(52.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .16f)) { Row(Modifier.padding(start = 16.dp, end = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(Icon.Plus, 22f); T("Add a memory", 17f, 24f, lines = 1, most = 1.15f) } }
+    } }
+    AddBox(f, today)
+    Kid(st, "d-none", 3, Modifier.at(24f, 560f + st.dy).width(342.dp), on = { days(it) && it.a.library.loaded && it.inMonth().isEmpty() && !bare(it) }) { T(quiet("*Nothing kept in* ${st.month.format(day("MMMM"))} *yet.*"), 22f, 30f, track = -.015f) }
 
+    Kid(st, "b-new", 1, on = { it.s == "buckets" }) { Round(Icon.Plus, "New bucket", 326f, 118f) { a.go("bucketnew") } }
     Kid(st, "b-list", 2, Modifier.at(24f, 190f).box(342f, st.h + st.foot - 190), on = { it.s == "buckets" }) {
         Column(Modifier.fillMaxSize().verticalScroll(st.scroll("buckets"))) {
             lib.buckets.forEach { b -> Tap(null, { a.go("bucket/${b.id}") }, Modifier.box(342f, 104f), RoundedCornerShape(24.dp), align = Alignment.TopStart) {
-                Column(Modifier.padding(top = 22.dp)) { T(b.name, 26f, 34f, Modifier.width(222.dp), track = -.02f, lines = 1, most = 1.15f); T(count(st.of(b.id).size), 16f, 22f, Modifier.padding(top = 2.dp), color = Color.White.copy(alpha = .85f), most = 1.2f) } } }
+                Column(Modifier.padding(top = 22.dp)) { T(b.name, 26f, 34f, Modifier.width(222.dp), track = -.02f, lines = 1, most = 1.15f); Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { if (b.pinned) Glyph(Icon.Pin, 18f, Color.White.copy(alpha = .85f)); T(st.of(b.id).size.let { if (it == 0) "Nothing in it yet" else count(it) }, 16f, 22f, color = Color.White.copy(alpha = .85f), most = 1.2f) } } } }
             if (lib.loaded && lib.buckets.isEmpty()) T(quiet("Buckets fill themselves. *When you keep a memory, Rosit offers a place for it.*"), 22f, 30f, Modifier.padding(bottom = 16.dp), track = -.015f)
             Box(Modifier.height(120.dp))
         }
@@ -195,11 +289,30 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
         Box(Modifier.fillMaxSize().verticalScroll(st.scroll("bucket"))) { Box(Modifier.width(390.dp).height(max(st.h, 262f + 486 * rows + 100).dp)) {
             T(b?.name.orEmpty(), 32f, 39f, Modifier.at(24f, 112f).width(342.dp), track = -.025f, lines = 1, most = 1.1f)
             T(if (all.isEmpty()) "Nothing in here yet" else "${number(all.size).replaceFirstChar(Char::uppercase)} ${if (all.size == 1) "memory" else "memories"}, the last ${all[0].at.format(day("'in' MMMM"))}", 32f, 39f, Modifier.at(24f, 151f).width(342.dp), color = DIM, track = -.025f, lines = 2, most = 1f)
-            all.forEachIndexed { j, m -> val p = st.tile(j); Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(28.dp)) {
-                BasicText(m.title, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 12.dp, bottom = 13.dp), style(16f, 22f).copy(shadow = LIFT), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) } }
+            fun flip(m: Mem) { st.selecting = true; st.select = if (m.id in st.select) st.select - m.id else st.select + m.id }
+            all.forEachIndexed { j, m -> val p = st.tile(j); val on = m.id in st.select
+                Tap("${m.title}, ${whenText(m.at)}", { if (st.selecting) flip(m) else a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(28.dp), chosen = if (st.selecting) on else null, hold = { flip(m) }, holdLabel = "Choose several") {
+                    if (st.selecting) Box(Modifier.align(Alignment.TopEnd).padding(14.dp).size(30.dp).then(if (on) Modifier.background(Color.White, CircleShape) else Modifier.background(Color(30, 20, 40, 120), CircleShape).border(2.dp, Color.White, CircleShape)), Alignment.Center) { if (on) Glyph(Icon.Check, 20f, WHITE_INK) }
+                    Name(m.title) } }
         } }
     }
-    Kid(st, "k-back", 0, on = { it.s in setOf("bucket", "month") }) { Round(Icon.Back, "Back", 16f) { f.back() } }
+    val choosing = { s: Stage -> s.s == "bucket" && s.selecting }; val chosen = held(choosing(st), st.together().filter { m -> m.buckets.any { it.id == bucket } })
+    Kid(st, "k-edit", 0, on = { inside(it) && !it.selecting && b != null }) {
+        if (st.of(bucket).isNotEmpty()) Round(Icon.Check, "Choose several", 268f) { st.selecting = true }
+        Round(Icon.Pen, "Change this bucket", 326f) { a.go("bucketedit/$bucket") }
+    }
+    Kid(st, "k-top", 0, Modifier.at(16f, 46f).box(358f, 56f), on = choosing) { Row(Modifier.fillMaxSize().glass(28f).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tap("Stop choosing", { f.back() }, Modifier.size(48.dp)) { Glyph(Icon.Close) }
+        T(if (chosen.isEmpty()) "Tap the ones you want" else "${chosen.size} chosen", 18f, 26f, Modifier.weight(1f).padding(start = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, lines = 1, most = 1.15f)
+        val every = st.of(bucket); if (chosen.size < every.size) Tap(null, { st.select = every.map { it.id }.toSet() }, Modifier.height(48.dp), RoundedCornerShape(24.dp)) { T("All", 17f, 24f, Modifier.padding(horizontal = 16.dp), lines = 1, most = 1.15f) }
+    } }
+    Kid(st, "k-bar", 1, Modifier.at(16f, 740f + st.dy).box(358f, 72f), on = choosing) { Row(Modifier.fillMaxSize().glass(36f).padding(horizontal = 8.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+        @Composable fun Act(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, go: () -> Unit) = Tap(null, go, Modifier.weight(1f).height(60.dp).graphicsLayer { alpha = if (on) 1f else .4f }, RoundedCornerShape(28.dp), enabled = on) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(icon, 24f); T(text, 14f, 20f, lines = 1, most = 1.15f) } }
+        Act("Move or copy", Icon.Bucket, chosen.isNotEmpty()) { a.go("file/$MANY") }
+        Act("Cover", Icon.Photo, chosen.size == 1 && chosen[0].photos.isNotEmpty()) { b?.let { a.cover(it, chosen[0]) }; f.back() }
+        Act("To the bin", Icon.Trash, chosen.isNotEmpty()) { a.trashAll(chosen); f.back() }
+    } }
+    Kid(st, "k-back", 0, on = { it.s in setOf("bucket", "month") && !it.selecting }) { Round(Icon.Back, "Back", 16f) { f.back() } }
 
     val whole = { s: Stage -> s.s == "month" }
     Kid(st, "m-say", 1, Modifier.at(24f, 116f).width(326.dp), on = whole) {
@@ -212,7 +325,7 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
 }
 
 /* ---------- the letter ---------- */
-private val GLASS = Color(30, 20, 40, 87)
+internal val GLASS = Color(30, 20, 40, 87)
 @Composable internal fun Modifier.letterDrag(st: Stage): Modifier {
     val scope = rememberCoroutineScope()
     return pointerInput(st) {
@@ -261,7 +374,7 @@ private val GLASS = Color(30, 20, 40, 87)
     }
 }
 
-@Composable fun LetterPage(f: Flow, tape: Tape) {
+@Composable fun LetterPage(f: Flow, tape: Tape, today: LocalDate = LocalDate.now()) {
     val st = f.st; val a = f.a; val m = st.m; val on = { s: Stage -> s.s == "letter" }
     val mem = st.open; val meta = remember(mem) { mem?.let(::metaText).orEmpty() }
     val gone = st.s == "letter" && mem == null && a.library.loaded
@@ -314,19 +427,30 @@ private val GLASS = Color(30, 20, 40, 87)
 
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
-    Kid(st, "l-share", 0, on = { on(it) && it.open != null }) {
-        Tap("Share", { st.menu = !st.menu }, Modifier.at(326f, 50f).box(48f, 48f).graphicsLayer { m.tick; alpha = (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 326f }, { 50f }, { 24f }, GLASS), enabled = !st.menu) { Glyph(Icon.Share) }
-        val items = buildList<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> {
-            if (mem?.photos?.isNotEmpty() == true) add(Triple("Just the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem.id}") })
-            add(Triple("Make a card", Icon.Card) { st.menu = false; st.solo = false; a.go("share/${mem!!.id}") }); add(Triple("Change it", Icon.Pen) { st.menu = false; a.go("edit/${mem!!.id}") })
-        }
-        run { if (m.seen { m["mn"] > .01f } || st.menu) {
-            val tall = 16f + 52 * items.size
-            Box(Modifier.spot(m, { 374 - (48 + 172 * max(0f, m["mn"])) }, { 50f }, { 48 + 172 * max(0f, m["mn"]) }, { 48 + (tall - 48) * max(0f, m["mn"]) }).graphicsLayer { m.tick; val n = max(0f, m["mn"]); alpha = (n * 6).coerceIn(0f, 1f); clip = true; shape = RoundedCornerShape(((24 + 4 * n) * density)) }
-                .frost(st, { 374 - (48 + 172 * max(0f, m["mn"])) }, { 50f }, { 24 + 4 * max(0f, m["mn"]) }, Color(30, 20, 40, 102))) {
-                Column(Modifier.at(8f, 8f).graphicsLayer { m.tick; alpha = ((m["mn"] - .45f) * 2.4f).coerceIn(0f, 1f) }) { for ((name, icon, go) in items) Tap(null, go, Modifier.box(204f, 52f), RoundedCornerShape(20.dp), enabled = st.menu, align = Alignment.CenterStart) { Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(icon); T(name, 17f, 24f, lines = 1, most = 1.15f) } } }
+    LetterPanel(f, today)
+}
+
+internal val RED = Color(214, 48, 58, 150)
+
+/** Deleting takes a breath: the red button fills for two seconds before it can be pressed, and the memory then waits in the bin. */
+@Composable fun SurePage(f: Flow) {
+    val st = f.st; val a = f.a; val here = { s: Stage -> s.sure && (s.s == "letter" || s.s == "edit") }
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(st.sure) { ready = false; if (st.sure) { kotlinx.coroutines.delay(2000); ready = true } }
+    val fill by androidx.compose.animation.core.animateFloatAsState(if (st.sure) 1f else 0f, androidx.compose.animation.core.tween(if (st.sure && !st.still) 2000 else 0, easing = androidx.compose.animation.core.LinearEasing), label = "wait")
+    Kid(st, "sure-veil", 0, Modifier.fillMaxSize(), on = here) { Box(Modifier.fillMaxSize().background(Color(4, 6, 20, 120)).pointerInput(Unit) { detectTapGestures { st.sure = false } }) }
+    Kid(st, "sure", 0, Modifier.at(24f, 300f + st.dy / 2).width(342.dp), on = here) {
+        Column(Modifier.fillMaxWidth().background(Color(34, 24, 44, 252), RoundedCornerShape(30.dp)).pointerInput(Unit) { detectTapGestures { } }.padding(24.dp)) {
+            T("Delete this memory?", 25f, 33f, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, track = -.02f, most = 1.2f)
+            T("It waits in the bin for $BIN_DAYS days. You can put it back until then.", 17f, 25f, Modifier.padding(top = 8.dp), color = SOFT, most = 1.4f)
+            Row(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                Tap(null, { st.sure = false }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), Color.White.copy(alpha = .14f)) { T("Keep it", 18f, 26f, lines = 1, most = 1.2f) }
+                Tap(if (ready) "Yes, delete" else "Yes, delete. Wait two seconds", { val m = st.mem(st.id); st.sure = false; if (m != null) { a.trash(m); a.reset() } }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), RED.copy(alpha = .32f), enabled = ready) {
+                    Box(Modifier.matchParentSize().drawBehind { drawRect(RED.copy(alpha = .75f), size = androidx.compose.ui.geometry.Size(size.width * fill, size.height)) })
+                    T("Yes, delete", 18f, 26f, Modifier.graphicsLayer { alpha = if (ready) 1f else .6f }, lines = 1, most = 1.2f)
+                }
             }
-        } }
+        }
     }
 }
 

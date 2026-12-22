@@ -25,6 +25,8 @@ import com.peterish8.rosit.features.keepsakes.KeepsakeStore
 import com.peterish8.rosit.features.keepsakes.exclusionsFor
 import kotlin.math.atan2
 import kotlin.math.cos
+import android.net.Uri
+import com.peterish8.rosit.data.StagedMedia
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
@@ -47,7 +49,7 @@ import java.util.Locale
 /** One memory, ready to draw. */
 data class Mem(
     val id: String, val title: String, val letter: String, val at: ZonedDateTime, val photos: List<File>, val voice: File?,
-    val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord,
+    val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
 ) { val day: LocalDate get() = at.toLocalDate() }
 
 data class DraftCard(val draft: MemoryDraft, val photo: File?, val updatedAt: Long, val job: JobEntity?)
@@ -116,26 +118,28 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun close() { opened = opened && library.loaded }
 
     private suspend fun read(times: Map<String, Long>, jobs: List<JobEntity>): Library = withContext(Dispatchers.Default) {
-        val zone = ZoneId.systemDefault()
+        val zone = ZoneId.systemDefault(); val since = V2Store.binSince(getApplication())
+        val (over, binned) = repo.trash().partition { m -> m.trashedAt?.let { daysLeft(it, since) == 0 } == true }
+        over.forEach { try { repo.permanentlyDelete(it.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
         val records = repo.timeline()
         val files = db.memoryDao().allAssets().associate { it.id to media.file(it.relativePath) }
         val used = records.flatMap { it.buckets }.groupingBy { it }.eachCount()
-        val buckets = repo.buckets().sortedByDescending { used[it.id] ?: 0 }
+        val buckets = repo.buckets().sortedWith(compareByDescending<BucketEntity> { it.pinned }.thenByDescending { used[it.id] ?: 0 })
         val byId = buckets.associateBy { it.id }
         val tints = db.v2Dao().tints().associate { it.assetId to it.color }
         fun ui(m: MemoryRecord): Mem {
             val at = Instant.ofEpochMilli(m.eventDate).atZone(zone)
             val photos = m.assets.filter { it.mimeType.startsWith("image/") }
-            val letter = letterOf(m)
+            val (letter, ps) = splitPs(letterOf(m))
             return Mem(m.id, m.title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }, letter, at,
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
-                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m)
+                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps)
         }
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
             DraftCard(d, d.media.firstOrNull { it.mimeType.startsWith("image/") }?.let { media.stagedFile(it.stagingId) }, times[d.id] ?: d.eventDate, jobs.firstOrNull { it.draftId == d.id })
         }.sortedByDescending { it.updatedAt }
-        Library(true, null, memories, buckets, drafts, look(records, memories, zone), repo.trash().map(::ui))
+        Library(true, null, memories, buckets, drafts, look(records, memories, zone), binned.map(::ui))
     }
 
     /** What to bring back today. People, days and memories the owner hid stay hidden. */
@@ -175,18 +179,68 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     }
     fun restore(m: Mem) = change("It could not be brought back. It is still in the bin.") { repo.restore(m.id); say("Back where it was") }
     fun erase(m: Mem) = change("It could not be deleted.") { repo.permanentlyDelete(m.id); say("Deleted for good") }
-    fun edit(m: Mem, title: String, letter: String, done: () -> Unit) = change("Your change was not saved. The words are still in the box.") {
+    fun edit(m: Mem, title: String, letter: String, ps: String, done: () -> Unit) = change("Your change was not saved. The words are still in the box.") {
         val r = m.record
         // The old note and story become one letter; what was actually said stays as it was.
-        repo.editMemory(MemoryDraft(id = r.id, title = title.trim().ifEmpty { null }, body = null, story = letter.trim().ifEmpty { null }, transcript = r.transcript, eventDate = r.eventDate,
+        repo.editMemory(MemoryDraft(id = r.id, title = title.trim().ifEmpty { null }, body = null, story = withPs(letter, ps).ifEmpty { null }, transcript = r.transcript, eventDate = r.eventDate,
             favorite = r.favorite, personIds = r.people.map { it.id }.toSet(), tagIds = r.tags.map { it.id }.toSet()))
         done()
         say("Saved")
     }
-    fun move(m: Mem, bucket: BucketEntity?, newName: String?) = change("It could not be moved. It is still where it was.") {
+    /** Only the day changes. The time of day stays, unless that would be later than now. */
+    fun redate(m: Mem, to: LocalDate) = change("The day was not changed.") {
+        val before = m.record.eventDate; val at = minOf(m.at.with(to).toInstant().toEpochMilli(), maxOf(before, System.currentTimeMillis()))
+        repo.setDay(m.id, at)
+        say("Now on ${to.format(day("d MMMM yyyy"))}", "Undo") { change("The day was not changed.") { repo.setDay(m.id, before); say("Back where it was") } }
+    }
+    /** More photos for a memory that is already kept. All of them, or none. */
+    fun addPhotos(id: String, uris: List<Uri>) { if (uris.isNotEmpty()) change("The photos were not added. The memory is as it was.") {
+        val room = MOST_PHOTOS - (repo.memory(id) ?: error("Memory not found")).assets.count { it.mimeType.startsWith("image/") }
+        if (room <= 0) { say("One memory holds $MOST_PHOTOS photos"); return@change }
+        val staged = ArrayList<StagedMedia>()
+        try {
+            uris.take(room).forEach { uri -> val item = media.stage(getApplication<Application>().contentResolver, uri); staged += item; require(item.mimeType.startsWith("image/") && opens(media.stagedFile(item.stagingId))) { "Unsupported media type" } }
+            val fresh = repo.addMedia(id, staged)
+            if (fresh.isEmpty()) say("Already in this memory")
+            else say((if (fresh.size == 1) "One photo added" else "${fresh.size} photos added") + if (uris.size > room) ". A memory holds $MOST_PHOTOS" else "", "Undo") { change("They are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
+        } finally { staged.forEach { media.discardStage(it.stagingId) } }
+    } }
+    private fun putBack(before: Map<String, Set<String>>) = change("That could not be undone.") { repo.setBuckets(before); say("Back where ${if (before.size == 1) "it was" else "they were"}") }
+    /** Moves memories to one bucket, or to none. [from] is the bucket they are being looked at in: the other buckets they are in stay as they are. */
+    fun move(all: List<Mem>, bucket: BucketEntity?, newName: String?, from: String? = null) = change("Nothing was moved. Try again.") {
+        val into = bucket ?: newName?.let { repo.createBucket(it) }
+        val before = repo.refile(all.map { it.id }) { now -> (if (from == null) emptySet() else now - from) + setOfNotNull(into?.id) }
+        say(if (into != null) (if (all.size == 1) "Moved to ${into.name}" else "${all.size} moved to ${into.name}") else if (from != null) "Taken out of this bucket" else "Taken out of every bucket", "Undo") { putBack(before) }
+    }
+    /** The same memory in one more bucket, or one fewer. It is never a second copy. */
+    fun alsoIn(all: List<Mem>, bucket: BucketEntity?, newName: String?, on: Boolean = true) = change("That was not changed. Try again.") {
         val into = bucket ?: newName?.let { repo.createBucket(it) } ?: return@change
-        repo.fileInBuckets(listOf(m.id), setOf(into.id), m.buckets.map { it.id }.toSet() - into.id)
-        say("Now in ${into.name}")
+        val before = repo.refile(all.map { it.id }) { now -> if (on) now + into.id else now - into.id }
+        say(if (on) (if (all.size == 1) "Also in ${into.name}" else "${all.size} are also in ${into.name}") else "Taken out of ${into.name}", "Undo") { putBack(before) }
+    }
+    fun trashAll(all: List<Mem>) = change("Nothing was moved to the bin.") {
+        val ids = all.map { it.id }; repo.moveToTrash(ids)
+        say(if (ids.size == 1) "Moved to the bin" else "${ids.size} moved to the bin", "Undo") { change("They are still in the bin.") { repo.restore(ids); say("Back where ${if (ids.size == 1) "it was" else "they were"}") } }
+    }
+
+    /* ---------- the buckets themselves ---------- */
+    private fun taken(name: String, but: String? = null) = library.buckets.firstOrNull { it.id != but && it.name.equals(name.trim(), true) }
+    /** What is wrong with a bucket name, in words for the screen, or nothing. */
+    fun nameProblem(name: String, but: String? = null): String? = if (name.isBlank()) "Give the bucket a name first" else taken(name, but)?.let { "You already have a bucket called ${it.name}" }
+    fun newBucket(name: String, done: () -> Unit) { val wrong = nameProblem(name); if (wrong != null) say(wrong) else change("The bucket was not made. Try again.") { repo.createBucket(name); done(); say("${name.trim()} is ready") } }
+    fun renameBucket(b: BucketEntity, name: String, done: () -> Unit) {
+        val wrong = nameProblem(name, b.id); if (wrong != null) { say(wrong); return }
+        if (name.trim() == b.name) { done(); return }
+        change("The name was not changed. Try again.") { if (repo.renameBucket(b.id, name)) { done(); say("Now called ${name.trim()}") } else say("You already have a bucket with that name") }
+    }
+    fun pinBucket(b: BucketEntity) = change("That was not changed. Try again.") { repo.changeBucket(b.id) { it.copy(pinned = !it.pinned) } }
+    fun cover(b: BucketEntity, m: Mem) = change("The cover was not changed. Try again.") {
+        val photo = m.record.assets.firstOrNull { it.mimeType.startsWith("image/") } ?: run { say("That memory has no photo"); return@change }
+        repo.changeBucket(b.id) { it.copy(coverAssetId = photo.id) }; say("Now the cover of ${b.name}")
+    }
+    fun removeBucket(b: BucketEntity, into: BucketEntity? = null) = change("The bucket is still here. Try again.") {
+        val removed = repo.removeBucket(b.id, into?.id)
+        say(if (into != null) "Joined with ${into.name}" else "Bucket deleted. Its memories are safe.", "Undo") { change("The bucket could not be brought back. Its memories are safe.") { repo.bringBack(removed); say("${b.name} is back") } }
     }
     fun dropDraft(card: DraftCard) = change("The draft could not be removed.") {
         LetterJobs.forget(getApplication(), card.draft.id)
@@ -219,7 +273,7 @@ fun whenText(at: ZonedDateTime, today: LocalDate = LocalDate.now()): String {
 }
 
 fun metaText(m: Mem): String {
-    val where = m.buckets.firstOrNull()?.let { " In ${it.name}" }.orEmpty()
+    val where = when (m.buckets.size) { 0 -> ""; 1 -> " In ${m.buckets[0].name}"; 2 -> " In ${m.buckets[0].name} and ${m.buckets[1].name}"; else -> " In ${m.buckets[0].name} and ${m.buckets.size - 1} more" }
     val who = m.record.people.map { it.name }
     val people = when (who.size) { 0 -> ""; 1 -> "ith ${who[0]}"; else -> "ith ${who.dropLast(1).joinToString(", ")} and ${who.last()}" }
     val days = ChronoUnit.DAYS.between(m.day, LocalDate.now()); val on = if (days < 2) whenText(m.at) else m.at.format(day(if (m.at.year == LocalDate.now().year) "EEEE d MMMM" else "d MMMM yyyy"))

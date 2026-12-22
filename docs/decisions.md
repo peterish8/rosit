@@ -4,6 +4,59 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-22
 
+### Each memory is asked how to write it
+**Decided:** once there are words and before the letter is written, Rosit asks: a diary, a text, or just the facts. It asks the same way after talking, after the nightly call and after a recording is written out. The fixed choice is gone from Settings.
+**Why:** the owner asked for it. Each memory is different.
+**Changes if:** the owner asks for a default again.
+
+### A P.S. is kept inside the letter's own text
+**Decided:** `withPs` puts it at the end of `story`, behind "P.S." and one invisible mark, and `splitPs` takes it apart for the screen. No new column.
+**Why:** older versions, backups and search keep working and still show it as a normal P.S. A "P.S." that someone types in the letter has no mark, so it stays where they wrote it.
+
+### The menu, the calendar and the slider are one piece of glass
+**Decided:** `LetterPanel.kt` draws one panel whose size springs between what it holds (`Stage.show`). The old words leave before the new ones come. A memory can not be moved to a day that has not happened.
+**Why:** the owner asked for the three dots themselves to turn into the calendar, and the calendar into the slider.
+
+### The bin empties itself after ten days
+**Decided:** Delete asks in its own card and cannot be pressed for two seconds. The memory then waits in the bin for `BIN_DAYS` (10), with the days left shown, and is then deleted for good when the library is read. Memories binned before this version get the full ten days from its first start (`bin_since`), so an update never deletes anything at once.
+**Why:** the owner asked for the wait, the second question and the ten days.
+**Supersedes:** a bin that kept everything until it was emptied by hand.
+
+### A title is a name, not the first line
+**Decided:** every writer is told to name the moment and not to reuse the opening words. The app checks the answer (`echoes`) and otherwise picks a telling phrase from what was said (`ownTitle`). It never invents words. A script it cannot judge keeps the opening words unless a writer model named it.
+**Why:** the owner saw the first words twice, as the title and in the letter.
+
+### The camera stays open for several instants
+**Decided:** each photo drops onto a small pile and the camera is ready again. Only Done goes on to the voice.
+**Why:** the owner wanted to take many before talking.
+
+### The backup folder is a locked copy, not the library itself
+**Decided:** the library stays in the app's private storage. If the owner chooses a folder, Rosit writes the whole library there as one encrypted file after changes and keeps the last two. Choosing a folder that already holds a library adds it to this phone and removes nothing. The password is always needed.
+**Why:** a readable folder would show the owner's memories to other apps, and Android's folder access is too slow and fragile for a live database. Memories, photos and voices are stored once and only referred to by buckets, in the library and in the copy.
+**Changes if:** libraries grow so large that copying everything takes too long.
+
+### A memory in two buckets is one memory
+**Decided:** the owner approved moving, copying, choosing several, and editing buckets, including joining and deleting them. "Also keep in" adds a bucket to the same memory; it never makes a second copy. A move from inside a bucket leaves the memory's other buckets alone. Joining or deleting a bucket changes only where memories are kept, never the memories. Moving, copying, joining and deleting have Undo.
+**Why:** two copies would drift apart when one is edited, and a bucket must never be a way to lose a memory.
+**Changes if:** the owner asks for real copies.
+**Supersedes:** the note in the calendar and buckets handoff that bucket deletion was not requested.
+
+### A held date becomes one box
+**Decided:** holding a date folds the date grid, and only the grid, into that date and opens one plain box to add to that day, with a Back button. It replaces a small button that floated over the dates.
+**Why:** the owner saw the small button and asked for the calendar to become one box, then asked for it to be as simple and clean as possible, without particles.
+**Changes if:** the owner asks for another way in.
+
+### Pins and chosen days live in local preferences
+**Decided:** Home holds up to five pinned memories, kept as ids in `V2Prefs.pins`. A draft whose day was chosen in the calendar is marked in `rosit_days`, so a photo's own date does not move it, also after a restart. The database did not change.
+**Why:** neither needs a migration, and nothing leaves the phone.
+Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made before 2.0.2 simply has none.
+**Changes if:** they need to be searched or shared between phones.
+
+### Calendar capture, local bucket management, and Home memory browsing
+**Decided:** On 2026-12-22 the owner approved selecting a calendar day to create a memory for that date, creating and renaming local buckets, and swiping Home to reveal a tidy memory collage. Cards open the existing memory view. Long-pressing a memory entry pins it in the Home header. The selected calendar date takes precedence over photo EXIF metadata.
+**Why:** the owner requested direct capture for a chosen day, straightforward bucket management, and a browsable Home view.
+**Changes if:** the owner changes these requested interactions before implementation.
+
 ### 2.x is the main app and 1.x is archived
 **Decided:** the 2.x app sits at the repository root (`app/`). The complete 1.x app, its onboarding film, design and planning documents are in `archive/v1/`, read-only and built by nothing. "Android checks" now lints and tests the app that ships. It no longer runs the 1.x emulator tests, because 2.x has none.
 **Why:** the owner asked for it. Two apps side by side sent agents to the wrong code, the wrong design and a green check that meant nothing.

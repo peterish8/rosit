@@ -97,10 +97,10 @@ private class Fade {
 @Composable fun Decode(st: Stage) {
     val context = LocalContext.current
     for (p in st.sprites) key(p.key) {
-        LaunchedEffect(p.model, p.big) {
+        LaunchedEffect(p.model, p.big, p.mid) {
             val model = p.model ?: run { p.picture = null; return@LaunchedEffect }
             if (model is Bitmap) { p.picture = Picture(model); return@LaunchedEffect }
-            val side = if (p.big) 1600 else 420
+            val side = if (p.big) 1600 else if (p.mid) 800 else 420
             val result = SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(model).size(side, side).allowHardware(hardwarePictures).build())
             if (result is SuccessResult) runCatching { result.image.toBitmap() }.getOrNull()?.let { if (p.shownModel != null && p.shownModel != model && p.picture != null) st.swapped(p); p.picture = Picture(it); p.shownModel = model }
         }
@@ -125,7 +125,7 @@ private fun DrawScope.units(draw: DrawScope.() -> Unit) = scale(density, density
         val m = st.m; m.tick; if (st.s == "share") m.beat
         val o = m["sho"]; if (o < .01f) return@Canvas
         val lift = m["sc"] * (528 + st.ly) * min(1f, m["pf_m:${st.last}"])
-        val y = max(min(-40f, m["shy"]), m["shy"] - lift) + 380 * m["vw"]
+        val y = max(min(-40f, m["shy"]), m["shy"] - lift) + 380 * m["vw"] + if (st.s == "home") m["hd"] else 0f
         val size = Size(m["shw"], m["shh"] + lift + st.foot); val r = CornerRadius(max(0f, m["shr"]))
         units { lean(st) { translate(m["shx"], y) {
             val a = o.coerceIn(0f, 1f)
@@ -146,16 +146,18 @@ private fun DrawScope.units(draw: DrawScope.() -> Unit) = scale(density, density
     }
 }
 
+private val SPOT = FloatArray(4)
 private fun DrawScope.photo(st: Stage, p: Sprite, fade: Fade, blank: Paint) {
     val m = st.m; var o = p.o.x; if (o < .01f) return
     val mine = p.key == "m:${st.last}"; val ff = p.f.x; val up = if (mine) m["sc"] else 0f; val vw = if (mine) m["vw"] else 0f
     val w = max(1f, p.w.x); val h = max(1f, p.h.x); val tall = h + (st.h + st.foot - 470 - st.ly) * vw * ff
-    val x = p.x.x; val y = p.y.x - st.offset(p.list) - up * (480 + st.ly)
+    val x = p.x.x + st.nudgeX(p.key); val y = p.y.x - st.offset(p.list) - up * (480 + st.ly) + st.nudgeY(p)
     if (y > st.h + 60 || y + tall < -60) return
     if (p.top > 0) o *= ((y + 24 - p.top) / 24).coerceIn(0f, 1f)
     // Round all the way: the corners only melt once the photo is touching the edges of the screen.
     val gap = (maxOf(x, 390 - x - w, p.y.x) / 46).coerceIn(0f, 1f); val melt = 1 - ff + ff * gap * gap * (3 - 2 * gap); val r = min(p.r.x, w / 2).coerceAtLeast(0f) * melt
-    lean(st) { withTransform({ translate(x, y); rotate(p.a.x, Offset(w / 2, tall / 2)) }) {
+    val at = if (st.onCard(p.key)) SPOT.also { it[0] = x + w / 2; it[1] = y + tall / 2; it[2] = 1f; it[3] = 1f } else st.drawn(x + w / 2, y + tall / 2, SPOT); o *= at[3] * st.passing(p.key); if (o < .01f) return; val inX = at[0] - w / 2; val inY = at[1] - tall / 2; val size = at[2]
+    lean(st) { withTransform({ translate(inX, inY); if (size < 1f) scale(size, size, Offset(w / 2, tall / 2)); rotate(p.a.x, Offset(w / 2, tall / 2)) }) {
         val canvas = drawContext.canvas.nativeCanvas; val pic = p.picture; val alpha = o.coerceIn(0f, 1f)
         if (pic == null || pic.ratio <= 0f) {
             blank.color = p.tint; blank.alpha = (alpha * 255).roundToInt(); canvas.drawRoundRect(0f, 0f, w, tall, r, r, blank)
@@ -214,13 +216,13 @@ private val TITLE = style(34f, 42f, track = -.02f)
         val m = st.m; m.tick; if (st.s == "share") m.beat
         units {
             for (n in st.names) {
-                val o = n.o.x; val made = n.layout ?: continue; if (o < .01f) continue
+                val made = n.layout ?: continue; val o = n.o.x * st.passing(n.key); if (o < .01f) continue
                 val mine = n.key == "m:${st.last}"
-                val y = n.y.x - st.offset(n.list) - if (mine) m["sc"] * (290 + st.ly) - m["vw"] * 480 else 0f
+                val y = n.y.x - st.offset(n.list) - (if (mine) m["sc"] * (290 + st.ly) - m["vw"] * 480 else 0f) + if (st.s == "home") m["hd"] else 0f
                 if (y > st.h + 50 || y < -60) continue
                 val wide = made.size.width.toFloat(); val fit = min(1f, max(.62f, n.room / wide)); val s = n.s.x / 34 * fit
                 val seen = if (n.list != null) ((y - 128) / 20).coerceIn(0f, 1f) else 1f
-                lean(st) { withTransform({ translate(n.x.x, y + (1 - fit) * 21 * n.s.x / 34); scale(s, s, Offset.Zero) }) {
+                lean(st) { withTransform({ translate(n.x.x + st.nudgeX(n.key), y + (1 - fit) * 21 * n.s.x / 34); scale(s, s, Offset.Zero) }) {
                     val color = if (mine && plan != null) ink else Color.White; val alpha = (o * seen).coerceIn(0f, 1f); val room = n.room / fit
                     if (wide <= room + 1) drawText(made, color, alpha = alpha)
                     else drawText(made, Brush.horizontalGradient(0f to color, .88f to color, 1f to color.copy(alpha = 0f), startX = 0f, endX = room), alpha = alpha)

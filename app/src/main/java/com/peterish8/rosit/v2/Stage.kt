@@ -15,6 +15,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
@@ -32,6 +33,8 @@ data class Line(val x: Float, val y: Float, val s: Float, val w: Float, val o: F
     var z by mutableIntStateOf(4)
     /** Large enough on screen to be worth decoding large. */
     var big by mutableStateOf(false)
+    /** Seen at half the width of the screen, many at once. */
+    var mid by mutableStateOf(false)
     var spoken = false
     /** What is on screen now, and what it is fading from. */
     var picture by mutableStateOf<Picture?>(null); var before: Picture? = null; var shownModel: Any? = null
@@ -74,7 +77,9 @@ data class CardPlan(val x: Float, val y: Float, val w: Float, val h: Float, val 
 val NIGHT_SHEET = Color(7, 10, 30)
 val WHITE_INK = Color(0xFF2A0A22)
 val NIGHT_INK = Color(0xFF0C1A4A)
-val LISTS = setOf("drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening")
+val LISTS = setOf("drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening", "bucketnew", "bucketedit", "join")
+/** The memories chosen together, where a route would name one. */
+const val MANY = "many"
 /** How long a photo stays before the next one fades in, and how long the reel waits after a touch. */
 internal const val STAY = 5.5f
 internal const val REST = 15.0
@@ -105,8 +110,41 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     var month by mutableStateOf(YearMonth.now())
     var day by mutableStateOf<LocalDate?>(null)
     var nth by mutableIntStateOf(0)
+    /** The day was chosen by a finger, so what is made next belongs to it. */
+    var picked by mutableStateOf(false)
+    /** The day whose date is being held, with the button to add to it. */
+    var adding by mutableStateOf<LocalDate?>(null)
+    /** The date everything fell into, and whether something was started from there, so nothing comes back out behind it. */
+    private var core = 0f to 0f
+    var gone = false; private set
+    /** The box is open, or still closing. */
+    var boxed by mutableStateOf(false); private set
+    /** While a date is held the other dates go into it, the near ones first. Gives where a point is now, and how big and clear it is. */
+    fun drawn(x: Float, y: Float, to: FloatArray): FloatArray {
+        val a = (m["ad"] / .62f).coerceIn(0f, 1f); if (a <= 0f || s != "days") { to[0] = x; to[1] = y; to[2] = 1f; to[3] = 1f; return to }
+        val dx = x - core.first; val dy = y - core.second; val far = (hypot(dx, dy) / 480f).coerceIn(0f, 1f)
+        val u = (a * 1.45f - far * .45f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }; val left = 1 - u
+        to[0] = core.first + dx * left; to[1] = core.second + dy * left; to[2] = 1 - .6f * u; to[3] = 1 - u; return to
+    }
+    /** The photo on the card below the calendar, which stays where it is. */
+    fun onCard(key: String) = key == today?.key()
+    /** How far the box has opened out of that date. */
+    fun opened() = ((m["ad"] - .42f) / .58f).coerceAtLeast(0f)
+    /** Memories chosen together inside a bucket. */
+    var selecting by mutableStateOf(false)
+    var select by mutableStateOf<kotlin.collections.Set<String>>(emptySet())
+    /** Filing: the memory stays where it is and is kept in more buckets as well. */
+    var also by mutableStateOf(false)
+    var pins by mutableStateOf<List<String>>(emptyList())
     var view by mutableStateOf(false); private set
     var menu by mutableStateOf(false)
+    /** What the glass is now, how tall it wants to be, and how often it has been opened. */
+    var panel by mutableStateOf(MENU); private set
+    private var glass by mutableFloatStateOf(224f)
+    var shown by mutableIntStateOf(0); private set
+    fun show(what: String, tall: Float) { if (!menu) { shown++; m.jump("mw", if (what in MENUS) 220f else 358f); m.jump("mh", tall) }; panel = what; glass = tall; menu = true }
+    /** Asking once more before a memory goes to the bin. */
+    var sure by mutableStateOf(false)
     var look by mutableIntStateOf(0)
     var tab by mutableIntStateOf(0)
     var square by mutableStateOf(false)
@@ -159,13 +197,34 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     val lib get() = a.library
     fun mem(id: String?): Mem? = if (id == null) null else lib.memories.firstOrNull { it.id == id } ?: lib.trash.firstOrNull { it.id == id }
     val open: Mem? get() = mem(last)
-    fun lately() = lib.memories.take(max(1, ((h - 94 - 502) / 68).toInt()))
+    fun pinned() = pins.mapNotNull { id -> lib.memories.firstOrNull { it.id == id } }
+    /** The newest memories that are not already higher up on Home. */
+    fun lately() = lib.memories.filter { it.id != lib.look?.memory?.id && it.id !in pins }.take(max(1, ((h - 94 - 502) / 68).toInt()))
+    /** Where the sentence of Home begins: pinned memories sit above it. */
+    fun sayTop() = if (pinned().isEmpty()) 126f else 164f
+    fun pinAt(n: Int) = 24f + 62 * n
+    fun together() = lib.memories.filter { it.id in select }
+    /** The cover comes first, then the newest. */
+    fun faces(b: com.peterish8.rosit.data.BucketEntity) = of(b.id).filter { it.photos.isNotEmpty() }.let { all -> val first = b.coverAssetId?.let { c -> all.firstOrNull { m -> m.record.assets.any { it.id == c } } }; if (first == null) all else listOf(first) + (all - first) }
+
+    /** All memories side by side in two columns, straight, each next one under the shorter column. */
+    private var bricksOf: List<Mem>? = null; private var bricks = emptyList<FloatArray>(); private var bricksEnd = 0f
+    fun wall(): List<FloatArray> {
+        if (bricksOf !== lib.memories) {
+            val ends = floatArrayOf(WALL, WALL)
+            bricks = lib.memories.map { m -> val c = if (ends[0] <= ends[1]) 0 else 1; val tall = if (m.photos.isEmpty()) 152f else BRICKS[Math.floorMod(m.id.hashCode(), BRICKS.size)]
+                floatArrayOf(16f + 183 * c, ends[c], 175f, tall).also { ends[c] += tall + 8 } }
+            bricksOf = lib.memories; bricksEnd = max(ends[0], ends[1])
+        }
+        return bricks
+    }
+    fun wallEnd(): Float { wall(); return bricksEnd }
     fun inMonth() = lib.memories.filter { YearMonth.from(it.at) == month }
     fun onDay(d: LocalDate?) = if (d == null) emptyList() else lib.memories.filter { it.day == d }.sortedBy { it.at }
     val today: Mem? get() = onDay(day).let { if (it.isEmpty()) null else it[nth % it.size] }
     fun of(bucket: String?) = lib.memories.filter { m -> m.buckets.any { it.id == bucket } }
     fun weeks() = (month.atDay(1).dayOfWeek.value - 1 + month.lengthOfMonth() + 6) / 7
-    fun weekStep() = if (weeks() > 5) 50f else 56f
+    fun weekStep() = min(if (weeks() > 5) 50f else 56f, ((255f + dy) / max(1, weeks() - 1)).coerceAtLeast(44f))
     fun cell(d: LocalDate): Pair<Float, Float> { val n = d.dayOfMonth - 1 + month.atDay(1).dayOfWeek.value - 1; return 45f + 50 * (n % 7) to 213f + weekStep() * (n / 7) }
     fun tile(j: Int): FloatArray { val p = TILES[j % 4]; return floatArrayOf(p[0], p[1] + 486f * (j / 4), p[2], p[3]) }
     fun gridAt(j: Int) = 24f + (j % 3) * 116 to 146f + (j / 3) * 146
@@ -184,18 +243,26 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val next = if (locked) "lock" else head
         val key = route.substringAfter('/', "").ifEmpty { null }
         if (next == s && key == id) return
-        if (next != s) { view = false; menu = false; hold = false; pulled = false; m.cancel() }
+        // What a finger already moved stays where it is seen, and travels on from there.
+        val hd = m["hd"]
+        if (hd != 0f && s == "home" && next == "all") { m.shift(m.spring("shy"), hd); sprites.forEach { p -> m.shift(p.y, nudgeY(p) - hd * .5f) }; names.forEach { m.shift(it.y, hd) } }
+        if (hd != 0f && s == "all" && next != "all") sprites.forEach { p -> if (p.list == "all") m.shift(p.y, hd * .5f) }
+        if (next != s) { gone = adding != null; if (gone) sprites.forEach { if (it.key != today?.key()) m.set(it.o, 0f) }; adding = null; m.to("dx", 0f, 12f); if (next == "home" && s == "all") m.jump("hd", 0f) else m.to("hd", 0f, 9f, 1f, if (next == "all") .3f else 0f) }
+        if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
+        if (next !in setOf("days", "file", "letter")) picked = false
+        if (next != s) { view = false; menu = false; sure = false; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
         if (next == "share") { last = key; m.jump("gs", 1f); m.jump("gx", 0f); m.jump("gr", 0f); sent = false; tab = 0 } else solo = false
-        if (next != "cam") snap = null
+        if (next != "cam") { snap?.let { sprite(it).big = false }; snap = null }
         if (next == "days" && day == null) lib.memories.firstOrNull()?.let { month = YearMonth.from(it.at); day = it.day; nth = max(0, onDay(it.day).indexOf(it)) }
         s = next; id = key
     }
     /** The camera's photo starts exactly where the camera was looking. */
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
+    fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
-    init { m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs")) m.jump(k, 0f) }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
@@ -207,7 +274,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
 
     /** Only what is near the screen of a long list is held. */
     private var page by mutableIntStateOf(0)
-    private fun near(y: Float) = y > (page - 1) * 700f && y < (page + 2) * 700f + h
+    fun near(y: Float) = y > (page - 1) * 700f && y < (page + 2) * 700f + h
 
     private fun sprite(key: String) = sprites.firstOrNull { it.key == key } ?: Sprite(key, m).also { sprites += it }
     private fun name(key: String) = names.firstOrNull { it.key == key } ?: Name(key, m).also { names += it }
@@ -219,21 +286,27 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         fun put(e: Mem, pose: Pose) { if (out.putIfAbsent(e.key(), pose) == null) sprite(e.key()).let { it.model = e.photos.getOrNull(if (e.id == last) frame else 0) ?: e.photos.firstOrNull(); it.tint = e.tint; it.spoken = e.voice != null } }
         when (s) {
             "home" -> {
-                lib.look?.memory?.let { if (it.photos.isNotEmpty() || true) put(it, (pill ?: return@let).copy(r = 18f, z = 6)) }
-                lately().filter { it.id != lib.look?.memory?.id }.take(max(1, ((h - 94 - 502) / 68).toInt())).forEachIndexed { n, e -> put(e, Pose(24f, 502f + 68 * n, 52f, 60f, 16f, d = .05f * n)) }
+                val top = pinned()
+                lib.look?.memory?.let { if (it.photos.isNotEmpty() || true) put(it, (pill ?: return@let).let { p -> p.copy(y = p.y + sayTop(), r = 18f, z = 6) }) }
+                top.forEachIndexed { n, e -> val at = Pose(pinAt(n), 102f, 52f, 52f, 18f, z = 6, d = .03f * n)
+                    // The memory Home is talking about already has its photo in the sentence, so its pin is a second, small one.
+                    if (e.id == lib.look?.memory?.id) { val k = "pin:${e.id}"; out[k] = at; sprite(k).let { it.model = e.photos.firstOrNull(); it.tint = e.tint } } else put(e, at) }
+                lately().forEachIndexed { n, e -> put(e, Pose(24f, 502f + 68 * n, 52f, 60f, 16f, d = .05f * n)) }
             }
+            "all" -> wall().forEachIndexed { j, p -> if (near(p[1])) put(lib.memories[j], Pose(p[0], p[1], p[2], p[3], 26f, z = 5, d = min(.24f, .025f * j), list = "all")) }
             "letter" -> open?.let { if (it.photos.isEmpty()) put(it, Pose(0f, -480f, 390f, 470f, 92f, 0f, f = 1f, z = 7)) else put(it, Pose(0f, 0f, 390f, 470f + ly, 92f, f = 1f, z = 7)) }
             "share" -> open?.let { put(it, card().photo) }
             "days" -> {
                 today?.let { put(it, Pose(30f, 510f + dy, 146f, 186f, 20f, z = 9)) }
                 inMonth().asReversed().groupBy { it.day }.forEach { (d, all) -> if (d != day) (all.firstOrNull { it.photos.isNotEmpty() } ?: return@forEach).let { e -> val (x, y) = cell(d); put(e, Pose(x - 22, y - 22, 44f, 44f, 22f, d = .018f * d.dayOfMonth)) } }
             }
-            "buckets" -> lib.buckets.forEachIndexed { n, b -> if (near(202f + 104 * n)) of(b.id).filter { it.photos.isNotEmpty() && it.key() !in out }.take(2).forEachIndexed { j, e ->
+            "buckets" -> lib.buckets.forEachIndexed { n, b -> if (near(202f + 104 * n)) faces(b).filter { it.key() !in out }.take(2).forEachIndexed { j, e ->
                 put(e, Pose(260f + 42 * j, 202f + 104 * n, 64f, 80f, 18f, a = if (j == 1) 4f else -4f, z = 5 + j, d = min(.4f, .05f * n + .03f * j), list = "buckets", top = 196f)) } }
-            "bucket" -> of(id).forEachIndexed { j, e -> val p = tile(j); if (near(p[1])) put(e, Pose(p[0], p[1], p[2], p[3], 28f, z = 6, d = min(.3f, .06f * j), list = "bucket")) }
+            "bucket" -> of(id).forEachIndexed { j, e -> val p = tile(j); val q = if (e.id in select) 7f else 0f; if (near(p[1])) put(e, Pose(p[0] + q, p[1] + q, p[2] - 2 * q, p[3] - 2 * q, 28f, z = 6, d = min(.3f, .06f * j), list = "bucket")) }
             "month" -> inMonth().filter { it.photos.isNotEmpty() }.forEachIndexed { i, e -> val (x, y) = hourSpot(e); put(e, Pose(x - 24, y - 24, 48f, 48f, 24f, d = min(.5f, .03f * i))) }
             in LISTS, "file" -> if (s != "file" || id != null) {
-                if (s == "file") mem(id)?.takeIf { it.photos.isNotEmpty() }?.let { put(it, Pose(40f, 128f, 124f, 154f, 24f, z = 9, d = .12f)) }
+                if (s == "file") mem(id)?.takeIf { it.photos.isNotEmpty() }?.let { put(it, Pose(40f, 128f, 124f, 100f, 24f, z = 9, d = .12f)) }
+                if (s == "file" && id == MANY) together().filter { it.photos.isNotEmpty() }.take(4).let { all -> all.forEachIndexed { n, e -> put(e, Pose(40 + n * min(112f, 186f / max(1, all.size - 1)), 128f, 124f, 100f, 24f, z = 9 - n, d = .1f + .05f * n)) } }
                 val rows = when (s) { "bin" -> lib.trash; "search" -> found; else -> emptyList() }
                 rows.forEachIndexed { n, e -> if (near(rowTop(s) + 76f * n)) put(e, Pose(36f, 0f + rowTop(s) + 76 * n, 52f, 60f, 16f, d = min(.3f, .03f * n), list = s, top = 150f)) }
                 if (s == "drafts") lib.drafts.forEachIndexed { n, d -> if (near(rowTop(s) + 76f * n)) { val k = "d:${d.draft.id}"; out[k] = Pose(36f, rowTop(s) + 76 * n, 52f, 60f, 16f, d = min(.3f, .03f * n), list = s, top = 150f); sprite(k).let { it.model = d.photo; it.spoken = d.draft.media.any { x -> x.mimeType.startsWith("audio/") } } } }
@@ -250,7 +323,11 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val by = roll.associateBy { it.key }
         when (s) {
             "pick" -> roll.forEachIndexed { i, e -> val (x, y) = gridAt(i + 2); if (!near(y)) return@forEachIndexed; val q = if (e.key in chosen) 4f else 0f; put(e, Pose(x + q, y + q, 110 - 2 * q, 138 - 2 * q, 22f, d = min(.4f, .022f * i), list = "pick", top = 140f)) }
-            "cam" -> by[snap]?.let { put(it, Pose(8f, 96f, 374f, 468f + dy, 38f, z = 9)) }
+            "cam" -> {
+                // Each instant drops onto the little pile in the corner, so the next one can be taken.
+                chosen.mapNotNull { by[it] }.filter { it.key != snap }.takeLast(3).forEachIndexed { n, e -> put(e, Pose(24f + n * 14, 667f + dy, 54f, 54f, 17f, z = 5 + n)) }
+                by[snap]?.let { put(it, Pose(8f, 96f, 374f, 468f + dy, 38f, z = 9)) }
+            }
             "add" -> (chosen.firstNotNullOfOrNull { by[it] } ?: offered?.let { by[it] })?.let { e -> val on = e.key in chosen; put(e, if (on) Pose(34f, 214f, 152f, 194f, 28f, z = 6, d = .1f) else Pose(30f, 210f, 160f, 202f, 28f, z = 6, d = .1f)) }
             else -> {
                 val all = chosen.mapNotNull { by[it] }; val alone = all.size == 1
@@ -278,7 +355,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             "bucket" -> gone.copy(y = y + 60)
             "write" -> gone.copy(y = y - 24)
             "home" -> gone.copy(x = 24f, y = 760f + dy, w = 52f, h = 60f)
-            "days" -> gone.copy(x = 100f, y = 900f + dy, w = 52f, h = 60f)
+            "days" -> if (side != 0f && was == "days") gone.copy(x = c.x - side * 90) else gone.copy(x = 100f, y = 900f + dy, w = 52f, h = 60f)
             else -> gone.copy(y = y + 70)
         }
     }
@@ -287,7 +364,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val out = LinkedHashMap<String, Line>()
         fun put(e: Mem, l: Line) { if (out.putIfAbsent(e.key(), l) == null) name(e.key()).text = e.title }
         when (s) {
-            "home" -> lately().filter { it.id != lib.look?.memory?.id }.forEachIndexed { n, e -> put(e, Line(90f, 508f + 68 * n, 18f, 276f, d = .05f * n)) }
+            "home" -> lately().forEachIndexed { n, e -> put(e, Line(90f, 508f + 68 * n, 18f, 276f, d = .05f * n)) }
             "letter" -> open?.let { put(it, Line(24f, 402f + ly, 34f, 342f)) }
             "share" -> open?.let { val t = card().title; put(it, Line(t.x, t.y, t.s, t.w, t.o)) }
             "days" -> today?.let { put(it, Line(192f, 541f + dy, 18.5f, 168f)) }
@@ -307,11 +384,12 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val low = Sheet(16f, 880f + d, 358f, 214f, 32f, 0f)
         return when (s) {
             "lock" -> if (dawn) base.copy(light = now(470f, 0f), wy = -170f) else base.copy(light = now(662f - pin * 20, 0f), wy = -220f, cta = if (keypad) base.cta else wide)
-            "home" -> base.copy(light = now(500f, 52f), sheet = Sheet(0f, 440f, 390f, 460f + d, 36f, 1f), nav = 1f, cta = plus, plays = if (lib.look?.memory?.voice != null) 1f else 0f)
+            "home" -> base.copy(light = now(500f, 52f), sheet = Sheet(0f, 440f, 390f, 460f + d, 36f, 1f), nav = 1f, cta = plus, player = if (pinned().isEmpty()) 340f else 376f, plays = if (lib.look?.memory?.voice != null) 1f else 0f)
+            "all" -> base.copy(light = now(500f, 52f), wy = 160f, scrim = .3f, sheet = Sheet(0f, 900f + d, 390f, 460f + d, 36f, 1f), nav = 1f, cta = plus)
             "letter" -> base.copy(sheet = Sheet(0f, 404f + ly, 390f, 500f + d - ly, 36f, 1f), color = Color(e?.tint ?: DEFAULT_TINT), player = 748f + d, plays = if (e?.voice != null) 1f else 0f, wy = -70f, light = if (night(e)) Light(dusk = 0f, night = 1f, sun = 524f) else Light(sun = 524f))
-            "days" -> base.copy(wy = 112f, light = nightSky, sheet = Sheet(16f, 496f + d, 358f, 214f, 32f, if (today != null) 1f else 0f), color = Color(4, 7, 26), nav = 1f, act = 1f, cta = plus, ring = if (day != null && YearMonth.from(day) == month) 1f else 0f)
+            "days" -> base.copy(wy = 112f, light = nightSky, sheet = Sheet(16f, 496f + d, 358f, 214f, 32f, if (day != null && YearMonth.from(day) == month) 1f else 0f), color = Color(4, 7, 26), nav = 1f, act = 1f, cta = plus, ring = if (adding == null && day != null && YearMonth.from(day) == month) 1f else 0f)
             "buckets" -> base.copy(wy = 60f, light = nightSky, sheet = low.copy(y = 870f + d), color = Color(4, 7, 26), nav = 1f, act = 1f, cta = plus)
-            "bucket" -> base.copy(wy = 200f, light = Light(dusk = .4f, sun = 560f), gold = 1f, sheet = low, nav = 1f, act = 1f, cta = plus)
+            "bucket" -> base.copy(wy = 200f, light = Light(dusk = .4f, sun = 560f), gold = 1f, sheet = low, nav = if (selecting) 0f else 1f, act = 1f, cta = if (selecting) plus.copy(o = 0f) else plus)
             "month" -> base.copy(wy = 240f, light = nightSky.copy(sun = 700f), day = 1f, sheet = low, color = Color(4, 7, 26), nav = 1f, act = 1f, cta = plus)
             "pick" -> base.copy(light = if (c.state.call) calls.copy(moon = 594f) else now(590f, 0f), cta = wide.copy(o = if (chosen.isNotEmpty() || c.state.call) 1f else .45f))
             "cam" -> base.copy(light = now(620f, 0f), wy = 40f, scrim = 1f, cta = Cta(157f, 656f + d, 76f, 76f, 38f, 1f))
@@ -322,10 +400,11 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             "later" -> base.copy(light = calls.copy(moon = 606f), cta = wide)
             "ring" -> base.copy(light = calls.copy(moon = 372f), cta = Cta(153f, 664f + d, 84f, 84f, 42f, 1f))
             "add" -> base.copy(light = calls.copy(moon = 594f), cta = wide)
-            "file" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = Cta(195f, 860f + d, 2f, 2f, 1f, 0f))
+            "file" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = if (also) wide else Cta(195f, 860f + d, 2f, 2f, 1f, 0f))
+            "bucketnew" -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 704f + d), color = NIGHT_SHEET, cta = wide)
             "write" -> base.copy(light = nightSky.copy(sun = 716f), cta = Cta(175f, 640f, 40f, 6f, 3f, 0f))
             "read" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = Cta(150f, 744f + d, 212f, 60f, 30f, 1f))
-            "edit" -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 704f + d), color = NIGHT_SHEET, cta = Cta(150f, 744f + d, 212f, 60f, 30f, 1f))
+            "edit", "bucketedit" -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 704f + d), color = NIGHT_SHEET, cta = Cta(150f, 744f + d, 212f, 60f, 30f, 1f))
             "privacy" -> base.copy(light = now(662f - pin * 30, 0f), wy = -220f)
             else -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 760f + d), color = NIGHT_SHEET)
         }
@@ -369,11 +448,14 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         day?.takeIf { YearMonth.from(it) == month }?.let { val (x, y) = cell(it); m.to("rx", x, 11f, .85f); m.to("ry", y, 11f, .85f) }
         m.to("seg", if (s == "buckets") 1f else 0f, 11f, .9f)
         m.to("ho", if (s == "talk" || s == "call") 1f else 0f, if (s == "talk" || s == "call") 7f else 16f); m.to("hz", if (hold && (s == "talk" || s == "call")) 1f else 0f, 8f, .82f)
+        adding?.let { if (s == "days") core = cell(it) }
+        m.to("ad", if (s == "days" && adding != null) 1f else 0f, if (adding != null) 4.6f else 6f)
         if (s != "letter") { m.to("vw", 0f, 6.5f); m.to("sc", 0f, 6.5f) }
+        m.to("mw", if (panel in MENUS) 220f else 358f, 11f, .86f); m.to("mh", glass, 11f, .86f)
         m.to("mn", if (s == "letter" && menu) 1f else 0f, if (menu) 9f else if (s == "letter") 13f else 24f, if (menu) .82f else 1f)
         placePhotos(same); placeNames(same)
         for (k in kids.values) show(k, k.on(this), was)
-        from = if (s == "letter") last else null
+        from = if (s == "letter") last else null; side = 0f
         was = s
         if (first) m.calm = calmBefore
     }
@@ -399,13 +481,13 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             // A list that scrolls carries its photos; leaving it, they start from where they are seen.
             if (p.list != q.list) { m.shift(p.y, offset(q.list) - offset(p.list)); p.list = q.list }
             p.top = q.top
-            if (p.o.x < .02f && q.o > 0) { m.set(p.x, q.x); m.set(p.y, q.y + 34); m.set(p.w, q.w); m.set(p.h, q.h); m.set(p.r, q.r); m.set(p.a, q.a)
+            if (p.o.x < .02f && q.o > 0) { m.set(p.x, q.x); m.set(p.y, q.y + if (side != 0f) 0 else 34); m.set(p.w, q.w); m.set(p.h, q.h); m.set(p.r, q.r); m.set(p.a, q.a)
                 if (flight.isNotEmpty()) flight.getOrNull(roll.indexOfFirst { it.key == p.key })?.let { f -> m.set(p.x, f.x.x); m.set(p.y, f.y.x); m.set(p.w, f.w.x); m.set(p.h, f.h.x); m.set(p.r, f.r.x) }
             }
             m.to(p.x, q.x, w * .9f, z, d); m.to(p.y, q.y, w * 1.1f, z, d); m.to(p.w, q.w, w * .96f, z, d); m.to(p.h, q.h, w * .96f, z, d); m.to(p.r, q.r, w * 1.35f, z, d); m.to(p.a, q.a, w, z, d)
             m.to(p.o, q.o, if (q.o > 0) 9f else if (s == "write") 5f else 11f, 1f, if (q.o > 0) d + (if (p.o.x < .3f && p.key != from?.let { "m:$it" }) wait else 0f) else if (s == "write") .9f else 0f)
             m.to(p.f, q.f, 7f)
-            if (q.w > 170 || q.f > 0) p.big = true
+            p.mid = s == "all"; if (!p.mid && (q.w > 170 || q.f > 0)) p.big = true
             p.z = q.z; p.pose = q
         }
     }
@@ -413,10 +495,10 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val want = lines(); val wait = if (from != null && s != "letter" && s != "share") .34f else 0f
         for (n in names.toList()) {
             val asked = want[n.key]; val old = n.line
-            val q = asked ?: (old?.copy(y = old.y - offset(old.list) + if (old.o > 0) 14 else 0, o = 0f, d = 0f, list = null) ?: Line(90f, 700f, 18f, 276f, 0f))
+            val q = asked ?: (old?.copy(x = old.x - side * 90, y = old.y - offset(old.list) + if (old.o > 0 && side == 0f) 14 else 0, o = 0f, d = 0f, list = null) ?: Line(90f, 700f, 18f, 276f, 0f))
             val d = if (same) 0f else q.d
             if (n.list != q.list) { m.shift(n.y, offset(q.list) - offset(n.list)); n.list = q.list }
-            if (n.o.x < .02f && q.o > 0) { m.set(n.x, q.x); m.set(n.y, q.y + 14); m.set(n.s, q.s) }
+            if (n.o.x < .02f && q.o > 0) { m.set(n.x, q.x); m.set(n.y, q.y + if (side != 0f) 0 else 14); m.set(n.s, q.s) }
             m.to(n.x, q.x, 7.4f, 1f, d); m.to(n.y, q.y, 7.4f, 1f, d); m.to(n.s, q.s, 7.4f, 1f, d)
             m.to(n.o, q.o, if (q.o > 0) 9f else 22f, 1f, d + if (q.o > 0 && n.key != from?.let { "m:$it" }) wait else 0f)
             if (asked != null) n.room = q.w * 34 / q.s
@@ -458,11 +540,36 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         if (sprites.any { it.o.goal == 0f && it.o.x < .004f }) sprites.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { p -> sprites.remove(p); SPRITE.forEach { m.forget(it + p.key) } }
         if (names.any { it.o.goal == 0f && it.o.x < .004f }) names.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { n -> names.remove(n); NAME.forEach { m.forget(it + n.key) } }
         ripple?.let { if (m.t - it.third > 1.4) ripple = null }
-        val list = when (s) { "bucket", "buckets", "pick" -> s; in LISTS -> s; else -> null }
+        val list = when (s) { "bucket", "buckets", "pick", "all" -> s; in LISTS -> s; else -> null }
         val at = if (list == null) 0 else (offset(list) / 700).toInt(); if (page != at) page = at
         reading()
+        val box = adding != null || m["ad"] > .01f; if (boxed != box) boxed = box
     }
     fun size(height: Float, below: Float = 0f) { foot = below; if (abs(height - h) > .5f) { h = height; pill = null; place(true) } }
+
+    /* ---------- a finger on Home, and on the card of a day ---------- */
+    /** Home's panel follows the finger down; the wall of memories follows it at half the pace, back to Home. */
+    fun nudgeY(p: Sprite) = if (s == "home") { if ((p.pose?.y ?: 0f) > 480f) m["hd"] else 0f } else if (s == "all" && p.list == "all") m["hd"] * .5f else 0f
+    fun nudgeX(key: String) = if (s == "days" && key == today?.key()) m["dx"] else 0f
+    /** The memory of a day under a finger fades as it goes, photo, name and words together. */
+    fun passing(key: String) = if (s == "days" && m["dx"] != 0f && key == today?.key()) (1 - abs(m["dx"]) / 130f).coerceIn(0f, 1f) else 1f
+    val canPull get() = s == "home" && lib.memories.isNotEmpty() || s == "all" && offset("all") <= 0f
+    fun pull(by: Float) { m.jump("hd", (m["hd"] + by).coerceIn(0f, 420f)) }
+    /** Let go: far enough or fast enough goes there, anything else springs back. [speed] is units a second. */
+    fun letGo(speed: Float) { val go = m["hd"] > 90 && speed > -200 || m["hd"] > 24 && speed > 600; if (!go) m.to("hd", 0f, 9f) else if (s == "home") a.go("all") else a.back() }
+
+    /** Which way the memories of a day are going: 1 is on to the next, -1 back. */
+    private var side = 0f
+    fun slide(by: Float) { m.jump("dx", (m["dx"] + by * if (onDay(day).size > 1) .7f else .18f).coerceIn(-150f, 150f)) }
+    fun slideEnd(turn: Boolean) { val at = m["dx"]; if (turn && abs(at) > 30 && onDay(day).size > 1) nextOfDay(if (at < 0) 1 else -1) else m.to("dx", 0f, 11f, .86f) }
+    /** The old memory goes on the way it was pushed, and the next one comes in from the other side. */
+    fun nextOfDay(by: Int) {
+        val all = onDay(day); if (all.size < 2) return
+        val key = today?.key(); val at = m["dx"]
+        sprites.firstOrNull { it.key == key }?.let { m.shift(it.x, at) }; names.firstOrNull { it.key == key }?.let { m.shift(it.x, at) }
+        nth = (nth + by).mod(all.size); side = by.toFloat()
+        m.jump("dx", side * 90); m.to("dx", 0f, 9f, .9f)
+    }
 
     /* ---------- the reel: several photos drift in slowly and fade into each other until someone takes over ---------- */
     /** Seconds the photo on screen has been drifting. Stops where it is while a person is in charge. */
@@ -481,7 +588,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         m.jump(mix, 0f); m.to(mix, 1f, if (m.t - touched < REST) 7f else 2.6f)
     }
     private fun play(dt: Float) {
-        if (s != "letter" || still || held || pulled || menu || read > 4 || !reel || m.t - touched < REST) return
+        if (s != "letter" || still || held || pulled || menu || sure || read > 4 || !reel || m.t - touched < REST) return
         if (abs(m["zm"] - 1) > .01f && m.spring("zm").goal != 1f) { m.to("zm", 1f, 2.2f); m.to("zx", 0f, 2.2f); m.to("zy", 0f, 2.2f) }
         val p = sprites.firstOrNull { it.key == "m:$last" } ?: return; if (p.picture == null) return
         drift += dt
@@ -529,6 +636,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     companion object {
         private val SPRITE = listOf("px_", "py_", "pw_", "ph_", "pr_", "pa_", "po_", "pf_"); private val NAME = listOf("tx_", "ty_", "ts_", "to_")
         private val CLOCKED = setOf("lock", "home", "pick", "cam", "talk", "share", "settings", "privacy")
+        private const val WALL = 206f
+        private val BRICKS = floatArrayOf(224f, 178f, 206f, 258f, 190f)
         private val TILES = arrayOf(floatArrayOf(20f, 262f, 206f, 276f), floatArrayOf(236f, 262f, 134f, 184f), floatArrayOf(236f, 456f, 134f, 184f), floatArrayOf(20f, 548f, 206f, 178f))
     }
 }

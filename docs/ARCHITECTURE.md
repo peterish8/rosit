@@ -25,12 +25,13 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `Kit.kt`, `Icons.kt` | Text, taps, `Kid` (a piece that enters and leaves) and icons |
 | `Looking.kt` | Home, Look back, buckets, months, and the letter with its photo view |
 | `Making.kt` | Picking photos, camera, talking, reading and keeping |
+| `LetterPanel.kt` | The three-dot menu of a memory, its calendar and slider, and the P.S. |
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
 | `Flow.kt` | What each button does, and where it goes next |
 | `AppModel.kt` | The route stack, library and settings |
 | `CreateModel.kt` | The memory being made. It is in a draft on disk from the first photo or word |
 
-Routes are strings such as `home`, `days`, `memory/<id>`, `settings`, `opening`. `AppModel.go`, `back`, `tab` and `reset` change them. `Stage` turns the route into the screen name `st.s`; a memory's screen is `letter`.
+Routes are strings such as `home`, `all` (every memory), `days`, `bucketnew`, `bucketedit/<id>`, `join/<id>`, `file/many` (the memories chosen together), `memory/<id>`, `settings`, `opening`. `AppModel.go`, `back`, `tab` and `reset` change them. `Stage` turns the route into the screen name `st.s`; a memory's screen is `letter`.
 
 Read springs and `tick` inside drawing or layout, not in composition, or every frame composes the whole screen again.
 

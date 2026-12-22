@@ -25,21 +25,31 @@ import javax.crypto.spec.GCMParameterSpec
 object LibraryFolderBackup {
     private const val PREFS = "library_folder_backup"
     private const val TREE = "tree_uri"
+    private const val STOPPED = "stopped_tree_uri"
     private const val SECRET = "wrapped_recovery_password"
     private const val LAST_ERROR = "last_error"
+    private const val LAST_AT = "last_at"
+    private const val LAST_COUNT = "last_count"
     private const val KEY_ALIAS = "rosit.library.backup.password.v1"
     private const val BACKUP_PREFIX = "rosit-library-"
     private const val BACKUP_SUFFIX = ".backup.enc"
-    private const val KEEP_BACKUPS = 3
+    private const val KEEP_BACKUPS = 2
     private const val WORK_NAME = "rosit-library-folder-backup"
 
     fun hasFolder(context: Context): Boolean = prefs(context).contains(TREE)
     fun folderUri(context: Context): Uri? = prefs(context).getString(TREE, null)?.let(Uri::parse)
     fun containsRecoveryCopy(context: Context, tree: Uri): Boolean = backups(context, tree).isNotEmpty()
+    fun failed(context: Context) = hasFolder(context) && prefs(context).contains(LAST_ERROR)
+    /** A few words for the end of a line in Settings. */
+    fun short(context: Context): String = prefs(context).run {
+        val at = getLong(LAST_AT, 0); val n = getInt(LAST_COUNT, 0); val zone = java.time.ZoneId.systemDefault()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), java.time.LocalDate.now(zone))
+        when { !hasFolder(context) -> "Off"; failed(context) -> "Not copied"; at == 0L -> "On"; days <= 0 -> "$n copied today"; days == 1L -> "$n copied yesterday"; else -> "$n copied" }
+    }
     fun status(context: Context): String = when {
         !hasFolder(context) -> "Not set up"
-        prefs(context).contains(LAST_ERROR) -> "Automatic copy needs attention. Open this to reconnect the folder."
-        else -> "Encrypted copies update after library changes"
+        prefs(context).contains(LAST_ERROR) -> "The last copy did not work. Choose the folder again"
+        else -> "A locked copy is made soon after each change"
     }
 
     /** Call only after taking the persistable read/write grant from OpenDocumentTree. */
@@ -57,7 +67,17 @@ object LibraryFolderBackup {
         }
     }
 
-    /** Restores only after explicit folder selection and recovery-password entry. */
+    /** The copies already made stay in the folder. */
+    fun stop(context: Context) {
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
+        val tree = folderUri(context)
+        prefs(context).edit().clear().putString(STOPPED, tree?.toString()).apply()
+        tree?.let { runCatching { context.contentResolver.releasePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
+    }
+    /** This phone wrote what is in there, so choosing it again must not add older versions of the same memories. */
+    fun isOurs(context: Context, tree: Uri) = tree.toString().let { it == prefs(context).getString(TREE, null) || it == prefs(context).getString(STOPPED, null) }
+
+    /** Adds to what is here and removes nothing. Only after explicit folder selection and recovery-password entry. */
     suspend fun restore(context: Context, tree: Uri, recoveryPassword: CharArray) = withContext(Dispatchers.IO) {
         val temp = File(context.cacheDir, "rosit-folder-restore-${newId()}.enc")
         try {
@@ -66,7 +86,7 @@ object LibraryFolderBackup {
             val wrapped = wrap(recoveryPassword)
             context.contentResolver.openInputStream(backupUri)?.use { input -> temp.outputStream().use(input::copyTo) }
                 ?: error("Couldn’t read the recovery copy. Check the folder permission and try again.")
-            EncryptedBackup(context, RositData.database(context)).restore(temp, recoveryPassword.copyOf(), RestoreMode.REPLACE_LIBRARY)
+            EncryptedBackup(context, RositData.database(context)).restore(temp, recoveryPassword.copyOf(), RestoreMode.ADDITIVE)
             prefs(context).edit().putString(TREE, tree.toString()).putString(SECRET, wrapped).remove(LAST_ERROR).apply()
             schedule(context)
         } finally {
@@ -77,14 +97,14 @@ object LibraryFolderBackup {
 
     fun schedule(context: Context) {
         if (!hasFolder(context)) return
-        val request = OneTimeWorkRequestBuilder<LibraryFolderBackupWorker>().build()
+        val request = OneTimeWorkRequestBuilder<LibraryFolderBackupWorker>().setInitialDelay(30, java.util.concurrent.TimeUnit.SECONDS).build() // Several changes in a row make one copy.
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 
     internal suspend fun runScheduled(context: Context): Boolean = withContext(Dispatchers.IO) {
         val tree = folderUri(context) ?: return@withContext true
-        val password = try { unwrap(prefs(context).getString(SECRET, null) ?: return@withContext false) }
-        catch (_: Exception) { return@withContext false }
+        val password = try { unwrap(prefs(context).getString(SECRET, null) ?: error("No password is kept")) }
+        catch (_: Exception) { prefs(context).edit().putString(LAST_ERROR, "failed").apply(); return@withContext false }
         try {
             writeBackup(context, tree, password)
             prefs(context).edit().remove(LAST_ERROR).apply()
@@ -101,7 +121,8 @@ object LibraryFolderBackup {
     private suspend fun writeBackup(context: Context, tree: Uri, password: CharArray) {
         val temp = File(context.cacheDir, "rosit-folder-backup-${newId()}.enc")
         try {
-            EncryptedBackup(context, RositData.database(context)).export(temp, password)
+            val db = RositData.database(context); val count = db.memoryDao().liveMemories().size
+            EncryptedBackup(context, db).export(temp, password)
             val name = "$BACKUP_PREFIX${System.currentTimeMillis()}$BACKUP_SUFFIX"
             val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val output = DocumentsContract.createDocument(context.contentResolver, root, "application/octet-stream", name)
@@ -114,6 +135,7 @@ object LibraryFolderBackup {
                 throw e
             }
             backups(context, tree).filter { it.managed }.drop(KEEP_BACKUPS).forEach { old -> runCatching { DocumentsContract.deleteDocument(context.contentResolver, old.uri) } }
+            prefs(context).edit().putLong(LAST_AT, System.currentTimeMillis()).putInt(LAST_COUNT, count).apply()
         } finally { temp.delete() }
     }
 

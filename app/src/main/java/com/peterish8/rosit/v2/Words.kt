@@ -79,7 +79,7 @@ fun plainLetter(said: String, voice: Int): Letter {
     text = Regex("""(^|[.!?]\s+)(\p{Ll})""").replace(text) { it.groupValues[1] + it.groupValues[2].uppercase() }
         .replace(Regex("""\bi\b(?=['’ ]|$)"""), "I")
     if (text.isNotEmpty() && text.last() !in ".!?…") text += "."
-    val title = plainTitle(text)
+    val title = ownTitle(text)
     if (voice == 0 && text.isNotEmpty() && !text.startsWith("Dear Diary", true)) {
         val first = text.substringBefore(' ')
         val keep = first == "I" || first.startsWith("I'") || first.startsWith("I’") || first.drop(1).any(Char::isUpperCase) || first !in COMMON
@@ -100,6 +100,47 @@ fun plainTitle(text: String): String {
     return take.joinToString(" ").trimEnd(',', '.').replaceFirstChar(Char::uppercase)
 }
 private val WEAK = setOf("a", "an", "the", "and", "or", "but", "to", "of", "in", "on", "at", "for", "with", "so", "we", "i", "my", "our", "like", "just", "then", "because", "was", "were", "is", "that")
+
+/** What was added later sits at the end of the letter's own text, behind a mark nobody types, so older versions and backups still show it as "P.S." */
+private const val PS_MARK = "P.S.\u2063"
+fun splitPs(text: String): Pair<String, String> { val at = text.lastIndexOf(PS_MARK); return if (at < 0) text to "" else text.take(at).trimEnd() to text.drop(at + PS_MARK.length).trim() }
+fun withPs(letter: String, ps: String) = listOf(letter.trim(), if (ps.isBlank()) "" else "$PS_MARK ${ps.trim()}").filter(String::isNotEmpty).joinToString("\n\n")
+
+/** Words that make a phrase a sentence rather than a name for it. */
+private val TELLING = setOf("i", "we", "he", "she", "they", "it", "you", "me", "us", "him", "them", "was", "were", "is", "are", "am", "be", "been", "had", "have", "has", "did", "do", "does", "said", "says", "went", "got", "took", "came", "did", "not", "nobody", "there", "that", "this", "which", "who", "when", "then", "because", "if", "would", "could", "will", "can", "complained", "today", "really", "very", "just", "also", "it's", "didn't", "don't", "wasn't", "as", "up", "out", "back", "again", "all")
+private val ENGLISH = setOf("the", "and", "was", "we", "i", "my", "of", "it", "with", "then")
+private val OPENS = setOf("the", "our", "my", "her", "his", "one", "two", "three", "four", "a", "an")
+private fun bare(word: String) = word.lowercase().trim { !it.isLetterOrDigit() }
+
+/** True when the title only says again how the letter starts. */
+fun echoes(title: String, body: String): Boolean {
+    fun words(text: String) = text.replace(Regex("""(?i)^\s*dear diary[,.!]?\s*"""), "").split(Regex("\\s+")).map(::bare).filter(String::isNotEmpty)
+    val head = words(title); val start = words(body)
+    return head.size > 1 && start.size >= head.size && start.take(head.size) == head
+}
+
+/**
+ * A name for the memory made of its own words: the most telling short phrase in it, not its first words.
+ * Nothing is invented. Words this cannot judge, such as another script, keep [plainTitle].
+ */
+fun ownTitle(text: String): String {
+    val clean = text.replace(Regex("""(?i)^dear diary,?\s*"""), "").trim()
+    val all = clean.split(Regex("\\s+")).map(::bare)
+    if (all.size < 5 || all.none { it in ENGLISH }) return plainTitle(clean)
+    var best: List<String>? = null; var top = 1.9f
+    clean.split(Regex("""[,.!?…;:]+\s*|\s+(?=(?:and|but|so|because|then|while|until|when)\s)""")).forEachIndexed { part, clause ->
+        val words = clause.trim().split(Regex("\\s+")).filter { bare(it).isNotEmpty() }
+        for (from in words.indices) for (size in 2..5) {
+            if (from + size > words.size || part == 0 && from == 0) continue
+            val take = words.subList(from, from + size); val low = take.map(::bare)
+            if (low.any { it in TELLING } || low.last() in WEAK || low.last() in OPENS || low.first() in WEAK && low.first() !in OPENS) continue
+            val telling = low.count { it !in WEAK && it !in OPENS }
+            val score = telling * .8f + (if (low.first() in OPENS) .9f else 0f) + (if (size in 3..4) .5f else 0f) + take.drop(1).count { it.first().isUpperCase() } * .6f
+            if (telling > 0 && score > top) { top = score; best = take }
+        }
+    }
+    return best?.joinToString(" ")?.replaceFirstChar(Char::uppercase) ?: plainTitle(clean)
+}
 
 private val STOP = WEAK + setOf("days", "day", "dear", "diary", "today", "about", "there", "they", "this", "have", "had", "went", "been", "very", "from", "when", "what", "were", "them", "then", "some", "really")
 private fun terms(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{M}]+")).filter { it.length > 2 && it !in STOP }.map { it.removeSuffix("s") }.toSet()

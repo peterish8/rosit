@@ -20,6 +20,7 @@ import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.RositPreferences
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -95,7 +96,7 @@ abstract class Screens {
         if (!lock) wait { a.library.memories.isNotEmpty() }
         run(3.0)
     }
-    protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
+    protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: also ${st.also} open ${st.open?.buckets?.map { it.name }} ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
     protected fun run(seconds: Double) { repeat((seconds * 60).toInt().coerceAtLeast(1)) { rule.runOnUiThread { st.step(1 / 60f) }; rule.mainClock.advanceTimeByFrame() }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
     protected fun go(route: String) { rule.runOnUiThread { if (route == "home") st.a.reset() else st.a.go(route) } }
     /** Presses what a person would press, found by its words or its spoken name. */
@@ -128,7 +129,8 @@ class LookingScreensTest : Screens() {
         wait { st.mem(id) != null }; go("memory/$id"); run(1.0); shot("reel-0"); assertEquals(0, st.frame)
         fun swipe(from: Float, to: Float, y: Float = .3f) { rule.onRoot().performTouchInput { val at = height * y; down(androidx.compose.ui.geometry.Offset(width * from, at)); repeat(10) { moveTo(androidx.compose.ui.geometry.Offset(width * (from + (to - from) * (it + 1) / 10), at)) }; up() }; run(.2) }
         fun seen() { repeat(100) { if (st.sprites.any { it.key == "m:$id" && it.shownModel != st.open!!.photos[st.frame] }) { Thread.sleep(10); run(.02) } } }
-        run(5.0); assertEquals("It turns by itself", 1, st.frame); seen(); run(.45); shot("reel-fade"); run(2.0)
+        var waited = 0.0; while (st.frame == 0 && waited < 12.0) { run(.1); waited += .1; seen() }
+        assertEquals("It turns by itself", 1, st.frame); assertTrue("Not at once", waited > 2.0); seen(); run(.45); shot("reel-fade"); run(2.0)
         swipe(.8f, .3f); assertEquals("A swipe turns it in the small view", 2, st.frame); seen(); run(1.0); assertEquals(false, st.view)
         val stopped = st.drift; run(12.0); assertEquals("It waits", 2, st.frame); assertEquals(stopped, st.drift, .001f)
         run(4.0); assertTrue("It goes on from this photo", st.frame == 2 && st.drift > stopped); run(5.0); assertEquals(0, st.frame); seen()
@@ -158,7 +160,7 @@ class LookingScreensTest : Screens() {
         rule.runOnUiThread { st.glide(0f) }; run(2.0); rule.runOnUiThread { st.look(true) }; run(3.0); shot("letter-02")
         rule.runOnUiThread { st.look(false) }; run(2.0); go("home"); wait { st.s == "home" }; run(1.0)
         go("memory/${ids["train"]}"); wait { st.s == "letter" && st.open?.id == ids["train"] }; run(3.0); shot("letters-00")
-        tap("Share", 1.5); shot("letters-01")
+        tap("More", 1.5); shot("letters-01")
         go("home"); run(1.0); go("memory/${ids["Called home"]}"); run(3.0); shot("letter-note")
     }
 }
@@ -168,12 +170,12 @@ class LookingScreensTest : Screens() {
 class SharingScreensTest : Screens() {
     @Test fun sharing() {
         open()
-        go("memory/${ids["sea"]}"); run(3.0); tap("Share", 1.0); tap("Make a card", 3.0); shot("share-01")
+        go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share", 1.0); tap("As a card", 3.0); shot("share-01")
         for (i in 2..5) { tap("The next style", 3.0); shot("share-0$i") }
         tap("Keep", 2.0); shot("share-06")
     }
     @Test fun sending() {
-        open(); go("memory/${ids["sea"]}"); run(3.0); tap("Share", 1.0); tap("Make a card", 3.0)
+        open(); go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share", 1.0); tap("As a card", 3.0)
         tap("Share this card"); shot("sent-00"); run(3.0); assertEquals("memory/${ids["sea"]}", st.a.route)
         run(.1)
         // The chooser itself needs a phone's paths; here the finished card is enough.
@@ -214,7 +216,8 @@ class MakingScreensTest : Screens() {
         say(said.split(' ').take(17).joinToString(" ")); run(1.0); shot("talk-00")
         tap("Pause and think", 2.0); shot("talk-01"); tap("Resume talking", 1.0)
         say(said); run(2.0)
-        tap("Done talking", .9); shot("write-00"); run(1.0); shot("write-01")
+        tap("Done talking", .9); shot("write-fall"); assertTrue("It asks before it writes", st.c.state.draft.story == null)
+        style(0, "write-ask"); run(.8); shot("write-00"); run(1.0); shot("write-01")
         wait { st.a.route == "read" }; run(3.0); shot("read-00")
         assertTrue(st.c.state.draft.story!!.startsWith("Dear Diary, the auto uncle"))
         go("file"); wait { st.s == "file" }; run(3.0); shot("file-00")
@@ -228,7 +231,7 @@ class MakingScreensTest : Screens() {
         open()
         tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); shot("call-00")
         say("it was fine we had chai near the station and then it rained"); run(2.0); shot("call-01")
-        tap("Hang up"); wait { st.a.route == "add" }; roll(); rule.runOnUiThread { st.offered = "auto" }; run(3.0); shot("add-00")
+        tap("Hang up", 1.0); style(0); wait { st.a.route == "add" }; roll(); rule.runOnUiThread { st.offered = "auto" }; run(3.0); shot("add-00")
         tap("The latest photo", 1.0); tap("Add this photo"); wait { st.a.route == "read" }; run(2.0); shot("read-call")
         tap("Leave it in Drafts"); wait { st.a.library.drafts.size == 1 }; run(2.0); shot("home-draft")
     }
@@ -244,6 +247,7 @@ class MakingScreensTest : Screens() {
             open(); tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); Thread.sleep(1500); run(1.0)
             tap("Hang up"); wait { st.a.route == "add" }; roll(); run(1.0); rule.runOnUiThread { st.a.swap("read") }; run(3.0); shot("read-pack")
             tap("Get it and write my words", 1.0); shot("read-pack-40"); gate.complete(Unit)
+            wait { st.a.route == "write" }; run(1.0); style(0)
             wait { st.c.state.draft.story != null && st.a.route == "read" }; run(2.0); shot("read-pack-done")
             assertEquals(said, st.c.state.said); assertTrue(st.c.state.draft.story!!.contains("auto uncle"))
         } finally { Hearing.phone = before }
@@ -253,11 +257,29 @@ class MakingScreensTest : Screens() {
         val before = Hearing.phone
         Hearing.phone = object : Hearing { override suspend fun state() = Hearing.State.Ready; override fun download() = kotlinx.coroutines.flow.emptyFlow<Float>(); override suspend fun words(voice: File) = said }
         try {
-            open(); tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); Thread.sleep(1500); run(1.0); tap("Hang up")
+            open(); tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); Thread.sleep(1500); run(1.0); tap("Hang up"); wait { st.a.route == "write" && st.c.state.said.isNotBlank() }; run(1.0); style(0)
             wait { st.a.route == "add" && st.c.state.draft.story != null }; assertEquals(said, st.c.state.said)
         } finally { Hearing.phone = before }
     }
+    /** Answers the question once it is there: a recording is stored first, in real time. */
+    private fun style(i: Int, name: String? = null) {
+        val label = listOf("A diary. Dear Diary, the long way home was worth it.", "A text. took the long way home, nobody complained", "Just facts. Went home by the long route. It rained.")[i]
+        wait { rule.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty() }; run(1.0); name?.let { shot(it) }; tap(label)
+    }
     @Test fun camera() { open(); tap("New memory", 1.0); tap("Take an instant", 2.5); shot("cam-00") }
+    /** The camera stays open for as many as wanted, and only Done goes on to the voice. */
+    @Test fun severalInstants() {
+        val taken = ArrayDeque(listOf("sea", "chai", "rain"))
+        Lens.stand = { File(app.cacheDir, "instant-${taken.first()}.jpg").also { photos[taken.removeFirst()]!!.copyTo(it, true) } }
+        try {
+            open(); tap("New memory", 1.0); tap("Take an instant", 2.5)
+            repeat(3) { n -> tap("Take photo", 1.5); wait { st.c.state.photos.size == n + 1 }; assertEquals("cam", st.a.route); assertEquals(n + 1, st.chosen.size) }
+            shot("cam-3"); tap("Done, 3 photos", 2.0); assertEquals("talk", st.a.route); shot("talk-3")
+            say(said); run(1.0); tap("Done talking", 1.5); style(2); wait { st.a.route == "read" }; run(2.0)
+            assertEquals(3, st.c.state.photos.size); val draft = st.c.state.draft
+            assertFalse("Just the facts has no Dear Diary", draft.story!!.startsWith("Dear Diary")); assertFalse(draft.title, echoes(draft.title!!, draft.story!!))
+        } finally { Lens.stand = null }
+    }
 }
 
 /** The same moments of each change of screen as the design was filmed at. */

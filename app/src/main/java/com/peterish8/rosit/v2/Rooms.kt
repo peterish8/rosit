@@ -39,6 +39,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.BuildConfig
 import com.peterish8.rosit.data.EncryptedBackup
+import com.peterish8.rosit.data.LibraryFolderBackup
 import com.peterish8.rosit.data.PinResult
 import com.peterish8.rosit.data.RestoreMode
 import com.peterish8.rosit.data.RositData
@@ -228,17 +231,13 @@ private var padRight: ((String) -> Unit)? = null
             val d = density; val x = 14 + 314 * shown; drawRoundRect(Color.White.copy(alpha = .2f), Offset(0f, 21 * d), Size(size.width, 6 * d), CornerRadius(3 * d)); drawRoundRect(Color.White, Offset(0f, 21 * d), Size(x * d, 6 * d), CornerRadius(3 * d))
             drawCircle(Color.Black.copy(alpha = .25f), 15 * grow * d, Offset(x * d, 25.5f * d)); drawCircle(Color.White, 14 * grow * d, Offset(x * d, 24 * d))
         }
-        T("Letters sound like", 18f, 26f, Modifier.padding(top = 18.dp))
-        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) { listOf("A diary", "A text", "Just facts").forEachIndexed { i, n -> Chip(n, prefs.voice == i, off = Color.White.copy(alpha = .14f)) { V2Store.update(context) { it.copy(voice = i) } } } }
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height((48 * min(LocalText.current, 1.3f)).dp)) { SAMPLE.forEachIndexed { i, text -> val u by animateFloatAsState(if (prefs.voice == i) 1f else 0f, tween(if (st.still) 0 else 300), label = "sample")
-            if (u > 0f) T(text, 16f, 24f, Modifier.graphicsLayer { alpha = u; translationY = (if (i < prefs.voice) -8 else 8) * (1 - u) * density }, color = Color(0xFFC9BCC7), lines = 2) } }
         Box(Modifier.height(8.dp))
         UpdateCard(updates)
         Entry("Nightly call", NightCall.nextText(prefs)) { a.go("nightly") }
         Entry("Open Rosit with", when { !settings.appLockEnabled -> "No lock"; settings.useRositPin -> "Your PIN"; else -> "Phone lock" }) { a.go("opening") }
         Entry("How letters are written") { a.go("words") }
         Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
-        Entry("Backup and restore") { a.go("backup") }
+        Entry("Backup and restore", LibraryFolderBackup.short(context)) { a.go("backup") }
         Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
         Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
         Entry("Allow screenshots", switch = settings.screenshotsAllowed) { a.go("screenshots") }
@@ -247,7 +246,6 @@ private var padRight: ((String) -> Unit)? = null
         Box(Modifier.height((40 + st.foot).dp))
     } }
 }
-private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home.", "the auto uncle took the long way and nobody complained", "Auto home by the long route. Two extra laps.")
 
 /** The whole update lives here: which Rosit this is, what is new, and the one button that moves it along. */
 @Composable private fun UpdateCard(updates: Updates) {
@@ -296,7 +294,7 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
 
 /** Drafts, search and the bin: photos travel into these rows like everywhere else. */
 @Composable fun ListPages(f: Flow) {
-    val st = f.st; val a = f.a; val lib = a.library
+    val st = f.st; val a = f.a; val lib = a.library; val context = LocalContext.current
     @Composable fun Rows(name: String, n: Int, top: Float, empty: String, row: @Composable (Int) -> Unit) = Box(Modifier.fillMaxSize().verticalScroll(st.scroll(name))) { Box(Modifier.width(390.dp).height((st.rowTop(name) - top + 76 * n + 60 + st.foot).dp)) {
         if (n == 0) T(empty, 22f, 30f, Modifier.at(36f, st.rowTop(name) - top + 6).width(318.dp), color = DIM, track = -.015f)
         for (i in 0 until n) Box(Modifier.at(28f, st.rowTop(name) - top + 76 * i - 4).box(334f, 68f)) { row(i) }
@@ -310,12 +308,12 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
     var sure by remember(st.s) { mutableStateOf<String?>(null) }
     Sheet(st, "bin", "Bin", back = { a.back() }) { top -> Rows("bin", lib.trash.size, top, "The bin is empty.") { i -> val m = lib.trash[i]
         val asks = sure == m.id
-        Tap("Put back ${m.title}", { if (asks) sure = null else a.restore(m) }, Modifier.box(230f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(if (asks) "Gone for good?" else "Tap to put it back", 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) }
+        Tap("Put back ${m.title}", { if (asks) sure = null else a.restore(m) }, Modifier.box(230f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(if (asks) "Gone for good?" else "Put back. ${daysLeft(m.record.trashedAt ?: 0, V2Store.binSince(context)).let { if (it == 1) "1 day left" else "$it days left" }}", 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) }
         if (asks) Tap("Delete ${m.title} for good", { sure = null; a.erase(m) }, Modifier.at(244f, 20f).height(48.dp), RoundedCornerShape(24.dp), Color.White) { T("Delete", 16f, 22f, Modifier.padding(horizontal = 16.dp), color = NIGHT_INK, lines = 1, most = 1.1f) }
         else Tap("Delete for good", { sure = m.id }, Modifier.at(284f, 10f).box(48f, 48f)) { Glyph(Icon.Trash, 22f, NIGHT_META) }
     } }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(query, st.s == "search", lib.memories) { if (st.s == "search") { if (query.isBlank()) st.found = lib.memories.take(40) else { delay(160); st.found = runCatching { a.find(query.trim()) }.getOrDefault(emptyList()) + lib.memories.filter { it.title.contains(query.trim(), true) || it.letter.contains(query.trim(), true) }; st.found = st.found.distinctBy { it.id } } } }
+    LaunchedEffect(query, st.s == "search", lib.memories) { if (st.s == "search") { if (query.isBlank()) st.found = lib.memories.take(40) else { delay(160); st.found = runCatching { a.find(query.trim()) }.getOrDefault(emptyList()) + lib.memories.filter { it.title.contains(query.trim(), true) || it.letter.contains(query.trim(), true) || it.ps.contains(query.trim(), true) }; st.found = st.found.distinctBy { it.id } } } }
     Sheet(st, "search", "Search", 206f, { a.back() }) { top -> Rows("search", st.found.size, top, if (query.isBlank()) "Nothing kept yet." else "Nothing with those words.") { i -> val m = st.found[i]
         Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.box(334f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(whenText(m.at), 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) } } }
     Kid(st, "search-field", 1, Modifier.at(36f, 140f).box(318f, 52f), on = { it.s == "search" }) { Row(Modifier.fillMaxSize().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -324,19 +322,54 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
 
 @Composable fun EditPage(f: Flow, save: (() -> Unit) -> Unit) {
     val st = f.st; val a = f.a; val m = held(st.s == "edit", st.mem(st.id)); val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
-    var title by remember(m?.id) { mutableStateOf(m?.title.orEmpty()) }; var letter by remember(m?.id) { mutableStateOf(m?.letter.orEmpty()) }
-    save { if (m != null) a.edit(m, title, letter) { if (a.route == "edit/${m.id}") a.back() } }
+    var title by remember(m?.id) { mutableStateOf(m?.title.orEmpty()) }; var letter by remember(m?.id) { mutableStateOf(m?.letter.orEmpty()) }; var ps by remember(m?.id) { mutableStateOf(m?.ps.orEmpty()) }; var later by remember(m?.id, st.s == "edit") { mutableStateOf(false) }
+    save { if (m != null) a.edit(m, title, letter, ps) { if (a.route == "edit/${m.id}") a.back() } }
     val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
-    val changed = m != null && (title != m.title || letter != m.letter)
-    fun leave() { val t = title; val l = letter; a.back(); if (changed) a.say("Left as it was", "Keep the change") { a.edit(m!!, t, l) { } } }
+    val changed = m != null && (title != m.title || letter != m.letter || ps != m.ps)
+    fun leave() { val t = title; val l = letter; val p = ps; a.back(); if (changed) a.say("Left as it was", "Keep the change") { a.edit(m!!, t, l, p) { } } }
     BackHandler(st.s == "edit" && changed) { leave() }
     Sheet(st, "edit", "Change it", back = ::leave) { top -> Column(Modifier.padding(horizontal = 36.dp)) {
         Write(title, { title = it.replace("\n", " ").take(120) }, "Give it a name", Modifier.fillMaxWidth(), fits(title), 42f, 600, single = true, track = -.02f, options = sentence)
-        Write(letter, { letter = it }, "Dear Diary,", Modifier.padding(top = 10.dp).width(318.dp).height(max(90f, if (keys > 0) st.h + st.foot - keys - top - 70 else 520f + st.dy - 60).dp), options = sentence)
+        Turn(later, st.still) { on ->
+        Write(if (on) ps else letter, { if (on) ps = it else letter = it }, if (on) "P.S. What came to you later" else "Dear Diary,", Modifier.padding(top = 10.dp).width(318.dp).height(max(90f, if (keys > 0) st.h + st.foot - keys - top - 70 else 520f + st.dy - 60).dp), options = sentence) }
     } }
     Kid(st, "e-low", 3, Modifier.at(20f, 676f + st.dy), on = { it.s == "edit" && keys == 0f && m != null }) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tap(null, { a.go("file/${m!!.id}") }, Modifier.at(16f, 0f).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(m?.buckets?.firstOrNull()?.name?.take(20) ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } } }
-    Kid(st, "e-bin", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "edit" && m != null }) { Tap(null, { a.trash(m!!); a.reset() }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("To the bin", 18f, 26f, lines = 1, most = 1f) } }
+        Tap(null, { a.go("file/${m!!.id}") }, Modifier.at(16f, 0f).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(m?.buckets?.firstOrNull()?.name?.take(20)?.let { if (m.buckets.size > 1) "$it, +${m.buckets.size - 1}" else it } ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } } }
+    Kid(st, "e-bin", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "edit" && m != null }) { Tap(null, { st.sure = true }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("Delete", 18f, 26f, lines = 1, most = 1f) } }
+    Kid(st, "e-ps", 3, Modifier.at(250f, 676f + st.dy), on = { it.s == "edit" && keys == 0f && m != null }) { Tap(null, { later = !later }, Modifier.box(104f, 48f), RoundedCornerShape(24.dp), Color.White.copy(alpha = if (later) .24f else .12f), chosen = later) { T(if (later) "The letter" else if (ps.isBlank()) "Add P.S." else "P.S.", 17f, 24f, lines = 1, most = 1.1f) } }
+}
+
+/** Making a bucket, changing one, and joining two. Nothing here can touch a memory: only where it is kept. */
+@Composable fun BucketPages(f: Flow, save: (() -> Unit) -> Unit) {
+    val st = f.st; val a = f.a; val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+    val here = st.s in setOf("bucketedit", "join"); val b = held(here, a.library.buckets.firstOrNull { it.id == st.id })
+    var fresh by remember(st.s == "bucketnew") { mutableStateOf("") }; val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var name by remember(b?.id, st.s == "bucketedit") { mutableStateOf(b?.name.orEmpty()) }
+    fun make() = a.newBucket(fresh) { if (a.route == "bucketnew") a.back() }
+    fun rename() { if (b != null) a.renameBucket(b, name) { if (a.route == "bucketedit/${b.id}") a.back() } }
+    if (st.s == "bucketnew") save { make() } else if (st.s == "bucketedit") save { rename() }
+    LaunchedEffect(here, b == null, a.library.loaded) { if (here && b == null && a.library.loaded) a.tab("buckets") }
+    LaunchedEffect(st.s) { if (st.s == "bucketnew") { delay(350); runCatching { focus.requestFocus() } } }
+    Sheet(st, "bucketnew", "New bucket", back = { a.back() }) { Column(Modifier.padding(horizontal = 36.dp)) {
+        Write(fresh, { fresh = it.replace("\n", " ").take(40) }, "Name it", Modifier.padding(top = 10.dp).fillMaxWidth().focusRequester(focus), 33f, 42f, 600, single = true, track = -.02f, options = sentence, actions = KeyboardActions(onDone = { make() }))
+        val wrong = fresh.takeIf(String::isNotBlank)?.let { a.nameProblem(it) }
+        T(wrong ?: "A place for memories that belong together.", 16f, 24f, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = if (wrong != null) Color(0xFFFFC98A) else NIGHT_META, most = 1.6f)
+    } }
+    Sheet(st, "bucketedit", "Change this bucket", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("bucketedit")).padding(horizontal = 36.dp)) { if (b != null) {
+        Write(name, { name = it.replace("\n", " ").take(40) }, "Give it a name", Modifier.padding(top = 10.dp).fillMaxWidth(), fits(name), 42f, 600, single = true, track = -.02f, options = sentence, actions = KeyboardActions(onDone = { rename() }))
+        val wrong = if (name.isBlank()) "It needs a name." else a.nameProblem(name, b.id)
+        T(wrong ?: st.of(b.id).size.let { if (it == 1) "One memory is in it." else "${number(it).replaceFirstChar(Char::uppercase)} memories are in it." }, 16f, 24f, Modifier.padding(top = 6.dp, bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = if (wrong != null) Color(0xFFFFC98A) else NIGHT_META, most = 1.6f)
+        Entry("Keep it at the top", switch = b.pinned, ink = NIGHT_INK) { a.pinBucket(b) }
+        if (st.of(b.id).any { it.photos.isNotEmpty() }) Entry("Choose its cover") { a.back(); if (a.route == "bucket/${b.id}") { st.selecting = true; a.say("Tap one memory, then Cover") } }
+        if (a.library.buckets.size > 1) Entry("Join it with another bucket") { a.go("join/${b.id}") }
+        T("Deleting a bucket never deletes its memories.", 16f, 24f, Modifier.padding(top = 14.dp, bottom = (150 + st.foot).dp), weight = 500, color = NIGHT_META, most = 1.6f)
+    } } }
+    Kid(st, "be-del", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "bucketedit" && b != null }) { Tap("Delete this bucket", { a.removeBucket(b!!); a.tab("buckets") }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("Delete", 18f, 26f, lines = 1, most = 1f) } }
+    Sheet(st, "join", "Join with", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("join")).padding(horizontal = 36.dp)) { if (b != null) {
+        T("Everything in ${b.name} moves into the bucket you tap.", 16f, 24f, Modifier.padding(vertical = 10.dp), weight = 500, color = NIGHT_META, most = 1.6f)
+        a.library.buckets.filter { it.id != b.id }.forEach { other -> Entry(other.name, "${st.of(other.id).size}") { a.removeBucket(b, other); a.tab("buckets"); a.go("bucket/${other.id}") } }
+        Box(Modifier.height((60 + st.foot).dp))
+    } } }
 }
 
 /** Where the words go. Everything on the phone first; anything online only when it has been switched on here. */
@@ -379,10 +412,25 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
                         else { pack.export(file, key); checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out -> file.inputStream().use { it.copyTo(out) } } }
                     } finally { file.delete() }
                 }
-                a.reload(); a.say(if (restore) "Your memories are back" else "The backup is saved")
+                a.reload(); if (restore) LibraryFolderBackup.schedule(context); a.say(if (restore) "Your memories are back" else "The backup is saved")
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the file and the free space.") } finally { key.fill(' '); busy = "" }
         }
     }
+    var folder by remember(st.s, busy) { mutableStateOf(LibraryFolderBackup.hasFolder(context)) }
+    /** What a new folder already holds is added first and nothing is removed. From then on Rosit keeps copies there. */
+    fun keepIn(tree: android.net.Uri?) {
+        if (tree == null || busy.isNotEmpty()) return
+        val key = password.toCharArray(); password = ""; busy = "Opening the folder…"
+        scope.launch {
+            try {
+                context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val holds = withContext(Dispatchers.IO) { LibraryFolderBackup.containsRecoveryCopy(context, tree) }; val mine = LibraryFolderBackup.isOurs(context, tree)
+                if (holds && !mine) { busy = "Bringing your memories back…"; LibraryFolderBackup.restore(context, tree, key); a.reload(); a.say("Your memories are back") }
+                else { busy = "Making a copy…"; LibraryFolderBackup.configure(context, tree, key); a.say("Rosit now keeps a copy in that folder") }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the folder and the free space.") } finally { key.fill(' '); busy = "" }
+        }
+    }
+    val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { keepIn(it) }
     val write = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { transfer(it, false) }
     val read = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { transfer(it, true) }
     BackHandler(busy.isNotEmpty()) { }
@@ -393,6 +441,11 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
             val left = 10 - password.length
             T(if (left > 0) "At least ten characters. Without it nobody can open the file, not even you." else "Keep it somewhere safe. Nobody can open the file without it.", 16f, 24f, Modifier.padding(top = 10.dp, bottom = 14.dp), weight = 500, color = NIGHT_META, most = 1.5f)
             Entry("Save a backup", enabled = left <= 0) { write.launch("Rosit.rosit") }; Entry("Restore from a backup", enabled = left <= 0) { read.launch(arrayOf("*/*")) }
+            T("A folder that stays up to date", 18f, 26f, Modifier.padding(top = 26.dp))
+            T(if (folder) LibraryFolderBackup.status(context) + "." else "Make a folder and let Rosit use it. Photos, voices, letters and buckets are copied there, locked with this password. If you install Rosit again, choose the same folder and type the same password.", 16f, 24f, Modifier.padding(top = 6.dp, bottom = 6.dp), weight = 500, color = NIGHT_META, most = 1.5f)
+            Entry(if (folder) "Choose the folder again" else "Choose a folder", enabled = left <= 0) { tree.launch(null) }
+            if (folder) Entry("Stop keeping copies", arrow = false) { LibraryFolderBackup.stop(context); folder = false; a.say("Stopped. The copies already in the folder stay there.") }
+            Box(Modifier.height((40 + st.foot).dp))
         }
     } }
 }

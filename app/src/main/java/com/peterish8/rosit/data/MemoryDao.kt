@@ -17,6 +17,10 @@ data class MemoryWithAssets(
 interface MemoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertMemory(entity: MemoryEntity): Long
     @Query("UPDATE memories SET title=:title, body=:body, story=:story, transcript=:transcript, eventDate=:eventDate, favorite=:favorite, updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun editMemory(id: String, title: String?, body: String?, story: String?, transcript: String?, eventDate: Long, favorite: Boolean, at: Long): Int
+    @Query("UPDATE memories SET eventDate=:day, updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun setDay(id: String, day: Long, at: Long): Int
+    @Query("UPDATE memories SET updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun touch(id: String, at: Long): Int
+    @Query("SELECT COALESCE(MAX(position), -1) FROM memory_assets WHERE memoryId=:id") suspend fun lastPosition(id: String): Int
+    @Query("DELETE FROM memory_assets WHERE memoryId=:id AND assetId IN (:assets)") suspend fun unlinkAssets(id: String, assets: List<String>)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAsset(entity: AssetEntity): Long
     @Query("SELECT * FROM assets WHERE sha256=:sha256 LIMIT 1") suspend fun assetByHash(sha256: String): AssetEntity?
     @Query("SELECT * FROM assets WHERE id=:id LIMIT 1") suspend fun asset(id: String): AssetEntity?
@@ -74,6 +78,7 @@ interface MemoryDao {
     @Query("DELETE FROM save_receipts WHERE memoryId=:id") suspend fun deleteReceipts(id: String)
     @Query("UPDATE buckets SET name=:name, color=:color, coverAssetId=:cover, pinned=:pinned, updatedAt=:at WHERE id=:id") suspend fun updateBucket(id: String, name: String, color: Int, cover: String?, pinned: Boolean, at: Long)
     @Query("DELETE FROM buckets WHERE id=:id") suspend fun deleteBucket(id: String)
+    @Query("SELECT memoryId FROM memory_buckets WHERE bucketId=:id") suspend fun memoryIdsInBucket(id: String): List<String>
     @Query("SELECT COUNT(*) FROM memory_buckets WHERE bucketId=:id") suspend fun bucketCount(id: String): Int
 }
 

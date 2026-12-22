@@ -27,6 +27,8 @@ data class MemoryRecord(
     val story: String? = null, val transcript: String? = null,
 )
 data class AssetRecord(val id: String, val mimeType: String, val byteCount: Long, val sha256: String)
+/** A bucket that was taken away, and which buckets its memories were in, so it can come back as it was. */
+data class RemovedBucket(val bucket: BucketEntity, val where: Map<String, Set<String>>)
 data class SaveReceipt(val memoryId: String, val savedAt: Long)
 data class RecoveredDraft(val draft: MemoryDraft)
 data class ImportItem(val sourceUri: Uri, val mimeType: String)
