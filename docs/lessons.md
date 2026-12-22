@@ -4,6 +4,15 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-22 — Rosit 2.0.2: transcription and photo sorting
+
+**1. The cloud speech option was hidden behind the phone's speech-pack state.** A signed-in owner could only see the cloud action after the local pack was reported missing, even though the recording was already saved and Deepgram was configured.
+*Cause:* the UI tied the one-time cloud request to the local model's `Missing` state, and the Worker tried Groq first. *Fix:* show the explicit Deepgram request as soon as the saved recording is available, use Deepgram Nova-3 first and Groq as fallback, and keep the phone option beside it. *Rule:* a cloud option must not wait for unrelated device setup, and a recording still leaves the phone only after its own tap.
+
+**2. Removing the first staged photo could leave a stale local bucket suggestion.** `CreateModel.suggest()` ran when a photo was added, but `drop()` did not recalculate after the first photo changed. *Fix:* recalculate when the first photo is removed or replaced. *Rule:* update derived suggestions when their source item changes.
+
+**3. Image sorting needed to know the owner's buckets without uploading the library.** ML Kit already labels photos locally, but had no fallback for a phone where it returned no useful label. *Fix:* add an authenticated, rate-limited Worker endpoint that classifies one explicitly selected resized photo and matches its labels against bounded local bucket names and recent titles. Bucket changes remain local until Keep. *Rule:* cloud context must be narrow and disclosed at the action.
+
 ## 2026-12-22 — Rosit 2.0.1: what went wrong
 
 **1. The nightly call kept the voice but wrote no words.** The owner spoke in a call and was asked to write the letter by hand.

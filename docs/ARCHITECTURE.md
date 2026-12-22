@@ -9,7 +9,7 @@ This describes the 2.x app in `app/`. Version 1.x is in `archive/v1/`. App paths
 | App | The phone | Everything personal: photos, voice, letters, drafts, lock, backups. Works offline |
 | Convex (`backend/convex/`) | Convex | Checks Google sign-in, the shared password, membership, invitations and shared records |
 | `rosit-private-media` (`backend/worker/index.ts`) | Cloudflare | Moves shared photos and voice in and out of a private Backblaze B2 bucket after asking Convex |
-| `rosit-letters` (`backend/worker/letters.ts`) | Cloudflare | Writes a letter, or turns one recording into words, for a signed-in owner who asked |
+| `rosit-letters` (`backend/worker/letters.ts`) | Cloudflare | Writes a letter, transcribes one recording, or classifies one photo after an authenticated owner asks |
 | GitHub Releases | GitHub | Holds the signed APK that Settings installs |
 
 ## The app: one stage
@@ -40,12 +40,16 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 1. Photos are copied into private storage. The draft is saved.
 2. The voice is recorded to a WAV file whose header is refreshed every second, so a crash costs about a second (`Voice.kt`).
-3. Words come from the phone while talking, or from the finished recording (`Hearing.kt`, ML Kit, Android 12 and later).
+3. Words come from the phone while talking, or from the finished recording (`Hearing.kt`, ML Kit, Android 12 and later). If live words are missing, a signed-in owner can ask once to send that recording to Deepgram Nova-3; Groq is the fallback. The recording is never sent automatically, and the phone's speech pack remains available as an alternative.
 4. `LetterJobs.kt` writes the letter outside any screen. After 8 seconds the screen lets go. WorkManager finishes it if Android ends the app.
 5. `LetterWriters.kt` tries the phone's own model, then the online writer if it was allowed (`CloudLetter.kt`), then always a plain letter.
 6. The owner reads it and taps Keep. Only then does the draft become a memory.
 
 `NightCall.kt` is an alarm on the phone that looks like a call. Nobody is on the other end.
+
+### Photo bucket suggestions
+
+`CreateModel.kt` uses ML Kit image labeling on the phone and matches labels against local bucket names and recent memories. In the bucket picker, a signed-in owner can explicitly request a cloud suggestion. The app sends only the first selected photo, resized to 768 px, up to 100 bucket names and up to 100 recent memory titles with their bucket IDs. `/vision` authenticates and rate-limits the request, then Cloudflare Workers AI `@cf/microsoft/resnet-50` returns image labels. The Worker compares those labels with the supplied local context; it does not read the phone or change a bucket. Rosit validates the suggested bucket against its local library and creates a suggested new bucket only when the owner keeps the memory.
 
 ## Storage
 

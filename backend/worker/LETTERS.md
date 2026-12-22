@@ -1,15 +1,16 @@
 # rosit-letters Worker
 
-Two optional helpers for signed-in users. The app works without them: it can write a plain letter itself and the user can always type.
+Optional cloud writing, transcription and photo classification for signed-in users. The app works without them: it can write a plain letter itself, keep speech local and use on-device image labeling.
 
 ## Routes
 
-Both are `POST` with `Authorization: Bearer <Google ID token>`.
+All routes are `POST` with `Authorization: Bearer <Google ID token>`.
 
 | Route | Send | Success |
 | --- | --- | --- |
 | `/letter` | JSON: `requestId` (36-character UUID), `words` (1 to 3000 characters), `voice` (0 diary, 1 text to a friend, 2 short note), optional `allowGroq`, `allowRouter` | `{"text":"Title\nEntry","provider":"cloudflare"}` |
-| `/transcribe` | `Content-Type: audio/wav`, 16 kHz mono 16-bit PCM with a 44-byte header, up to 3,840,044 bytes (two minutes) | `{"text":"...","provider":"groq"}`, or for silence `{"text":"","silent":true,"provider":"..."}` |
+| `/transcribe` | `Content-Type: audio/wav`, 16 kHz mono 16-bit PCM with a 44-byte header, up to 3,840,044 bytes (two minutes) | `{"text":"...","provider":"deepgram"}`, or for silence `{"text":"","silent":true,"provider":"..."}` |
+| `/vision` | JSON with one base64 JPEG (up to 2 MB), up to 100 `{id,name}` local buckets and up to 100 `{bucketId,title}` recent memory titles | Up to six image labels and either a matching local bucket ID or a suggested new name |
 
 ## Order
 
@@ -19,18 +20,22 @@ Writing:
 2. Groq `openai/gpt-oss-20b`, only if this request has `allowGroq: true`.
 3. OpenRouter `openrouter/free`, only if the request has `allowGroq` and `allowRouter` both true and OpenRouter is turned on (below).
 
-Speech: Groq `whisper-large-v3-turbo`, then Deepgram `nova-3` (`language=multi`, hints `ta` and `en`).
+Speech: Deepgram Nova-3 first (`language=multi`, hints `ta` and `en`, `mip_opt_out=true`), then Groq `whisper-large-v3-turbo` if Deepgram fails, has low confidence, or returns an empty result. The app offers this only after the owner asks to send that one recording.
+
+Vision: Cloudflare Workers AI `@cf/microsoft/resnet-50` classifies the single selected image. The Worker matches its labels against the bucket names and recent titles supplied in that request. It never writes a bucket or memory.
 
 A provider with no key is skipped. A reply that is empty, cut off, badly shaped, a refusal, too long, or in a different script (Tamil or not) counts as a failure and the next one is tried.
 
-**Silence.** Accepted at once when Groq is clearly sure there was no speech. When Groq only suspects it, Deepgram is asked, and silence is reported if Deepgram hears nothing too. If Groq failed, an empty Deepgram reply is an error, not silence. If there is no Groq key, Deepgram decides.
+**Silence.** If Deepgram returns no words and Groq is available, Groq checks the same recording. Groq's clear silence or a second doubtful silence is returned as silence; a Groq transcript wins if it has words. If Groq fails or is unavailable, an empty Deepgram response is accepted only when Deepgram was the only provider available.
 
 ## Limits
 
-- 20 requests a minute per network address before sign-in is checked, then 4 a minute per account. Cloudflare counts these approximately, per location.
+- Each route allows 20 requests a minute per network address before sign-in is checked, then 4 a minute per account. Cloudflare counts these approximately, per location.
 - Letter JSON up to 16,000 bytes. Sizes are counted while the upload streams.
+- Vision JSON up to 2,800,000 bytes, image bytes up to 2,000,000, with no more than 100 buckets and 100 recent titles.
 - Letter providers: 14.5 s Cloudflare, 8 s Groq, 9 s OpenRouter, 32 s in all. The app should wait 42 s.
-- Speech providers: 15 s Groq, 20 s Deepgram, 40 s in all. The app should wait 55 s.
+- Speech providers: 20 s Deepgram, 15 s Groq, 40 s in all. The app should wait 55 s.
+- Vision inference: 20 s for the full request. Each route has separate address and account rate-limit keys.
 - After a 429 or 5xx a provider rests for its `Retry-After` time (otherwise 60 s or 30 s). A bad key, no credit or a missing model rests it for 10 minutes. Three timeouts in a row rest it for a minute. A refusal of our input does not. This memory lasts only as long as one Worker instance.
 - Free tiers only. Do not enable paid overage. When a free allowance runs out that provider fails and the next is tried. Current Groq limits are on the account's Limits page.
 
@@ -40,7 +45,7 @@ The body is `{"error":"<code>"}`. Provider messages are never passed on.
 
 | Status | Code |
 | --- | --- |
-| 400 | `bad_request`, `bad_audio` |
+| 400 | `bad_request`, `bad_audio`, `bad_image` |
 | 401 | `unauthorized` |
 | 404 | `not_found` |
 | 413 | `too_large` |
@@ -52,7 +57,8 @@ The body is `{"error":"<code>"}`. Provider messages are never passed on.
 
 - Nothing is stored or logged by the Worker, and Worker observability is off.
 - A letter request without `allowGroq: true` stays on Cloudflare. The app must ask for each use before sending either flag.
-- Calling `/transcribe` sends the recording to Groq and possibly Deepgram. The app must ask for each use first and say so.
+- Calling `/transcribe` sends the recording to Deepgram and, if needed, Groq. The app must ask for each recording first and say so.
+- Calling `/vision` sends one resized photo, local bucket names and recent memory titles to Cloudflare Workers AI after an explicit action. It sends no voice, story body, full library or bucket mutations.
 - Deepgram is called with `mip_opt_out=true`. Check Groq's data retention setting in its console.
 - OpenRouter is asked for zero data retention, no data collection and zero price. Some endpoints may still keep data for safety review unless the account itself is set to zero data retention only.
 

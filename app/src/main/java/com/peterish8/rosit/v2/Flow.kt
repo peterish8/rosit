@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
+import com.peterish8.rosit.BuildConfig
 import com.peterish8.rosit.features.sharing.SharedAccount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -154,6 +155,11 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         c.doneTalking { heard ->
             val voice = c.state.voice; val id = c.state.draft.id
             if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
+            // Signed-in owners get the fast one-tap cloud option immediately; the recording is not sent until they choose it.
+            if (!BuildConfig.DEBUG && voice.byteCount <= LONGEST_ONLINE && SharedAccount(context).currentUser != null) {
+                after(call, false)
+                return@doneTalking
+            }
             // The live words did not come, or stopped halfway. The recording is whole, so the phone listens to that instead.
             waiting?.cancel(); waiting = scope.launch {
                 Hearing.phone.words(c.file(voice))?.takeIf { it.isNotBlank() }?.let { c.acceptTranscript(id, voice.stagingId, it, whole = true) }

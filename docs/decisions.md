@@ -42,10 +42,15 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 **Supersedes:** Cherry Letters in `DESIGN.md` and `AGENTS.md`, for `rosit-v2` only. The root app keeps it.
 
 ### Online letters are opt-in, free and fall back to the phone
-**Decided:** letters try Cloudflare Workers AI, then Groq if "Let others help if that fails" is on in Settings (off by default), then a plain letter on the phone. Speech tries Groq, then Deepgram. OpenRouter stays off until its zero data retention is confirmed. Keys are Worker secrets only.
+**Decided:** letters try Cloudflare Workers AI, then Groq if "Let others help if that fails" is on in Settings (off by default), then a plain letter on the phone. A recording sent by explicit request tries Deepgram Nova-3 first, then Groq. OpenRouter stays off until its zero data retention is confirmed. Keys are Worker secrets only.
 **Why:** the owner wants free providers with fallbacks, and memories stay private unless someone chooses to send words. Details are in `backend/worker/LETTERS.md`.
 **Changes if:** a free tier ends, or OpenRouter's retention setting is confirmed on the account.
 **Supersedes:** the "Implementation status" note in `docs/BACKEND_PLAN.md` that Groq and cloud speech are not enabled.
+
+### ML Kit stays local-first; cloud photo sorting is explicit
+**Decided:** ML Kit labels photos on the phone first. When a signed-in owner asks from the bucket picker, `/vision` sends only the selected resized photo, local bucket names and recent memory titles to Cloudflare Workers AI ResNet-50. The Worker returns image labels and a deterministic bucket suggestion. Rosit applies or creates the bucket locally only when the owner keeps the memory.
+**Why:** the owner wants scene and object recognition that can use the existing local buckets while keeping the library and voice on the phone. The local classifier remains available without a network request.
+**Changes if:** the owner asks for automatic photo uploads or a broader cloud context.
 
 ### Publish the exact file that was tested
 **Decided:** run `release.yml` with `publish=false`, test that APK as an upgrade, then attach the same file to the GitHub release.

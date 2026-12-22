@@ -213,14 +213,17 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
             val file = remember(s.voice) { s.voice?.let(c::file) }; val signed = remember(st.s) { SharedAccount(context).currentUser != null }
             var pack by remember { mutableStateOf(Hearing.State.Checking) }; LaunchedEffect(waiting, f.listening) { if (waiting && !f.listening) pack = Hearing.phone.state() }
             val online = !BuildConfig.DEBUG && signed && (file?.length() ?: 0) <= LONGEST_ONLINE; val fetch = pack == Hearing.State.CanDownload || pack == Hearing.State.Downloading
-            T(when { f.fetching != null -> "${f.fetching}. Your voice is safe in this draft."; f.listening -> "Listening to your recording. It stays in this draft."; pack == Hearing.State.Checking -> "Your voice is kept."
+            T(when { f.fetching != null -> "${f.fetching}. Your voice is safe in this draft."; f.listening -> "Listening to your recording. It stays in this draft."
+                online -> "Your voice is safe in this draft. Send this recording once to Deepgram for words. Groq is the backup."
+                pack == Hearing.State.Checking -> "Your voice is kept."
                 fetch -> "Your voice is kept. To turn it into words, this phone needs a speech pack from Google. It downloads once."
                 pack == Hearing.State.Ready -> "Your voice is kept, but no words came out of it. Try again, or write them above."
-                online -> "Your voice is kept, but this phone could not turn it into words. It can be sent once, through Cloudflare to Groq. If Groq fails, Deepgram may receive it."
                 else -> "Your voice is kept, but this phone could not turn it into words. Write them above, or keep it as it is." }, 16f, 24f, weight = 500, color = NIGHT_META, most = 1.25f)
-            if (!f.listening) when { fetch -> Pill("Get it and write my words", fill = Color.White.copy(alpha = .14f)) { f.hear() }
-                pack == Hearing.State.Ready -> Pill("Listen again", fill = Color.White.copy(alpha = .14f)) { f.hear() }
-                pack == Hearing.State.Missing && online -> Pill("Send it once", fill = Color.White.copy(alpha = .14f)) { f.transcribe() } }
+            if (!f.listening) {
+                if (online) Pill("Send to Deepgram once", fill = Color.White.copy(alpha = .14f)) { f.transcribe() }
+                when { fetch -> Pill(if (online) "Use this phone instead" else "Get it and write my words", fill = Color.White.copy(alpha = .14f)) { f.hear() }
+                    pack == Hearing.State.Ready -> Pill(if (online) "Use this phone instead" else "Listen again", fill = Color.White.copy(alpha = .14f)) { f.hear() } }
+            }
         }
     }
     val at = java.time.Instant.ofEpochMilli(s.draft.eventDate).atZone(java.time.ZoneId.systemDefault())
@@ -240,6 +243,17 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         Column(Modifier.fillMaxSize().verticalScroll(st.scroll("file"))) {
             @Composable fun row(text: String, chosen: Boolean, go: () -> Unit) = Tap(null, go, Modifier.fillMaxWidth().height(72.dp), RoundedCornerShape(20.dp), give = false, chosen = chosen, align = Alignment.CenterStart) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { T(text, 28f, 36f, Modifier.weight(1f), track = -.02f, lines = 1, most = 1.15f); if (chosen) Glyph(Icon.Check, 28f) } }
+            val signed = !BuildConfig.DEBUG && SharedAccount(LocalContext.current).currentUser != null
+            if (moving == null && c.state.photos.isNotEmpty() && signed) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    T("Cloud sees this photo, bucket names and recent titles once.", 14f, 20f, color = NIGHT_META, most = 1.2f)
+                    Tap("Suggest a bucket from this photo", { c.suggestWithCloud() }, Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(20.dp), Color.White.copy(alpha = .14f), enabled = !c.state.visionBusy) {
+                        T(if (c.state.visionBusy) "Looking at this photo…" else "Suggest a bucket from this photo", 16f, 22f, Modifier.padding(horizontal = 16.dp), most = 1.2f)
+                    }
+                    if (c.state.visionLabels.isNotEmpty()) T("Saw: ${c.state.visionLabels.take(4).joinToString(", ")}", 14f, 20f, color = NIGHT_META, most = 1.2f)
+                    if (c.state.visionError) T("No suggestion came back. Your photo is still in this draft.", 14f, 20f, color = NIGHT_META, most = 1.2f)
+                }
+            }
             val fresh = if (moving == null) c.state.newBucket else null
             if (fresh != null) row(fresh, true) { pick(null, fresh) }
             a.library.buckets.forEach { b -> row(b.name, if (moving != null) moving.buckets.any { it.id == b.id } else c.state.bucket?.id == b.id) { pick(b, null) } }

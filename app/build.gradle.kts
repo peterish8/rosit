@@ -7,9 +7,9 @@ plugins {
 }
 
 // The release keeps the old app's id, so Android installs it over the old app and the library stays.
-// Its version code must stay above every published build (2.0.0 is 20).
-val appVersionCode = providers.gradleProperty("appVersionCode").orElse("21").get().toInt()
-val appVersionName = providers.gradleProperty("appVersionName").orElse("2.0.1").get()
+// Its version code must stay above every published build (2.0.1 is 21).
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("22").get().toInt()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("2.0.2").get()
 val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).orElse("860094116041-uofjhmji8vndnhdvv4s29rd2k0pq95sn.apps.googleusercontent.com").get()
 val sharedConvexUrl = providers.gradleProperty("sharedConvexUrl").orElse(providers.environmentVariable("SHARED_CONVEX_URL")).orElse("").get()
 val sharedWorkerUrl = providers.gradleProperty("sharedWorkerUrl").orElse(providers.environmentVariable("SHARED_WORKER_URL")).orElse("").get()
