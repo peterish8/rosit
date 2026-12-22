@@ -138,6 +138,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     var pins by mutableStateOf<List<String>>(emptyList())
     var view by mutableStateOf(false); private set
     var menu by mutableStateOf(false)
+    /** Asking once more before a memory goes to the bin. */
+    var sure by mutableStateOf(false)
     var look by mutableIntStateOf(0)
     var tab by mutableIntStateOf(0)
     var square by mutableStateOf(false)
@@ -243,10 +245,10 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         if (next != s) { gone = adding != null; if (gone) sprites.forEach { if (it.key != today?.key()) m.set(it.o, 0f) }; adding = null; m.to("dx", 0f, 12f); if (next == "home" && s == "all") m.jump("hd", 0f) else m.to("hd", 0f, 9f, 1f, if (next == "all") .3f else 0f) }
         if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
         if (next !in setOf("days", "file", "letter")) picked = false
-        if (next != s) { view = false; menu = false; hold = false; pulled = false; m.cancel() }
+        if (next != s) { view = false; menu = false; sure = false; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
         if (next == "share") { last = key; m.jump("gs", 1f); m.jump("gx", 0f); m.jump("gr", 0f); sent = false; tab = 0 } else solo = false
-        if (next != "cam") snap = null
+        if (next != "cam") { snap?.let { sprite(it).big = false }; snap = null }
         if (next == "days" && day == null) lib.memories.firstOrNull()?.let { month = YearMonth.from(it.at); day = it.day; nth = max(0, onDay(it.day).indexOf(it)) }
         s = next; id = key
     }
@@ -254,7 +256,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
     init { m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
@@ -580,7 +582,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         m.jump(mix, 0f); m.to(mix, 1f, if (m.t - touched < REST) 7f else 2.6f)
     }
     private fun play(dt: Float) {
-        if (s != "letter" || still || held || pulled || menu || read > 4 || !reel || m.t - touched < REST) return
+        if (s != "letter" || still || held || pulled || menu || sure || read > 4 || !reel || m.t - touched < REST) return
         if (abs(m["zm"] - 1) > .01f && m.spring("zm").goal != 1f) { m.to("zm", 1f, 2.2f); m.to("zx", 0f, 2.2f); m.to("zy", 0f, 2.2f) }
         val p = sprites.firstOrNull { it.key == "m:$last" } ?: return; if (p.picture == null) return
         drift += dt

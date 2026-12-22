@@ -103,6 +103,7 @@ private val WEAK = setOf("a", "an", "the", "and", "or", "but", "to", "of", "in",
 
 /** Words that make a phrase a sentence rather than a name for it. */
 private val TELLING = setOf("i", "we", "he", "she", "they", "it", "you", "me", "us", "him", "them", "was", "were", "is", "are", "am", "be", "been", "had", "have", "has", "did", "do", "does", "said", "says", "went", "got", "took", "came", "did", "not", "nobody", "there", "that", "this", "which", "who", "when", "then", "because", "if", "would", "could", "will", "can", "complained", "today", "really", "very", "just", "also", "it's", "didn't", "don't", "wasn't", "as", "up", "out", "back", "again", "all")
+private val ENGLISH = setOf("the", "and", "was", "we", "i", "my", "of", "it", "with", "then")
 private val OPENS = setOf("the", "our", "my", "her", "his", "one", "two", "three", "four", "a", "an")
 private fun bare(word: String) = word.lowercase().trim { !it.isLetterOrDigit() }
 
@@ -110,7 +111,7 @@ private fun bare(word: String) = word.lowercase().trim { !it.isLetterOrDigit() }
 fun echoes(title: String, body: String): Boolean {
     fun words(text: String) = text.replace(Regex("""(?i)^\s*dear diary[,.!]?\s*"""), "").split(Regex("\\s+")).map(::bare).filter(String::isNotEmpty)
     val head = words(title); val start = words(body)
-    return head.size > 1 && start.size > head.size && start.take(head.size) == head
+    return head.size > 1 && start.size >= head.size && start.take(head.size) == head
 }
 
 /**
@@ -119,7 +120,8 @@ fun echoes(title: String, body: String): Boolean {
  */
 fun ownTitle(text: String): String {
     val clean = text.replace(Regex("""(?i)^dear diary,?\s*"""), "").trim()
-    if (clean.split(Regex("\\s+")).size < 9) return plainTitle(clean)
+    val all = clean.split(Regex("\\s+")).map(::bare)
+    if (all.size < 5 || all.none { it in ENGLISH }) return plainTitle(clean)
     var best: List<String>? = null; var top = 1.9f
     clean.split(Regex("""[,.!?…;:]+\s*|\s+(?=(?:and|but|so|because|then|while|until|when)\s)""")).forEachIndexed { part, clause ->
         val words = clause.trim().split(Regex("\\s+")).filter { bare(it).isNotEmpty() }

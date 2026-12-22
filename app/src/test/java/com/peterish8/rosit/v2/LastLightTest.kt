@@ -25,6 +25,11 @@ class LastLightTest {
         assertEquals(Again(1460),understand("call me in thirty minutes",1430))
         assertNull(understand("We walked for thirty minutes",1430))
     }
+    @Test fun theBinWaitsTenDays() {
+        val day=86_400_000L;val now=100*day
+        assertEquals(10,daysLeft(now,0,now));assertEquals(1,daysLeft(now-10*day+1,0,now));assertEquals(0,daysLeft(now-10*day,0,now))
+        assertEquals("An old one gets the full time after the update",10,daysLeft(5*day,now,now))
+    }
     @Test fun localLetterKeepsTamil() {
         assertTrue(plainLetter("இன்று ஒரு நல்ல நாள்",0).body.contains("இன்று ஒரு நல்ல நாள்"))
     }
@@ -32,6 +37,9 @@ class LastLightTest {
         fun title(said:String)=plainLetter(said,0).let { assertFalse(it.title,echoes(it.title,it.body)); it.title }
         assertEquals("The long way home",title("the auto uncle took the long way home and nobody complained, it was raining a little"))
         assertEquals("Chai near the station",title("it was fine we had chai near the station and then it rained"))
+        assertEquals("Chai near the station",title("we had chai near the station"))
+        assertTrue(echoes("We had chai","We had chai."))
+        assertEquals("Fuimos a la playa y comimos",plainLetter("fuimos a la playa y comimos maíz con mucho chile en la arena",1).title)
         assertEquals("Rain",plainLetter("rain",0).title)
         assertTrue(echoes("We went to the sea","Dear Diary, we went to the sea and sat there."))
         assertFalse(echoes("A ship by the sea","Dear Diary, we went to the sea."))
@@ -61,9 +69,12 @@ class BackupTest {
         val pack=java.io.File(ctx.cacheDir,"all.rosit");EncryptedBackup(ctx,RositData.database(ctx)).export(pack,"a made up one".toCharArray())
         fresh();media.file("x").parentFile!!.deleteRecursively();V2Store.chooseDay(ctx,draft.id,false);V2Store.update(ctx) { it.copy(pins=emptyList()) }
         try { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"not that one at all".toCharArray(),RestoreMode.ADDITIVE);fail("A wrong password opened it") } catch (_:IllegalArgumentException) { }
+        ctx.getSharedPreferences("rosit_v2",0).edit().putLong("bin_since",1).commit()
         repeat(2) { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"a made up one".toCharArray(),RestoreMode.ADDITIVE) }
+        assertEquals("What comes back into the bin gets its ten days",10,daysLeft(100,V2Store.binSince(ctx)))
         val db=RositData.database(ctx).openHelper.readableDatabase;fun count(t:String)=db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst();it.getInt(0) }
         assertEquals(listOf(1,2,2,2,2),listOf("memories","assets","buckets","memory_buckets","memory_assets").map(::count))
+        assertEquals("Half",db.query("SELECT story FROM drafts WHERE id='${draft.id}'").use { assertTrue(it.moveToFirst());it.getString(0) })
         db.query("SELECT relativePath,byteCount FROM assets").use { while(it.moveToNext()) assertEquals(it.getLong(1),media.file(it.getString(0)).length()) }
         assertEquals(listOf(id),V2Store.now(ctx).pins);assertTrue(V2Store.chosenDay(ctx,draft.id))
     }

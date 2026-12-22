@@ -131,7 +131,7 @@ import kotlin.math.min
     LaunchedEffect(c.state.adding, c.origin.size) { f.settle() }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
     LaunchedEffect(st.s, st.last, a.library) { tape.load(when (st.s) { "home" -> a.library.look?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
-    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.adding != null || st.selecting)) { f.back() }
+    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.sure || st.adding != null || st.selecting)) { f.back() }
 
     /* ---------- the lock ---------- */
     val pad = remember(st) { Pad(scope, st, { V2Store.now(context).pinLength }, { RositPinStore(context).verify(it) }) { pin -> V2Store.update(context) { it.copy(pinLength = pin.length) }; enter(st, gateOf) } }
@@ -176,6 +176,7 @@ import kotlin.math.min
                 BigButton(st, name, !(st.s == "pick" && n == 0 && !call) && !(st.s == "read" && c.state.saving) && !st.sent, {
                     when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew" -> save(); "file" -> a.back(); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
                 }, remember(pick, add) { labels(c, pick, add) })
+                SurePage(f)
                 Ripples(st)
                 NoteBar(st)
             }

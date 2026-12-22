@@ -294,7 +294,7 @@ private var padRight: ((String) -> Unit)? = null
 
 /** Drafts, search and the bin: photos travel into these rows like everywhere else. */
 @Composable fun ListPages(f: Flow) {
-    val st = f.st; val a = f.a; val lib = a.library
+    val st = f.st; val a = f.a; val lib = a.library; val context = LocalContext.current
     @Composable fun Rows(name: String, n: Int, top: Float, empty: String, row: @Composable (Int) -> Unit) = Box(Modifier.fillMaxSize().verticalScroll(st.scroll(name))) { Box(Modifier.width(390.dp).height((st.rowTop(name) - top + 76 * n + 60 + st.foot).dp)) {
         if (n == 0) T(empty, 22f, 30f, Modifier.at(36f, st.rowTop(name) - top + 6).width(318.dp), color = DIM, track = -.015f)
         for (i in 0 until n) Box(Modifier.at(28f, st.rowTop(name) - top + 76 * i - 4).box(334f, 68f)) { row(i) }
@@ -308,7 +308,7 @@ private var padRight: ((String) -> Unit)? = null
     var sure by remember(st.s) { mutableStateOf<String?>(null) }
     Sheet(st, "bin", "Bin", back = { a.back() }) { top -> Rows("bin", lib.trash.size, top, "The bin is empty.") { i -> val m = lib.trash[i]
         val asks = sure == m.id
-        Tap("Put back ${m.title}", { if (asks) sure = null else a.restore(m) }, Modifier.box(230f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(if (asks) "Gone for good?" else "Tap to put it back", 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) }
+        Tap("Put back ${m.title}", { if (asks) sure = null else a.restore(m) }, Modifier.box(230f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(if (asks) "Gone for good?" else "Put back. ${daysLeft(m.record.trashedAt ?: 0, V2Store.binSince(context)).let { if (it == 1) "1 day left" else "$it days left" }}", 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) }
         if (asks) Tap("Delete ${m.title} for good", { sure = null; a.erase(m) }, Modifier.at(244f, 20f).height(48.dp), RoundedCornerShape(24.dp), Color.White) { T("Delete", 16f, 22f, Modifier.padding(horizontal = 16.dp), color = NIGHT_INK, lines = 1, most = 1.1f) }
         else Tap("Delete for good", { sure = m.id }, Modifier.at(284f, 10f).box(48f, 48f)) { Glyph(Icon.Trash, 22f, NIGHT_META) }
     } }
@@ -334,7 +334,7 @@ private var padRight: ((String) -> Unit)? = null
     } }
     Kid(st, "e-low", 3, Modifier.at(20f, 676f + st.dy), on = { it.s == "edit" && keys == 0f && m != null }) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tap(null, { a.go("file/${m!!.id}") }, Modifier.at(16f, 0f).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(m?.buckets?.firstOrNull()?.name?.take(20)?.let { if (m.buckets.size > 1) "$it, +${m.buckets.size - 1}" else it } ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } } }
-    Kid(st, "e-bin", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "edit" && m != null }) { Tap(null, { a.trash(m!!); a.reset() }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("To the bin", 18f, 26f, lines = 1, most = 1f) } }
+    Kid(st, "e-bin", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "edit" && m != null }) { Tap(null, { st.sure = true }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("Delete", 18f, 26f, lines = 1, most = 1f) } }
 }
 
 /** Making a bucket, changing one, and joining two. Nothing here can touch a memory: only where it is kept. */
@@ -410,7 +410,7 @@ private var padRight: ((String) -> Unit)? = null
                         else { pack.export(file, key); checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out -> file.inputStream().use { it.copyTo(out) } } }
                     } finally { file.delete() }
                 }
-                a.reload(); a.say(if (restore) "Your memories are back" else "The backup is saved")
+                a.reload(); if (restore) LibraryFolderBackup.schedule(context); a.say(if (restore) "Your memories are back" else "The backup is saved")
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the file and the free space.") } finally { key.fill(' '); busy = "" }
         }
     }
@@ -422,7 +422,7 @@ private var padRight: ((String) -> Unit)? = null
         scope.launch {
             try {
                 context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                val holds = withContext(Dispatchers.IO) { LibraryFolderBackup.containsRecoveryCopy(context, tree) }; val mine = LibraryFolderBackup.folderUri(context) == tree
+                val holds = withContext(Dispatchers.IO) { LibraryFolderBackup.containsRecoveryCopy(context, tree) }; val mine = LibraryFolderBackup.isOurs(context, tree)
                 if (holds && !mine) { busy = "Bringing your memories back…"; LibraryFolderBackup.restore(context, tree, key); a.reload(); a.say("Your memories are back") }
                 else { busy = "Making a copy…"; LibraryFolderBackup.configure(context, tree, key); a.say("Rosit now keeps a copy in that folder") }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("That did not work. Check the password, the folder and the free space.") } finally { key.fill(' '); busy = "" }

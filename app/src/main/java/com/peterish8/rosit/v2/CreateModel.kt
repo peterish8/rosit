@@ -68,7 +68,9 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     private var capture: VoiceCapture? = null
     private var autosave: Job? = null
     private var writing: Job? = null
-    val writes get() = writing?.isActive == true
+    private var starting = false
+    /** From the moment a letter is asked for until it is there. */
+    val writes get() = starting || writing?.isActive == true
     private val disk = Mutex()
     val ready = CompletableDeferred<Unit>()
 
@@ -220,17 +222,20 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
 
     /* ---------- the letter ---------- */
     fun write(voice: Int, online: Boolean = false, then: () -> Unit = {}) {
-        if (writing?.isActive == true) return
+        if (writes) return
+        starting = true
         state = state.copy(slow = false, draft = state.draft.copy(title = null, story = null))
         viewModelScope.launch {
-            autosave?.cancel()
-            if (!store()) return@launch
             val id = state.draft.id
-            try { LetterJobs.start(getApplication(), id, voice, online) } catch (e: Exception) {
-                state=state.copy(problem="Could not write the letter. Your words are in Drafts.")
-                return@launch
-            }
-            await(id)
+            try {
+                autosave?.cancel()
+                if (!store()) return@launch
+                try { LetterJobs.start(getApplication(), id, voice, online) } catch (e: Exception) {
+                    state = state.copy(problem = "Could not write the letter. Your words are in Drafts.")
+                    return@launch
+                }
+                await(id)
+            } finally { starting = false }
             writing?.join()
             if (state.draft.id == id) then()
         }

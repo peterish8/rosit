@@ -29,6 +29,12 @@ data class V2Prefs(
 /** How many memories the top of Home holds. */
 const val MOST_PINS = 5
 
+/** How long a deleted memory waits before it is gone for good. */
+const val BIN_DAYS = 10
+private const val DAY = 24 * 60 * 60 * 1000L
+/** Whole days a memory still has in the bin; 0 once its time is up. What was binned before the rule existed gets the full time from [since]. */
+fun daysLeft(binned: Long, since: Long, now: Long = System.currentTimeMillis()): Int = ((maxOf(binned, since) + BIN_DAYS * DAY - now + DAY - 1) / DAY).coerceIn(0L, BIN_DAYS.toLong()).toInt()
+
 object V2Store {
     @Volatile private var flow: MutableStateFlow<V2Prefs>? = null
     private fun prefs(context: Context): SharedPreferences = context.applicationContext.getSharedPreferences("rosit_v2", Context.MODE_PRIVATE)
@@ -44,6 +50,12 @@ object V2Store {
 
     fun watch(context: Context): StateFlow<V2Prefs> = state(context)
     fun now(context: Context): V2Prefs = state(context).value
+
+    /** When this phone began to empty the bin by itself. */
+    @Synchronized fun binSince(context: Context): Long = prefs(context).run { getLong("bin_since", 0).takeIf { it > 0 } ?: System.currentTimeMillis().also { edit { putLong("bin_since", it) } } }
+
+    /** What a backup brings back into the bin gets the full time too. */
+    @Synchronized fun renewBin(context: Context) = prefs(context).edit(commit = true) { putLong("bin_since", System.currentTimeMillis()) }
 
     /** A day the owner chose for a draft. It must win over the date inside a photo, also after the app was closed. */
     fun chosenDay(context: Context, draft: String): Boolean = context.applicationContext.getSharedPreferences("rosit_days", Context.MODE_PRIVATE).contains(draft)

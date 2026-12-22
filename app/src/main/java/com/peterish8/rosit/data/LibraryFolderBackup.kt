@@ -25,6 +25,7 @@ import javax.crypto.spec.GCMParameterSpec
 object LibraryFolderBackup {
     private const val PREFS = "library_folder_backup"
     private const val TREE = "tree_uri"
+    private const val STOPPED = "stopped_tree_uri"
     private const val SECRET = "wrapped_recovery_password"
     private const val LAST_ERROR = "last_error"
     private const val KEY_ALIAS = "rosit.library.backup.password.v1"
@@ -58,7 +59,14 @@ object LibraryFolderBackup {
     }
 
     /** The copies already made stay in the folder. */
-    fun stop(context: Context) { WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME); prefs(context).edit().clear().apply() }
+    fun stop(context: Context) {
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
+        val tree = folderUri(context)
+        prefs(context).edit().clear().putString(STOPPED, tree?.toString()).apply()
+        tree?.let { runCatching { context.contentResolver.releasePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
+    }
+    /** This phone wrote what is in there, so choosing it again must not add older versions of the same memories. */
+    fun isOurs(context: Context, tree: Uri) = tree.toString().let { it == prefs(context).getString(TREE, null) || it == prefs(context).getString(STOPPED, null) }
 
     /** Adds to what is here and removes nothing. Only after explicit folder selection and recovery-password entry. */
     suspend fun restore(context: Context, tree: Uri, recoveryPassword: CharArray) = withContext(Dispatchers.IO) {

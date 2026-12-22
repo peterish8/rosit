@@ -160,7 +160,7 @@ class LookingScreensTest : Screens() {
         rule.runOnUiThread { st.glide(0f) }; run(2.0); rule.runOnUiThread { st.look(true) }; run(3.0); shot("letter-02")
         rule.runOnUiThread { st.look(false) }; run(2.0); go("home"); wait { st.s == "home" }; run(1.0)
         go("memory/${ids["train"]}"); wait { st.s == "letter" && st.open?.id == ids["train"] }; run(3.0); shot("letters-00")
-        tap("Share", 1.5); shot("letters-01")
+        tap("More", 1.5); shot("letters-01")
         go("home"); run(1.0); go("memory/${ids["Called home"]}"); run(3.0); shot("letter-note")
     }
 }
@@ -170,12 +170,12 @@ class LookingScreensTest : Screens() {
 class SharingScreensTest : Screens() {
     @Test fun sharing() {
         open()
-        go("memory/${ids["sea"]}"); run(3.0); tap("Share", 1.0); tap("Make a card", 3.0); shot("share-01")
+        go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share as a card", 3.0); shot("share-01")
         for (i in 2..5) { tap("The next style", 3.0); shot("share-0$i") }
         tap("Keep", 2.0); shot("share-06")
     }
     @Test fun sending() {
-        open(); go("memory/${ids["sea"]}"); run(3.0); tap("Share", 1.0); tap("Make a card", 3.0)
+        open(); go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share as a card", 3.0)
         tap("Share this card"); shot("sent-00"); run(3.0); assertEquals("memory/${ids["sea"]}", st.a.route)
         run(.1)
         // The chooser itself needs a phone's paths; here the finished card is enough.

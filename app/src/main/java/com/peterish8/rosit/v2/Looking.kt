@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -427,18 +428,43 @@ private val GLASS = Color(30, 20, 40, 87)
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
     Kid(st, "l-share", 0, on = { on(it) && it.open != null }) {
-        Tap("Share", { st.menu = !st.menu }, Modifier.at(326f, 50f).box(48f, 48f).graphicsLayer { m.tick; alpha = (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 326f }, { 50f }, { 24f }, GLASS), enabled = !st.menu) { Glyph(Icon.Share) }
+        Tap("More", { st.menu = !st.menu }, Modifier.at(326f, 50f).box(48f, 48f).graphicsLayer { m.tick; alpha = (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 326f }, { 50f }, { 24f }, GLASS), enabled = !st.menu) { Glyph(Icon.More) }
         val items = buildList<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> {
-            if (mem?.photos?.isNotEmpty() == true) add(Triple("Just the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem.id}") })
-            add(Triple("Make a card", Icon.Card) { st.menu = false; st.solo = false; a.go("share/${mem!!.id}") }); add(Triple("Move or copy", Icon.Bucket) { st.menu = false; a.go("file/${mem!!.id}") }); add(Triple("Change it", Icon.Pen) { st.menu = false; a.go("edit/${mem!!.id}") })
+            if (mem?.photos?.isNotEmpty() == true) add(Triple("Share the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem.id}") })
+            add(Triple("Share as a card", Icon.Card) { st.menu = false; st.solo = false; a.go("share/${mem!!.id}") }); add(Triple("Move or copy", Icon.Bucket) { st.menu = false; a.go("file/${mem!!.id}") }); add(Triple("Edit", Icon.Pen) { st.menu = false; a.go("edit/${mem!!.id}") })
         }
         run { if (m.seen { m["mn"] > .01f } || st.menu) {
-            val tall = 16f + 52 * items.size
+            val tall = 24f + 52 * (items.size + 1)
             Box(Modifier.spot(m, { 374 - (48 + 172 * max(0f, m["mn"])) }, { 50f }, { 48 + 172 * max(0f, m["mn"]) }, { 48 + (tall - 48) * max(0f, m["mn"]) }).graphicsLayer { m.tick; val n = max(0f, m["mn"]); alpha = (n * 6).coerceIn(0f, 1f); clip = true; shape = RoundedCornerShape(((24 + 4 * n) * density)) }
                 .frost(st, { 374 - (48 + 172 * max(0f, m["mn"])) }, { 50f }, { 24 + 4 * max(0f, m["mn"]) }, Color(30, 20, 40, 102))) {
-                Column(Modifier.at(8f, 8f).graphicsLayer { m.tick; alpha = ((m["mn"] - .45f) * 2.4f).coerceIn(0f, 1f) }) { for ((name, icon, go) in items) Tap(null, go, Modifier.box(204f, 52f), RoundedCornerShape(20.dp), enabled = st.menu, align = Alignment.CenterStart) { Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(icon); T(name, 17f, 24f, lines = 1, most = 1.15f) } } }
+                Column(Modifier.at(8f, 8f).graphicsLayer { m.tick; alpha = ((m["mn"] - .45f) * 2.4f).coerceIn(0f, 1f) }) { for ((name, icon, go) in items) Tap(null, go, Modifier.box(204f, 52f), RoundedCornerShape(20.dp), enabled = st.menu, align = Alignment.CenterStart) { Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(icon); T(name, 17f, 24f, lines = 1, most = 1.15f) } }
+                    Tap(null, { st.menu = false; st.sure = true }, Modifier.padding(top = 8.dp).box(204f, 52f), RoundedCornerShape(20.dp), RED, enabled = st.menu, align = Alignment.CenterStart) { Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(Icon.Trash); T("Delete", 17f, 24f, lines = 1, most = 1.15f) } } }
             }
         } }
+    }
+}
+
+private val RED = Color(214, 48, 58, 150)
+
+/** Deleting takes a breath: the red button fills for two seconds before it can be pressed, and the memory then waits in the bin. */
+@Composable fun SurePage(f: Flow) {
+    val st = f.st; val a = f.a; val here = { s: Stage -> s.sure && (s.s == "letter" || s.s == "edit") }
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(st.sure) { ready = false; if (st.sure) { kotlinx.coroutines.delay(2000); ready = true } }
+    val fill by androidx.compose.animation.core.animateFloatAsState(if (st.sure) 1f else 0f, androidx.compose.animation.core.tween(if (st.sure && !st.still) 2000 else 0, easing = androidx.compose.animation.core.LinearEasing), label = "wait")
+    Kid(st, "sure-veil", 0, Modifier.fillMaxSize(), on = here) { Box(Modifier.fillMaxSize().background(Color(4, 6, 20, 120)).pointerInput(Unit) { detectTapGestures { st.sure = false } }) }
+    Kid(st, "sure", 0, Modifier.at(24f, 300f + st.dy / 2).width(342.dp), on = here) {
+        Column(Modifier.fillMaxWidth().background(Color(34, 24, 44, 252), RoundedCornerShape(30.dp)).pointerInput(Unit) { detectTapGestures { } }.padding(24.dp)) {
+            T("Delete this memory?", 25f, 33f, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, track = -.02f, most = 1.2f)
+            T("It waits in the bin for $BIN_DAYS days. You can put it back until then.", 17f, 25f, Modifier.padding(top = 8.dp), color = SOFT, most = 1.4f)
+            Row(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                Tap(null, { st.sure = false }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), Color.White.copy(alpha = .14f)) { T("Keep it", 18f, 26f, lines = 1, most = 1.2f) }
+                Tap(if (ready) "Yes, delete" else "Yes, delete. Wait two seconds", { val m = st.mem(st.id); st.sure = false; if (m != null) { a.trash(m); a.reset() } }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), RED.copy(alpha = .32f), enabled = ready) {
+                    Box(Modifier.matchParentSize().drawBehind { drawRect(RED.copy(alpha = .75f), size = androidx.compose.ui.geometry.Size(size.width * fill, size.height)) })
+                    T("Yes, delete", 18f, 26f, Modifier.graphicsLayer { alpha = if (ready) 1f else .6f }, lines = 1, most = 1.2f)
+                }
+            }
+        }
     }
 }
 

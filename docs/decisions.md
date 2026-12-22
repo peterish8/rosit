@@ -9,6 +9,11 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 **Why:** the owner asked for it. Each memory is different.
 **Changes if:** the owner asks for a default again.
 
+### The bin empties itself after ten days
+**Decided:** Delete asks in its own card and cannot be pressed for two seconds. The memory then waits in the bin for `BIN_DAYS` (10), with the days left shown, and is then deleted for good when the library is read. Memories binned before this version get the full ten days from its first start (`bin_since`), so an update never deletes anything at once.
+**Why:** the owner asked for the wait, the second question and the ten days.
+**Supersedes:** a bin that kept everything until it was emptied by hand.
+
 ### A title is a name, not the first line
 **Decided:** every writer is told to name the moment and not to reuse the opening words. The app checks the answer (`echoes`) and otherwise picks a telling phrase from what was said (`ownTitle`). It never invents words. A script it cannot judge keeps the opening words unless a writer model named it.
 **Why:** the owner saw the first words twice, as the title and in the letter.

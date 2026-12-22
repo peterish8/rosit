@@ -4,6 +4,7 @@ import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -117,7 +118,7 @@ class BucketScreensTest : Fingers() {
         go("bucketedit/${sea.id}"); run(1.0); type("BY THE SEA"); tap("Save"); wait { st.a.library.buckets.any { it.name == "BY THE SEA" } }
     }
     @Test fun movingAndCopyingOneMemory() {
-        open(); val id = ids["chai"]!!; go("memory/$id"); run(3.0); tap("Share", 1.5); shot("letter-menu"); tap("Move or copy", 2.5); shot("file-move")
+        open(); val id = ids["chai"]!!; go("memory/$id"); run(3.0); tap("More", 1.5); shot("letter-menu"); tap("Move or copy", 2.5); shot("file-move")
         tap("Also keep in", 1.0); tap("Sea days"); wait { where(id) == setOf("Chai", "Sea days") }; run(1.0); shot("file-also")
         assertEquals("One memory, not two", 1, st.a.library.memories.count { it.title == "One more chai" })
         tap("Close this message", 1.0); assertNull(st.a.note); assertEquals("Closing keeps what was done", setOf("Chai", "Sea days"), where(id)); assertEquals("file/$id", st.a.route)
@@ -128,6 +129,19 @@ class BucketScreensTest : Fingers() {
         tap("Big days"); wait { where(id) == setOf("Chai", "Big days") }; tap("Done", 1.0); assertEquals("memory/$id", st.a.route)
         go("file/$id"); run(2.0); tap("On the way"); wait { where(id) == setOf("On the way") }; run(1.0); tap("Undo"); wait { where(id) == setOf("Chai", "Big days") }
         go("file/$id"); run(2.0); tap("No bucket"); wait { where(id).isEmpty() }; run(.5); tap("Undo"); wait { where(id) == setOf("Chai", "Big days") }
+    }
+    /** Delete is in the menu, waits two seconds, asks, and leaves ten days to change one's mind. */
+    @Test fun deletingAsksAndWaits() {
+        open(); val id = ids["chai"]!!; go("memory/$id"); run(3.0); tap("More", 1.5); tap("Delete", .6); shot("sure-wait")
+        rule.onNode(hasContentDescription("Yes, delete. Wait two seconds")).assertIsNotEnabled(); assertEquals(0, st.a.library.trash.size)
+        run(2.2); shot("sure-ready"); tap("Keep it", .5); assertEquals("memory/$id", st.a.route); assertEquals(0, st.a.library.trash.size)
+        tap("More", 1.5); tap("Delete", 2.6); tap("Yes, delete"); wait { st.a.library.trash.size == 1 }; assertEquals("home", st.a.route)
+        go("bin"); run(2.5); shot("bin-days"); assertTrue(rule.onAllNodes(hasText("Put back. 10 days left", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        // Eleven days on, it is gone, and everything else is still here.
+        val kept = st.a.library.memories.size; val long = System.currentTimeMillis() - 11L * 86_400_000
+        app.getSharedPreferences("rosit_v2", 0).edit().putLong("bin_since", long).commit()
+        com.peterish8.rosit.data.RositData.database(app).openHelper.writableDatabase.execSQL("UPDATE memories SET trashedAt=$long WHERE id='$id'")
+        rule.runOnUiThread { st.a.reload() }; wait { st.a.library.trash.isEmpty() }; assertEquals(kept, st.a.library.memories.size)
     }
     @Test fun choosingSeveral() {
         val big = runBlocking { repo.buckets().first { it.name == "Big days" }.id }

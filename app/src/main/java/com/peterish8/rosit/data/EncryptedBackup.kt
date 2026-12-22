@@ -53,7 +53,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                         .put("tables", snapshot)
                         .put("resurfacingExclusions", readResurfacingExclusions(sqlite))
                         .put("chosenDays", JSONArray(snapshot.columnValues("drafts", "id").filter { V2Store.chosenDay(context, it) }))
-                        .put("pins", JSONArray(V2Store.now(context).pins))
+                        .put("pins", JSONArray(snapshot.columnValues("memories", "id").let { kept -> V2Store.now(context).pins.filter { it in kept } }))
                 }
                 val snapshot = payload.getJSONObject("tables")
                 val metadata = payload.toString().toByteArray(Charsets.UTF_8)
@@ -98,6 +98,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
     }
 
     suspend fun restore(backup: File, recoveryPassword: CharArray, mode: RestoreMode): Unit = withContext(Dispatchers.IO) {
+        V2Store.renewBin(context)
         require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Recovery password is too short" }
         val unpack = File(context.cacheDir, "rosit-restore-${newId()}").apply { mkdirs() }
         try {
@@ -201,7 +202,11 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                     ResurfacingExclusionStore(context).update(exclusions)
                     strings(payload, "chosenDays").forEach { V2Store.chooseDay(context, moved[it] ?: it, true) }
                     val pins = strings(payload, "pins").map { moved[it] ?: it }
-                    if (pins.isNotEmpty()) V2Store.update(context) { if (it.pins.isEmpty()) it.copy(pins = pins.take(MOST_PINS)) else it }
+                    val kept = db.openHelper.readableDatabase.query("SELECT id FROM memories").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+                    V2Store.update(context) { now ->
+                        val own = if (mode == RestoreMode.ADDITIVE) now.pins.filter { it in kept } else emptyList()
+                        now.copy(pins = own.ifEmpty { pins.filter { it in kept }.take(MOST_PINS) })
+                    }
                 }
             }
         } catch (e: AEADBadTagException) {

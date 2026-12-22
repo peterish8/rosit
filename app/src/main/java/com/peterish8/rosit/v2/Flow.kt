@@ -60,6 +60,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun back() {
         when {
             st.view -> st.look(false)
+            st.sure -> st.sure = false
             st.menu -> st.menu = false
             st.adding != null -> st.adding = null
             st.selecting && st.s == "bucket" -> { st.selecting = false; st.select = emptySet() }

@@ -116,7 +116,9 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun close() { opened = opened && library.loaded }
 
     private suspend fun read(times: Map<String, Long>, jobs: List<JobEntity>): Library = withContext(Dispatchers.Default) {
-        val zone = ZoneId.systemDefault()
+        val zone = ZoneId.systemDefault(); val since = V2Store.binSince(getApplication())
+        val (over, binned) = repo.trash().partition { m -> m.trashedAt?.let { daysLeft(it, since) == 0 } == true }
+        over.forEach { try { repo.permanentlyDelete(it.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
         val records = repo.timeline()
         val files = db.memoryDao().allAssets().associate { it.id to media.file(it.relativePath) }
         val used = records.flatMap { it.buckets }.groupingBy { it }.eachCount()
@@ -135,7 +137,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
             DraftCard(d, d.media.firstOrNull { it.mimeType.startsWith("image/") }?.let { media.stagedFile(it.stagingId) }, times[d.id] ?: d.eventDate, jobs.firstOrNull { it.draftId == d.id })
         }.sortedByDescending { it.updatedAt }
-        Library(true, null, memories, buckets, drafts, look(records, memories, zone), repo.trash().map(::ui))
+        Library(true, null, memories, buckets, drafts, look(records, memories, zone), binned.map(::ui))
     }
 
     /** What to bring back today. People, days and memories the owner hid stay hidden. */
