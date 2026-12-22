@@ -156,7 +156,8 @@ class LookingScreensTest : Screens() {
         go("home"); run(2.0); go("memory/${ids["sea"]}"); run(3.0); shot("letter-00")
         tap("Read it all", 3.0); shot("letter-01")
         rule.runOnUiThread { st.glide(0f) }; run(2.0); rule.runOnUiThread { st.look(true) }; run(3.0); shot("letter-02")
-        rule.runOnUiThread { st.look(false) }; run(2.0); go("home"); run(1.0); go("memory/${ids["train"]}"); run(3.0); shot("letters-00")
+        rule.runOnUiThread { st.look(false) }; run(2.0); go("home"); wait { st.s == "home" }; run(1.0)
+        go("memory/${ids["train"]}"); wait { st.s == "letter" && st.open?.id == ids["train"] }; run(3.0); shot("letters-00")
         tap("Share", 1.5); shot("letters-01")
         go("home"); run(1.0); go("memory/${ids["Called home"]}"); run(3.0); shot("letter-note")
     }

@@ -24,6 +24,13 @@ describe("the shared password", () => {
     await alice.mutation(api.buckets.create, { name: "Ours" });
     expect((await alice.query(api.buckets.listMine, page)).page).toHaveLength(1);
   });
+  test("online letters require sign-in independently of shared access", async () => {
+    const t = convexTest(schema, modules);
+    await expect(t.query(api.letters.authorize, {})).rejects.toThrow("Sign in required");
+    const alice = who(t, "alice");
+    await expect(alice.query(api.letters.authorize, {})).resolves.toBeNull();
+    await expect(alice.query(api.buckets.listMine, page)).rejects.toThrow("Password required");
+  });
   test("one account's pass does not open it for another, or let anyone into a bucket they are not in", async () => {
     const t = convexTest(schema, modules); const alice = who(t, "alice"); const bob = who(t, "bob");
     await alice.mutation(api.door.open, { password: "made up for tests" });

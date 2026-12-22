@@ -7,13 +7,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +33,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,8 +51,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -76,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -212,6 +213,54 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
 
 /* ---------- the letter ---------- */
 private val GLASS = Color(30, 20, 40, 87)
+@Composable internal fun Modifier.letterDrag(st: Stage): Modifier {
+    val scope = rememberCoroutineScope()
+    return pointerInput(st) {
+        var fling: Job? = null
+        awaitEachGesture {
+            val pass = PointerEventPass.Initial
+            val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+            if (st.s != "letter" || st.view || st.menu) return@awaitEachGesture
+            fling?.cancel()
+            st.grab()
+            val velocity = VelocityTracker()
+            velocity.addPosition(down.uptimeMillis, down.position)
+            var dragging = false
+            var lastY = down.position.y
+            while (true) {
+                val event = awaitPointerEvent(pass)
+                val point = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!point.pressed) break
+                if (!dragging) {
+                    val delta = point.position - down.position
+                    if (abs(delta.x) > viewConfiguration.touchSlop && abs(delta.x) >= abs(delta.y)) break
+                    if (abs(delta.y) <= viewConfiguration.touchSlop) continue
+                    dragging = true
+                }
+                point.consume()
+                velocity.addPosition(point.uptimeMillis, point.position)
+                st.drag((point.position.y - lastY) / st.density)
+                lastY = point.position.y
+            }
+            if (!dragging) return@awaitEachGesture
+            val left = st.release(velocity.calculateVelocity().y / st.density)
+            if (left != 0f) fling = scope.launch {
+                var previous = 0f
+                AnimationState(0f, left).animateDecay(exponentialDecay(.9f)) {
+                    val by = value - previous
+                    previous = value
+                    val read = st.read
+                    if (st.s == "letter" && !st.view) st.drag(by)
+                    if (st.read == read || st.read <= 290f && by > 0) {
+                        if (st.s == "letter" && st.read < 290f) st.glide(290f)
+                        cancelAnimation()
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable fun LetterPage(f: Flow, tape: Tape) {
     val st = f.st; val a = f.a; val m = st.m; val on = { s: Stage -> s.s == "letter" }
     val mem = st.open; val meta = remember(mem) { mem?.let(::metaText).orEmpty() }
@@ -228,12 +277,8 @@ private val GLASS = Color(30, 20, 40, 87)
         val opens = long || text.isNotEmpty() && mem?.photos?.isNotEmpty() == true
         SideEffect { st.long = long; st.opens = opens; st.pageHeight = 166 + made.size.height + 24 + under.size.height + 56f }
         val base = 456f + st.ly
-        val drag = rememberDraggableState { st.drag(it / st.density) }
         Canvas(Modifier.box(390f, 738f + st.dy).semantics { contentDescription = text }.clearAndSetSemantics { contentDescription = "$text $meta"; if (opens) onClick("Read it all") { st.glide(290f); true }; if ((mem?.photos?.size ?: 0) > 1) customActions = listOf(CustomAccessibilityAction("Next photo") { st.turn(1); true }, CustomAccessibilityAction("Photo before") { st.turn(-1); true }) }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .draggable(drag, Orientation.Vertical, st.s == "letter", onDragStarted = { st.grab() }, onDragStopped = { v ->
-                val left = st.release(v / st.density); if (left != 0f) { var was = 0f; AnimationState(0f, left).animateDecay(exponentialDecay(.9f)) { val by = value - was; was = value; val at = st.read; st.drag(by); if (st.read == at || st.read <= 290f && by > 0) { if (st.read < 290f) st.glide(290f); cancelAnimation() } } }
-            })
             .pointerInput(Unit) {
                 var gone = 0f
                 fun end(turn: Boolean) { st.held = false; m.to("zx", 0f, 8f); if (turn && abs(gone) > 40) st.turn(if (gone < 0) 1 else -1) }
@@ -318,7 +363,7 @@ private val GLASS = Color(30, 20, 40, 87)
                 "" -> if (at - began < 300) { if (began - tapped < 330) { tapped = 0; val z = if (m["zm"] > 1.1f) 1f else 2.4f; settle(z, if (z == 1f) 0f else (195 - px) * (z - 1), if (z == 1f) 0f else (st.h / 2 - py) * (z - 1)) } else tapped = began }
                 else -> settle(m["zm"], m["zx"], m["zy"])
             }
-            if (mode != "close" && (mode.isNotEmpty() || m.spring("zm").goal != 1f)) st.touch()
+            if (mode.isNotEmpty() || m.spring("zm").goal != 1f) st.touch()
             } finally { st.held = false }
         }
     })

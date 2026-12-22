@@ -225,10 +225,11 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         }
         viewModelScope.launch { writing?.join(); if (state.draft.id == id && !state.saving && !state.kept) { store(); suggest() } }
     }
-    fun acceptTranscript(id: String, stagingId: String, words: String, whole: Boolean = false) {
+    fun acceptTranscript(id: String, stagingId: String, words: String, whole: Boolean = false): Boolean {
         if(state.draft.id != id || state.voice?.stagingId != stagingId || state.said.isNotBlank() && !(whole && words.length > state.said.length) ||
-            state.saving || state.kept || !state.draft.story.isNullOrBlank()) return
+            state.recording || state.finishing || state.saving || state.kept || !state.draft.story.isNullOrBlank()) return false
         set(now=true) { it.copy(said=words) }
+        return true
     }
 
     fun prepareWords() {

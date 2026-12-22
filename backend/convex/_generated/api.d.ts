@@ -14,6 +14,7 @@ import type * as contributions from "../contributions.js";
 import type * as devCleanupProbe from "../devCleanupProbe.js";
 import type * as door from "../door.js";
 import type * as invitations from "../invitations.js";
+import type * as letters from "../letters.js";
 import type * as media from "../media.js";
 
 import type {
@@ -29,6 +30,7 @@ declare const fullApi: ApiFromModules<{
   devCleanupProbe: typeof devCleanupProbe;
   door: typeof door;
   invitations: typeof invitations;
+  letters: typeof letters;
   media: typeof media;
 }>;
 

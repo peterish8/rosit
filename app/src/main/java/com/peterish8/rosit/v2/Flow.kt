@@ -226,7 +226,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
                 when (val words = Hearing.phone.words(c.file(item))) {
                     null -> a.say("It could not be written out. Your voice is safe.")
                     "" -> a.say("No words were heard in it. You can write them here.")
-                    else -> { c.acceptTranscript(id, item.stagingId, words); if (c.state.draft.id == id && c.state.said.isNotBlank()) { mute = false; compose(); letter(1.6, .2) } }
+                    else -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, words)) { mute = false; compose(); letter(1.6, .2) }
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The speech pack did not arrive. Your voice is safe. Try again.") } finally { listening = false; fetching = null }
         }
@@ -239,7 +239,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         scope.launch {
             try {
                 when (val heard = transcribeRecording(context.applicationContext, c.file(item))) {
-                    is Heard.Words -> { c.acceptTranscript(id, item.stagingId, heard.text); if (c.state.draft.id == id && c.state.said.isNotBlank()) { mute = false; compose(); letter(1.6, .2) } }
+                    is Heard.Words -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, heard.text)) { mute = false; compose(); letter(1.6, .2) }
                     Heard.Silence -> a.say("No words were heard in it. You can write them here.")
                     Heard.Failed -> a.say("It could not be written out. Your voice is safe.")
                 }

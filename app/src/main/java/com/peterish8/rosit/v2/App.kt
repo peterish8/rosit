@@ -150,7 +150,7 @@ import kotlin.math.min
         CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still) {
             Placer(st, locked); Decode(st)
             World(st)
-            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize()) {
+            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st)) {
                 SheetLayer(st); DayRing(st)
                 PlayerBar(st, tape)
                 PhotoLayer(st)
