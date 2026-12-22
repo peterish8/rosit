@@ -138,6 +138,11 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     var pins by mutableStateOf<List<String>>(emptyList())
     var view by mutableStateOf(false); private set
     var menu by mutableStateOf(false)
+    /** What the glass is now, how tall it wants to be, and how often it has been opened. */
+    var panel by mutableStateOf(MENU); private set
+    private var glass by mutableFloatStateOf(224f)
+    var shown by mutableIntStateOf(0); private set
+    fun show(what: String, tall: Float) { if (!menu) { shown++; m.jump("mw", if (what in MENUS) 220f else 358f); m.jump("mh", tall) }; panel = what; glass = tall; menu = true }
     /** Asking once more before a memory goes to the bin. */
     var sure by mutableStateOf(false)
     var look by mutableIntStateOf(0)
@@ -256,8 +261,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
-    init { m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs")) m.jump(k, 0f) }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
@@ -446,6 +451,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         adding?.let { if (s == "days") core = cell(it) }
         m.to("ad", if (s == "days" && adding != null) 1f else 0f, if (adding != null) 4.6f else 6f)
         if (s != "letter") { m.to("vw", 0f, 6.5f); m.to("sc", 0f, 6.5f) }
+        m.to("mw", if (panel in MENUS) 220f else 358f, 11f, .86f); m.to("mh", glass, 11f, .86f)
         m.to("mn", if (s == "letter" && menu) 1f else 0f, if (menu) 9f else if (s == "letter") 13f else 24f, if (menu) .82f else 1f)
         placePhotos(same); placeNames(same)
         for (k in kids.values) show(k, k.on(this), was)
@@ -631,7 +637,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         private val SPRITE = listOf("px_", "py_", "pw_", "ph_", "pr_", "pa_", "po_", "pf_"); private val NAME = listOf("tx_", "ty_", "ts_", "to_")
         private val CLOCKED = setOf("lock", "home", "pick", "cam", "talk", "share", "settings", "privacy")
         private const val WALL = 206f
-        private val BRICKS = floatArrayOf(232f, 178f, 206f, 258f, 190f)
+        private val BRICKS = floatArrayOf(224f, 178f, 206f, 258f, 190f)
         private val TILES = arrayOf(floatArrayOf(20f, 262f, 206f, 276f), floatArrayOf(236f, 262f, 134f, 184f), floatArrayOf(236f, 456f, 134f, 184f), floatArrayOf(20f, 548f, 206f, 178f))
     }
 }

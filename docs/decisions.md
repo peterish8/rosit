@@ -9,6 +9,14 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 **Why:** the owner asked for it. Each memory is different.
 **Changes if:** the owner asks for a default again.
 
+### A P.S. is kept inside the letter's own text
+**Decided:** `withPs` puts it at the end of `story`, behind "P.S." and one invisible mark, and `splitPs` takes it apart for the screen. No new column.
+**Why:** older versions, backups and search keep working and still show it as a normal P.S. A "P.S." that someone types in the letter has no mark, so it stays where they wrote it.
+
+### The menu, the calendar and the slider are one piece of glass
+**Decided:** `LetterPanel.kt` draws one panel whose size springs between what it holds (`Stage.show`). The old words leave before the new ones come. A memory can not be moved to a day that has not happened.
+**Why:** the owner asked for the three dots themselves to turn into the calendar, and the calendar into the slider.
+
 ### The bin empties itself after ten days
 **Decided:** Delete asks in its own card and cannot be pressed for two seconds. The memory then waits in the bin for `BIN_DAYS` (10), with the days left shown, and is then deleted for good when the library is read. Memories binned before this version get the full ten days from its first start (`bin_since`), so an update never deletes anything at once.
 **Why:** the owner asked for the wait, the second question and the ten days.

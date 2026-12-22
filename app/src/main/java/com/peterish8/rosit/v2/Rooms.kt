@@ -237,7 +237,7 @@ private var padRight: ((String) -> Unit)? = null
         Entry("Open Rosit with", when { !settings.appLockEnabled -> "No lock"; settings.useRositPin -> "Your PIN"; else -> "Phone lock" }) { a.go("opening") }
         Entry("How letters are written") { a.go("words") }
         Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
-        Entry("Backup and restore") { a.go("backup") }
+        Entry("Backup and restore", LibraryFolderBackup.short(context)) { a.go("backup") }
         Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
         Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
         Entry("Allow screenshots", switch = settings.screenshotsAllowed) { a.go("screenshots") }
@@ -313,7 +313,7 @@ private var padRight: ((String) -> Unit)? = null
         else Tap("Delete for good", { sure = m.id }, Modifier.at(284f, 10f).box(48f, 48f)) { Glyph(Icon.Trash, 22f, NIGHT_META) }
     } }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(query, st.s == "search", lib.memories) { if (st.s == "search") { if (query.isBlank()) st.found = lib.memories.take(40) else { delay(160); st.found = runCatching { a.find(query.trim()) }.getOrDefault(emptyList()) + lib.memories.filter { it.title.contains(query.trim(), true) || it.letter.contains(query.trim(), true) }; st.found = st.found.distinctBy { it.id } } } }
+    LaunchedEffect(query, st.s == "search", lib.memories) { if (st.s == "search") { if (query.isBlank()) st.found = lib.memories.take(40) else { delay(160); st.found = runCatching { a.find(query.trim()) }.getOrDefault(emptyList()) + lib.memories.filter { it.title.contains(query.trim(), true) || it.letter.contains(query.trim(), true) || it.ps.contains(query.trim(), true) }; st.found = st.found.distinctBy { it.id } } } }
     Sheet(st, "search", "Search", 206f, { a.back() }) { top -> Rows("search", st.found.size, top, if (query.isBlank()) "Nothing kept yet." else "Nothing with those words.") { i -> val m = st.found[i]
         Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.box(334f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T(whenText(m.at), 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) } } }
     Kid(st, "search-field", 1, Modifier.at(36f, 140f).box(318f, 52f), on = { it.s == "search" }) { Row(Modifier.fillMaxSize().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -322,19 +322,21 @@ private var padRight: ((String) -> Unit)? = null
 
 @Composable fun EditPage(f: Flow, save: (() -> Unit) -> Unit) {
     val st = f.st; val a = f.a; val m = held(st.s == "edit", st.mem(st.id)); val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
-    var title by remember(m?.id) { mutableStateOf(m?.title.orEmpty()) }; var letter by remember(m?.id) { mutableStateOf(m?.letter.orEmpty()) }
-    save { if (m != null) a.edit(m, title, letter) { if (a.route == "edit/${m.id}") a.back() } }
+    var title by remember(m?.id) { mutableStateOf(m?.title.orEmpty()) }; var letter by remember(m?.id) { mutableStateOf(m?.letter.orEmpty()) }; var ps by remember(m?.id) { mutableStateOf(m?.ps.orEmpty()) }; var later by remember(m?.id, st.s == "edit") { mutableStateOf(false) }
+    save { if (m != null) a.edit(m, title, letter, ps) { if (a.route == "edit/${m.id}") a.back() } }
     val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
-    val changed = m != null && (title != m.title || letter != m.letter)
-    fun leave() { val t = title; val l = letter; a.back(); if (changed) a.say("Left as it was", "Keep the change") { a.edit(m!!, t, l) { } } }
+    val changed = m != null && (title != m.title || letter != m.letter || ps != m.ps)
+    fun leave() { val t = title; val l = letter; val p = ps; a.back(); if (changed) a.say("Left as it was", "Keep the change") { a.edit(m!!, t, l, p) { } } }
     BackHandler(st.s == "edit" && changed) { leave() }
     Sheet(st, "edit", "Change it", back = ::leave) { top -> Column(Modifier.padding(horizontal = 36.dp)) {
         Write(title, { title = it.replace("\n", " ").take(120) }, "Give it a name", Modifier.fillMaxWidth(), fits(title), 42f, 600, single = true, track = -.02f, options = sentence)
-        Write(letter, { letter = it }, "Dear Diary,", Modifier.padding(top = 10.dp).width(318.dp).height(max(90f, if (keys > 0) st.h + st.foot - keys - top - 70 else 520f + st.dy - 60).dp), options = sentence)
+        Turn(later, st.still) { on ->
+        Write(if (on) ps else letter, { if (on) ps = it else letter = it }, if (on) "P.S. What came to you later" else "Dear Diary,", Modifier.padding(top = 10.dp).width(318.dp).height(max(90f, if (keys > 0) st.h + st.foot - keys - top - 70 else 520f + st.dy - 60).dp), options = sentence) }
     } }
     Kid(st, "e-low", 3, Modifier.at(20f, 676f + st.dy), on = { it.s == "edit" && keys == 0f && m != null }) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tap(null, { a.go("file/${m!!.id}") }, Modifier.at(16f, 0f).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(m?.buckets?.firstOrNull()?.name?.take(20)?.let { if (m.buckets.size > 1) "$it, +${m.buckets.size - 1}" else it } ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } } }
     Kid(st, "e-bin", 4, Modifier.at(28f, 744f + st.dy), on = { it.s == "edit" && m != null }) { Tap(null, { st.sure = true }, Modifier.box(116f, 60f), RoundedCornerShape(30.dp)) { T("Delete", 18f, 26f, lines = 1, most = 1f) } }
+    Kid(st, "e-ps", 3, Modifier.at(250f, 676f + st.dy), on = { it.s == "edit" && keys == 0f && m != null }) { Tap(null, { later = !later }, Modifier.box(104f, 48f), RoundedCornerShape(24.dp), Color.White.copy(alpha = if (later) .24f else .12f), chosen = later) { T(if (later) "The letter" else if (ps.isBlank()) "Add P.S." else "P.S.", 17f, 24f, lines = 1, most = 1.1f) } }
 }
 
 /** Making a bucket, changing one, and joining two. Nothing here can touch a memory: only where it is kept. */

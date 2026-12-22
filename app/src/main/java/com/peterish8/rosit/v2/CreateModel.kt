@@ -347,7 +347,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     override fun onCleared() { capture?.abandon() }
 }
 
-private fun opens(file: File): Boolean {
+internal fun opens(file: File): Boolean {
     val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     android.graphics.BitmapFactory.decodeFile(file.path, o)
     return o.outWidth > 0

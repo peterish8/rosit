@@ -25,6 +25,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `Kit.kt`, `Icons.kt` | Text, taps, `Kid` (a piece that enters and leaves) and icons |
 | `Looking.kt` | Home, Look back, buckets, months, and the letter with its photo view |
 | `Making.kt` | Picking photos, camera, talking, reading and keeping |
+| `LetterPanel.kt` | The three-dot menu of a memory, its calendar and slider, and the P.S. |
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
 | `Flow.kt` | What each button does, and where it goes next |
 | `AppModel.kt` | The route stack, library and settings |

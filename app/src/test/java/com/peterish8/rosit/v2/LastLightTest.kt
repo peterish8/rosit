@@ -25,6 +25,11 @@ class LastLightTest {
         assertEquals(Again(1460),understand("call me in thirty minutes",1430))
         assertNull(understand("We walked for thirty minutes",1430))
     }
+    @Test fun aPostscriptIsItsOwn() {
+        assertEquals("One day" to "And cake",splitPs(withPs(" One day ","And cake ")))
+        assertEquals("" to "Only this",splitPs(withPs("","Only this")))
+        assertEquals("One day",withPs("One day"," "));assertEquals("A letter\n\nP.S. typed by hand" to "",splitPs("A letter\n\nP.S. typed by hand"))
+    }
     @Test fun theBinWaitsTenDays() {
         val day=86_400_000L;val now=100*day
         assertEquals(10,daysLeft(now,0,now));assertEquals(1,daysLeft(now-10*day+1,0,now));assertEquals(0,daysLeft(now-10*day,0,now))

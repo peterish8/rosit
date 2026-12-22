@@ -129,6 +129,7 @@ import kotlin.math.min
         if (a.route in Flow.MAKING && !c.state.empty) c.saveDraft { go() } else go()
     }
     LaunchedEffect(c.state.adding, c.origin.size) { f.settle() }
+    if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
     LaunchedEffect(st.s, st.last, a.library) { tape.load(when (st.s) { "home" -> a.library.look?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
     BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.sure || st.adding != null || st.selecting)) { f.back() }
@@ -233,7 +234,11 @@ private fun labels(c: CreateModel, pick: String, add: String): List<Triple<Strin
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { if (a.route != "cam") a.go("cam") } else { a.say("The camera is off for Rosit. You can allow it in Android’s settings."); if (f.quick) f.leave() } }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (f.canSee()) f.recent() else a.say("That is fine. “From your phone” still works.") }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { f.picked(it) }
+    // The memory they are for is remembered, even if Android closes Rosit while the photos are being chosen.
+    var into by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val more = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { uris -> into?.let { a.addPhotos(it, uris) }; into = null }
     SideEffect {
+        f.openMore = { into = it; more.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         f.askMic = { mic.launch(Manifest.permission.RECORD_AUDIO) }; f.askCamera = { camera.launch(Manifest.permission.CAMERA) }
         f.askPhotos = { photos.launch(when { Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED); Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES); else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE) }) }
         f.openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }

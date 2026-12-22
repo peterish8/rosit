@@ -101,6 +101,11 @@ fun plainTitle(text: String): String {
 }
 private val WEAK = setOf("a", "an", "the", "and", "or", "but", "to", "of", "in", "on", "at", "for", "with", "so", "we", "i", "my", "our", "like", "just", "then", "because", "was", "were", "is", "that")
 
+/** What was added later sits at the end of the letter's own text, behind a mark nobody types, so older versions and backups still show it as "P.S." */
+private const val PS_MARK = "P.S.\u2063"
+fun splitPs(text: String): Pair<String, String> { val at = text.lastIndexOf(PS_MARK); return if (at < 0) text to "" else text.take(at).trimEnd() to text.drop(at + PS_MARK.length).trim() }
+fun withPs(letter: String, ps: String) = listOf(letter.trim(), if (ps.isBlank()) "" else "$PS_MARK ${ps.trim()}").filter(String::isNotEmpty).joinToString("\n\n")
+
 /** Words that make a phrase a sentence rather than a name for it. */
 private val TELLING = setOf("i", "we", "he", "she", "they", "it", "you", "me", "us", "him", "them", "was", "were", "is", "are", "am", "be", "been", "had", "have", "has", "did", "do", "does", "said", "says", "went", "got", "took", "came", "did", "not", "nobody", "there", "that", "this", "which", "who", "when", "then", "because", "if", "would", "could", "will", "can", "complained", "today", "really", "very", "just", "also", "it's", "didn't", "don't", "wasn't", "as", "up", "out", "back", "again", "all")
 private val ENGLISH = setOf("the", "and", "was", "we", "i", "my", "of", "it", "with", "then")

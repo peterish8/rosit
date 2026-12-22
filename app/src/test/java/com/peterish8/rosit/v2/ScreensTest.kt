@@ -170,12 +170,12 @@ class LookingScreensTest : Screens() {
 class SharingScreensTest : Screens() {
     @Test fun sharing() {
         open()
-        go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share as a card", 3.0); shot("share-01")
+        go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share", 1.0); tap("As a card", 3.0); shot("share-01")
         for (i in 2..5) { tap("The next style", 3.0); shot("share-0$i") }
         tap("Keep", 2.0); shot("share-06")
     }
     @Test fun sending() {
-        open(); go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share as a card", 3.0)
+        open(); go("memory/${ids["sea"]}"); run(3.0); tap("More", 1.0); tap("Share", 1.0); tap("As a card", 3.0)
         tap("Share this card"); shot("sent-00"); run(3.0); assertEquals("memory/${ids["sea"]}", st.a.route)
         run(.1)
         // The chooser itself needs a phone's paths; here the finished card is enough.

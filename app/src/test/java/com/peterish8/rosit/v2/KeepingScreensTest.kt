@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertFalse
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
@@ -129,6 +131,33 @@ class BucketScreensTest : Fingers() {
         tap("Big days"); wait { where(id) == setOf("Chai", "Big days") }; tap("Done", 1.0); assertEquals("memory/$id", st.a.route)
         go("file/$id"); run(2.0); tap("On the way"); wait { where(id) == setOf("On the way") }; run(1.0); tap("Undo"); wait { where(id) == setOf("Chai", "Big days") }
         go("file/$id"); run(2.0); tap("No bucket"); wait { where(id).isEmpty() }; run(.5); tap("Undo"); wait { where(id) == setOf("Chai", "Big days") }
+    }
+    /** The glass becomes a calendar, then a slider for the year, the month and the day. Only the day changes, and it can be undone. */
+    @Test fun changingTheDay() {
+        open(); val id = ids["chai"]!!; go("memory/$id"); run(3.0)
+        fun mem() = st.mem(id)!!
+        val was = mem().at; val words = mem().letter
+        tap("More", 1.5); tap("Share", 1.0); shot("menu-share"); tap("Back to the menu", 1.0); tap("Edit", 1.0); shot("menu-edit"); tap("Change the day", .12); shot("day-turning"); run(1.4); shot("day-calendar")
+        tap("The month before", 1.0); rule.onNode(hasContentDescription("Choose the year", substring = true)).performSemanticsAction(SemanticsActions.OnClick); run(1.4); shot("day-year")
+        rule.onNode(hasContentDescription("Year")).performSemanticsAction(SemanticsActions.SetProgress) { it(2019f - 1950f) }; run(1.0); tap("Next", 1.0); shot("day-month")
+        rule.onNode(hasContentDescription("Month")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }; run(1.0); tap("Next", 1.0)
+        rule.onNode(hasContentDescription("Day")).performSemanticsAction(SemanticsActions.SetProgress) { it(27f) }; run(1.0); shot("day-day"); tap("Save")
+        wait { mem().day == java.time.LocalDate.of(2019, 2, 28) }; run(1.5); shot("day-done"); assertEquals(was.toLocalTime(), mem().at.toLocalTime()); assertEquals(words, mem().letter); assertFalse(st.menu)
+        tap("Undo"); wait { mem().at == was }
+    }
+    /** Something remembered later has its own small button, and more photos can join a kept memory. */
+    @Test fun addingLater() {
+        open(); val id = ids["chai"]!!; go("edit/$id"); run(2.0)
+        fun mem() = st.mem(id)!!
+        val words = mem().letter; val had = mem().photos.size
+        tap("Add P.S.", 1.0); rule.onNode(hasContentDescription("P.S. What came to you later")).performTextInput("The cup is still on my desk. Nobody has asked for it back, and I am not going to say anything."); run(.5); shot("ps-write")
+        rule.runOnUiThread { st.a.edit(mem(), mem().title, words, "The cup is still on my desk. Nobody has asked for it back, and I am not going to say anything.") { } }; wait { mem().ps.isNotEmpty() }
+        assertEquals(words, mem().letter); go("memory/$id"); run(3.0); shot("ps-button"); tap("P.S. Read what was added later", 1.5); shot("ps-open"); tap("Close", 1.0); assertFalse(st.menu)
+        val other = st.a.library.memories.first { it.id != id && it.photos.isNotEmpty() && it.photos[0] !in mem().photos }.photos[0]; val copy = java.io.File(app.cacheDir, "one-more.jpg"); other.copyTo(copy, true)
+        rule.runOnUiThread { st.a.addPhotos(id, listOf(android.net.Uri.fromFile(copy), android.net.Uri.fromFile(copy))) }; wait { mem().photos.size == had + 1 }; run(1.0); shot("photo-added")
+        tap("Undo"); wait { mem().photos.size == had }; assertTrue(other.isFile)
+        java.io.File(app.cacheDir, "bad.jpg").also { it.writeText("no picture") }.let { bad -> rule.runOnUiThread { st.a.addPhotos(id, listOf(android.net.Uri.fromFile(copy), android.net.Uri.fromFile(bad))) } }
+        wait { st.a.note?.text?.startsWith("The photos were not added") == true }; assertEquals(had, mem().photos.size)
     }
     /** Delete is in the menu, waits two seconds, asks, and leaves ten days to change one's mind. */
     @Test fun deletingAsksAndWaits() {

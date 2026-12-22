@@ -25,6 +25,8 @@ import com.peterish8.rosit.features.keepsakes.KeepsakeStore
 import com.peterish8.rosit.features.keepsakes.exclusionsFor
 import kotlin.math.atan2
 import kotlin.math.cos
+import android.net.Uri
+import com.peterish8.rosit.data.StagedMedia
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
@@ -47,7 +49,7 @@ import java.util.Locale
 /** One memory, ready to draw. */
 data class Mem(
     val id: String, val title: String, val letter: String, val at: ZonedDateTime, val photos: List<File>, val voice: File?,
-    val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord,
+    val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
 ) { val day: LocalDate get() = at.toLocalDate() }
 
 data class DraftCard(val draft: MemoryDraft, val photo: File?, val updatedAt: Long, val job: JobEntity?)
@@ -128,10 +130,10 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         fun ui(m: MemoryRecord): Mem {
             val at = Instant.ofEpochMilli(m.eventDate).atZone(zone)
             val photos = m.assets.filter { it.mimeType.startsWith("image/") }
-            val letter = letterOf(m)
+            val (letter, ps) = splitPs(letterOf(m))
             return Mem(m.id, m.title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }, letter, at,
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
-                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m)
+                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps)
         }
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
@@ -177,14 +179,32 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     }
     fun restore(m: Mem) = change("It could not be brought back. It is still in the bin.") { repo.restore(m.id); say("Back where it was") }
     fun erase(m: Mem) = change("It could not be deleted.") { repo.permanentlyDelete(m.id); say("Deleted for good") }
-    fun edit(m: Mem, title: String, letter: String, done: () -> Unit) = change("Your change was not saved. The words are still in the box.") {
+    fun edit(m: Mem, title: String, letter: String, ps: String, done: () -> Unit) = change("Your change was not saved. The words are still in the box.") {
         val r = m.record
         // The old note and story become one letter; what was actually said stays as it was.
-        repo.editMemory(MemoryDraft(id = r.id, title = title.trim().ifEmpty { null }, body = null, story = letter.trim().ifEmpty { null }, transcript = r.transcript, eventDate = r.eventDate,
+        repo.editMemory(MemoryDraft(id = r.id, title = title.trim().ifEmpty { null }, body = null, story = withPs(letter, ps).ifEmpty { null }, transcript = r.transcript, eventDate = r.eventDate,
             favorite = r.favorite, personIds = r.people.map { it.id }.toSet(), tagIds = r.tags.map { it.id }.toSet()))
         done()
         say("Saved")
     }
+    /** Only the day changes. The time of day stays, unless that would be later than now. */
+    fun redate(m: Mem, to: LocalDate) = change("The day was not changed.") {
+        val before = m.record.eventDate; val at = minOf(m.at.with(to).toInstant().toEpochMilli(), maxOf(before, System.currentTimeMillis()))
+        repo.setDay(m.id, at)
+        say("Now on ${to.format(day("d MMMM yyyy"))}", "Undo") { change("The day was not changed.") { repo.setDay(m.id, before); say("Back where it was") } }
+    }
+    /** More photos for a memory that is already kept. All of them, or none. */
+    fun addPhotos(id: String, uris: List<Uri>) { if (uris.isNotEmpty()) change("The photos were not added. The memory is as it was.") {
+        val room = MOST_PHOTOS - (repo.memory(id) ?: error("Memory not found")).assets.count { it.mimeType.startsWith("image/") }
+        if (room <= 0) { say("One memory holds $MOST_PHOTOS photos"); return@change }
+        val staged = ArrayList<StagedMedia>()
+        try {
+            uris.take(room).forEach { uri -> val item = media.stage(getApplication<Application>().contentResolver, uri); staged += item; require(item.mimeType.startsWith("image/") && opens(media.stagedFile(item.stagingId))) { "Unsupported media type" } }
+            val fresh = repo.addMedia(id, staged)
+            if (fresh.isEmpty()) say("Already in this memory")
+            else say((if (fresh.size == 1) "One photo added" else "${fresh.size} photos added") + if (uris.size > room) ". A memory holds $MOST_PHOTOS" else "", "Undo") { change("They are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
+        } finally { staged.forEach { media.discardStage(it.stagingId) } }
+    } }
     private fun putBack(before: Map<String, Set<String>>) = change("That could not be undone.") { repo.setBuckets(before); say("Back where ${if (before.size == 1) "it was" else "they were"}") }
     /** Moves memories to one bucket, or to none. [from] is the bucket they are being looked at in: the other buckets they are in stay as they are. */
     fun move(all: List<Mem>, bucket: BucketEntity?, newName: String?, from: String? = null) = change("Nothing was moved. Try again.") {

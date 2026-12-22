@@ -52,6 +52,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** The words are here and Rosit asks how to write them, once for every memory. */
     var asking by mutableStateOf(false); private set
     private var answer: (() -> Unit)? = null
+    var openMore: (String) -> Unit = {}
     private val handed = HashSet<String>()
     private var waiting: Job? = null
     private var looking: Job? = null

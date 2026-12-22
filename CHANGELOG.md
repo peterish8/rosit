@@ -10,7 +10,11 @@ Notable changes to Rosit are recorded here. The app reads release notes from Git
 - Home: pull down to see every memory side by side. Hold a memory to pin it to the top of Home, up to five.
 - Instants: the camera stays open. Take up to 20 photos, then press Done to talk about them.
 - Each new memory asks how to write it: a diary, a text, or just the facts.
-- A memory has a three-dot menu: share the photo or a card, move or copy, edit, and delete.
+- A memory has a three-dot menu with four things: Share, Edit, Move or copy, and Delete.
+- Change the day of a memory you already kept, in a small calendar or with a slider for the year, the month and the day. The time of day stays, and you can undo it.
+- Add a P.S. to a letter. It opens from its own small button beside the menu, and the letter stays as it was.
+- Add more photos to a memory you already kept.
+- Settings shows how many memories were copied to your folder and when. Rosit tells you if a copy did not work.
 - Deleting waits two seconds and asks once more. The bin keeps a memory for 10 days, then empties itself. What is in the bin now gets 10 days from this update.
 - Titles name the moment instead of repeating the first words. You can still change them.
 - Backup: choose a folder and Rosit keeps a locked copy of everything in it. After installing Rosit again, choose the same folder and type the same password to bring it all back.

@@ -325,7 +325,7 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
 }
 
 /* ---------- the letter ---------- */
-private val GLASS = Color(30, 20, 40, 87)
+internal val GLASS = Color(30, 20, 40, 87)
 @Composable internal fun Modifier.letterDrag(st: Stage): Modifier {
     val scope = rememberCoroutineScope()
     return pointerInput(st) {
@@ -374,7 +374,7 @@ private val GLASS = Color(30, 20, 40, 87)
     }
 }
 
-@Composable fun LetterPage(f: Flow, tape: Tape) {
+@Composable fun LetterPage(f: Flow, tape: Tape, today: LocalDate = LocalDate.now()) {
     val st = f.st; val a = f.a; val m = st.m; val on = { s: Stage -> s.s == "letter" }
     val mem = st.open; val meta = remember(mem) { mem?.let(::metaText).orEmpty() }
     val gone = st.s == "letter" && mem == null && a.library.loaded
@@ -427,24 +427,10 @@ private val GLASS = Color(30, 20, 40, 87)
 
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
-    Kid(st, "l-share", 0, on = { on(it) && it.open != null }) {
-        Tap("More", { st.menu = !st.menu }, Modifier.at(326f, 50f).box(48f, 48f).graphicsLayer { m.tick; alpha = (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 326f }, { 50f }, { 24f }, GLASS), enabled = !st.menu) { Glyph(Icon.More) }
-        val items = buildList<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> {
-            if (mem?.photos?.isNotEmpty() == true) add(Triple("Share the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem.id}") })
-            add(Triple("Share as a card", Icon.Card) { st.menu = false; st.solo = false; a.go("share/${mem!!.id}") }); add(Triple("Move or copy", Icon.Bucket) { st.menu = false; a.go("file/${mem!!.id}") }); add(Triple("Edit", Icon.Pen) { st.menu = false; a.go("edit/${mem!!.id}") })
-        }
-        run { if (m.seen { m["mn"] > .01f } || st.menu) {
-            val tall = 24f + 52 * (items.size + 1)
-            Box(Modifier.spot(m, { 374 - (48 + 172 * max(0f, m["mn"])) }, { 50f }, { 48 + 172 * max(0f, m["mn"]) }, { 48 + (tall - 48) * max(0f, m["mn"]) }).graphicsLayer { m.tick; val n = max(0f, m["mn"]); alpha = (n * 6).coerceIn(0f, 1f); clip = true; shape = RoundedCornerShape(((24 + 4 * n) * density)) }
-                .frost(st, { 374 - (48 + 172 * max(0f, m["mn"])) }, { 50f }, { 24 + 4 * max(0f, m["mn"]) }, Color(30, 20, 40, 102))) {
-                Column(Modifier.at(8f, 8f).graphicsLayer { m.tick; alpha = ((m["mn"] - .45f) * 2.4f).coerceIn(0f, 1f) }) { for ((name, icon, go) in items) Tap(null, go, Modifier.box(204f, 52f), RoundedCornerShape(20.dp), enabled = st.menu, align = Alignment.CenterStart) { Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(icon); T(name, 17f, 24f, lines = 1, most = 1.15f) } }
-                    Tap(null, { st.menu = false; st.sure = true }, Modifier.padding(top = 8.dp).box(204f, 52f), RoundedCornerShape(20.dp), RED, enabled = st.menu, align = Alignment.CenterStart) { Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(Icon.Trash); T("Delete", 17f, 24f, lines = 1, most = 1.15f) } } }
-            }
-        } }
-    }
+    LetterPanel(f, today)
 }
 
-private val RED = Color(214, 48, 58, 150)
+internal val RED = Color(214, 48, 58, 150)
 
 /** Deleting takes a breath: the red button fills for two seconds before it can be pressed, and the memory then waits in the bin. */
 @Composable fun SurePage(f: Flow) {

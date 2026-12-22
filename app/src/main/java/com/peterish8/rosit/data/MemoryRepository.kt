@@ -80,6 +80,25 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         reconcileMedia()
     }
 
+    suspend fun setDay(id: String, day: Long) = withContext(Dispatchers.IO) { check(dao.setDay(id, day, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" } }
+    /** Puts more files behind what a memory has. Gives back the ones it did not have yet. */
+    suspend fun addMedia(id: String, items: List<StagedMedia>): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
+        val promoted = items.distinctBy { it.sha256 }.map { it to files.promote(it) }; val now = System.currentTimeMillis()
+        db.withTransaction {
+            check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
+            val had = dao.orderedAssets(id).map { it.sha256 }.toSet(); var at = dao.lastPosition(id)
+            promoted.filter { it.first.sha256 !in had }.map { (item, file) ->
+                dao.insertAsset(AssetEntity(newId(), item.sha256, item.mimeType, item.byteCount, files.relativePath(file), now))
+                val asset = dao.assetByHash(item.sha256) ?: error("Asset metadata insert failed")
+                dao.linkAsset(MemoryAssetEntity(id, asset.id, ++at)); asset.id
+            }
+        }
+    } }
+    suspend fun removeMedia(id: String, assets: List<String>) = withContext(Dispatchers.IO) {
+        db.withTransaction { dao.unlinkAssets(id, assets); assets.filter { dao.assetReferenceCount(it) == 0 }.forEach { dao.deleteAsset(it) } }
+        reconcileMedia()
+    }
+
     suspend fun reconcileMedia() = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
         val paths = dao.allAssets().map { it.relativePath }.toSet()
         val stages = db.openHelper.readableDatabase.query("SELECT stagingId FROM draft_assets UNION SELECT stagingId FROM import_items WHERE state!='saved' AND stagingId IS NOT NULL").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
