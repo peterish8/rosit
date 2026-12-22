@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { hasPass, requirePass } from "./door";
 
 const allowed = new Set(["image/jpeg", "image/png", "image/webp", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/webm"]);
 const maxSize = 20 * 1024 * 1024;
@@ -12,6 +13,7 @@ export const prepare = mutation({
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in required");
+    await requirePass(ctx, identity.tokenIdentifier);
     const subject = identity.tokenIdentifier;
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", args.bucketId).eq("subject", subject)).unique();
     if (!member) throw new ConvexError("Access denied");
@@ -38,7 +40,7 @@ export const authorize = query({
   returns: v.union(v.null(), v.object({ mimeType: v.string(), size: v.number(), sha256: v.string(), completed: v.boolean() })),
   handler: async (ctx, { mediaId, operation }) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return null;
+    if (!identity || !await hasPass(ctx, identity.tokenIdentifier)) return null;
     const media = await ctx.db.get(mediaId);
     if (!media || media.retiredAt !== undefined) return null;
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", media.bucketId).eq("subject", identity.tokenIdentifier)).unique();
@@ -56,7 +58,7 @@ export const complete = mutation({
     if (!expected || gatewaySecret !== expected) throw new ConvexError("Access denied");
     const identity = await ctx.auth.getUserIdentity();
     const media = await ctx.db.get(mediaId);
-    if (!identity || !media || media.retiredAt !== undefined || media.author !== identity.tokenIdentifier) throw new ConvexError("Access denied");
+    if (!identity || !media || media.retiredAt !== undefined || media.author !== identity.tokenIdentifier || !await hasPass(ctx, identity.tokenIdentifier)) throw new ConvexError("Access denied");
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", media.bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (!member) throw new ConvexError("Access denied");
     if (!media.completed) await ctx.db.patch(mediaId, { completed: true, completedAt: Date.now() });

@@ -4,6 +4,21 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-22
 
+### Shared buckets sit behind one secret password, checked by the server
+**Decided:** the shared page opens only after Google sign-in and a password, asked for every time. `backend/convex/door.ts` checks it against a PBKDF2 hash in the `SHARED_PASSWORD` deployment variable, slows repeated wrong tries, and every shared function refuses an account that has not given the current password. The app shows one small "Private" icon and names the feature nowhere else.
+**Why:** the owner wants only the people who know the password to reach shared buckets. A check inside the app could be read out of the APK or skipped, so the server decides. The icon hides the feature; the server protects it.
+**Changes if:** each bucket needs its own password, or the owner wants the feature public again.
+
+### One way to open Rosit at a time
+**Decided:** Settings, "Open Rosit with", offers a Rosit PIN, the phone's own lock, or no lock. Changing it needs the lock that guards Rosit now. Allow screenshots always needs the Rosit PIN as well.
+**Why:** the owner asked for exactly one choice. The screenshot rule was already in `AGENTS.md` and 2.0.0 did not meet it.
+**Changes if:** the owner wants two locks at once.
+
+### Photos of a memory play by themselves until someone touches them
+**Decided:** in the small and the full view, each photo drifts closer for 5.5 seconds and fades into the next, in a loop. A swipe takes over; the reel goes on from that photo after 15 seconds without a touch. Reduced motion turns it off. The numbers are `STAY` and `REST` in `rosit-v2/app/src/main/java/com/peterish8/rosit/v2/Stage.kt`.
+**Why:** the owner asked for a show reel beside the diary. This is an approved exception to "avoid perpetual decorative motion" in `AGENTS.md`.
+**Changes if:** it costs too much battery or drops frames on a real phone.
+
 ### rosit-v2 is the app that ships
 **Decided:** 2.0.0 (20) and later are built from `rosit-v2/` by `.github/workflows/release.yml`. The root `app/` stays as the 1.x source. The application id `com.peterish8.rosit` and the original signing key do not change.
 **Why:** the owner asked for a fresh start in a new folder, with no data lost on phones that already have Rosit.

@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -134,7 +136,7 @@ private const val PILL = "photo"
         rows.forEachIndexed { n, m -> Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.at(16f, 498f + 68 * n).box(358f, 68f), RoundedCornerShape(22.dp)) {
             T(whenText(m.at), 15f, 20f, Modifier.align(Alignment.TopStart).padding(start = 74.dp, top = 41.dp), 500, META, lines = 1, most = 1.15f) } }
         if (lib.loaded && lib.memories.isEmpty() && lib.problem == null) Column(Modifier.at(24f, 500f).width(342.dp)) {
-            Entry("Bring back a backup") { a.go("backup") }; Entry("Open Rosit with a PIN") { a.go("pin") }; Entry("Shared buckets") { a.go("shared") }
+            Entry("Bring back a backup") { a.go("backup") }; Entry("Put a lock on Rosit") { a.go("opening") }
         }
     }
 }
@@ -182,7 +184,6 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
             lib.buckets.forEach { b -> Tap(null, { a.go("bucket/${b.id}") }, Modifier.box(342f, 104f), RoundedCornerShape(24.dp), align = Alignment.TopStart) {
                 Column(Modifier.padding(top = 22.dp)) { T(b.name, 26f, 34f, Modifier.width(222.dp), track = -.02f, lines = 1, most = 1.15f); T(count(st.of(b.id).size), 16f, 22f, Modifier.padding(top = 2.dp), color = Color.White.copy(alpha = .85f), most = 1.2f) } } }
             if (lib.loaded && lib.buckets.isEmpty()) T(quiet("Buckets fill themselves. *When you keep a memory, Rosit offers a place for it.*"), 22f, 30f, Modifier.padding(bottom = 16.dp), track = -.015f)
-            Entry("Shared buckets") { a.go("shared") }
             Box(Modifier.height(120.dp))
         }
     }
@@ -224,14 +225,20 @@ private val GLASS = Color(30, 20, 40, 87)
         val fits = max(1, ((178f + st.dy - st.ly + if (st.dy > 0) st.dy - st.ly else 0f) / line).toInt()); val long = made.lineCount > fits + 1; val shown = if (long) fits else made.lineCount
         // Cut at the end of a word, with room for the three dots after it.
         val cut = remember(made, shown, long) { if (!long) 0f else { val from = made.getLineStart(shown - 1); var at = made.getLineEnd(shown - 1, true); while (at > from && made.getHorizontalPosition(at, true) > 326) at = text.lastIndexOf(' ', at - 1).coerceAtLeast(from); while (at > from && text[at - 1] in ".,") at--; made.getHorizontalPosition(at, true) } }
-        SideEffect { st.long = long; st.pageHeight = 166 + made.size.height + 24 + under.size.height + 56f }
+        val opens = long || text.isNotEmpty() && mem?.photos?.isNotEmpty() == true
+        SideEffect { st.long = long; st.opens = opens; st.pageHeight = 166 + made.size.height + 24 + under.size.height + 56f }
         val base = 456f + st.ly
         val drag = rememberDraggableState { st.drag(it / st.density) }
-        Canvas(Modifier.box(390f, 738f + st.dy).semantics { contentDescription = text }.clearAndSetSemantics { contentDescription = "$text $meta"; if (long) onClick("Read it all") { st.glide(290f); true } }
+        Canvas(Modifier.box(390f, 738f + st.dy).semantics { contentDescription = text }.clearAndSetSemantics { contentDescription = "$text $meta"; if (opens) onClick("Read it all") { st.glide(290f); true }; if ((mem?.photos?.size ?: 0) > 1) customActions = listOf(CustomAccessibilityAction("Next photo") { st.turn(1); true }, CustomAccessibilityAction("Photo before") { st.turn(-1); true }) }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .draggable(drag, Orientation.Vertical, LocalLive.current && !st.view, onDragStopped = { v ->
+            .draggable(drag, Orientation.Vertical, st.s == "letter", onDragStarted = { st.grab() }, onDragStopped = { v ->
                 val left = st.release(v / st.density); if (left != 0f) { var was = 0f; AnimationState(0f, left).animateDecay(exponentialDecay(.9f)) { val by = value - was; was = value; val at = st.read; st.drag(by); if (st.read == at || st.read <= 290f && by > 0) { if (st.read < 290f) st.glide(290f); cancelAnimation() } } }
             })
+            .pointerInput(Unit) {
+                var gone = 0f
+                fun end(turn: Boolean) { st.held = false; m.to("zx", 0f, 8f); if (turn && abs(gone) > 40) st.turn(if (gone < 0) 1 else -1) }
+                detectHorizontalDragGestures({ gone = 0f; st.held = true }, { end(true) }, { end(false) }) { change, by -> if (st.reel && !st.view && st.read < 4) { change.consume(); gone += by / density; m.jump("zx", (gone * .1f).coerceIn(-8f, 8f)); st.touch() } }
+            }
             .pointerInput(Unit) { detectTapGestures { if (st.menu) st.menu = false else if (it.y / density < 390 + st.ly && st.read < 4) st.look(true) } }) {
             m.tick; m.beat
             val r = if (mem?.photos?.isEmpty() == true) 1f else st.read / 290f; val first = r.coerceAtMost(1f); val hint = max(0f, 1 - first * 7); val e = ((first - .13f) / .42f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -244,7 +251,7 @@ private val GLASS = Color(30, 20, 40, 87)
                     if (hint > 0) drawText(dots, topLeft = Offset(cut, end), alpha = hint)
                     if (e > 0) { clipRect(cut, end, 366f, end + line) { drawText(made, alpha = e) }; clipRect(-24f, end + line, 366f, made.size.height + 10f) { drawText(made, alpha = e) } }
                 }
-                if (long && e > 0) drawText(under, topLeft = Offset(0f, made.size.height + 24f), alpha = e)
+                if (opens && e > 0) drawText(under, topLeft = Offset(0f, made.size.height + 24f), alpha = e)
             } }
             val top = 156 * density; drawRect(Color.Transparent, Offset.Zero, androidx.compose.ui.geometry.Size(size.width, top), blendMode = BlendMode.Clear)
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), top, top + 16 * density), Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, 16 * density), blendMode = BlendMode.DstIn)
@@ -254,7 +261,7 @@ private val GLASS = Color(30, 20, 40, 87)
     val fade = Modifier.graphicsLayer { m.tick; m.beat; alpha = max(0f, 1 - m["sc"] * 7) }
     Kid(st, "l-all", 3, Modifier.at(16f, 632f + st.ly), true, on = { on(it) && it.long }) { Tap(null, { st.glide(290f) }, fade.height(48.dp), RoundedCornerShape(24.dp), give = false) { Row(Modifier.padding(start = 8.dp, end = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Glyph(Icon.Up, 22f, modifier = Modifier.graphicsLayer { m.beat; translationY = -3 * st.live.coerceAtMost(1f) * max(0f, wave(m.t, 2.1)) * density }); T("Read it all", 17f, 24f, most = 1.15f) } } }
-    Kid(st, "l-meta", 4, Modifier.at(24f, 682f + st.dy).width(342.dp), true, on = { on(it) && !(it.long && it.dy < -50) }) { Box(if (st.long || mem?.photos?.isEmpty() == true) (if (st.long) fade else Modifier) else Modifier) { T(meta, 16f, 24f, color = Color.White.copy(alpha = .82f), lines = 2, most = 1.15f) } }
+    Kid(st, "l-meta", 4, Modifier.at(24f, 682f + st.dy).width(342.dp), true, on = { on(it) && !(it.long && it.dy < -50) }) { Box(if (st.opens) fade else Modifier) { T(meta, 16f, 24f, color = Color.White.copy(alpha = .82f), lines = 2, most = 1.15f) } }
     Kid(st, "l-gone", 2, Modifier.at(24f, 320f).width(342.dp), on = { gone }) { T(quiet("This memory is not here any more. *It may be in the bin.*"), 28f, 36f, track = -.02f) }
 
     Kid(st, "l-photo", 0, Modifier.fillMaxSize(), on = { on(it) && it.view }) { if (st.view) Viewer(st) }
@@ -278,7 +285,7 @@ private val GLASS = Color(30, 20, 40, 87)
     }
 }
 
-/** The photo on its own: pinch, move, double tap, swipe to the next, pull down to go back to the words. */
+/** The photo on its own: pinch, move, double tap, swipe to the next, swipe up to go back to the words. */
 @Composable private fun Viewer(st: Stage) {
     val m = st.m
     fun edge(z: Float): Triple<Float, Float, Float> { val p = st.sprites.firstOrNull { it.key == "m:${st.last}" }?.picture?.ratio ?: .8f; val tall = st.h + st.foot; val cw = max(390f, tall * p); return Triple(max(0f, (cw * z - 390) / 2), max(0f, (cw / p * z - tall) / 2), min(1f, 390 / cw * 1.006f)) }
@@ -287,7 +294,8 @@ private val GLASS = Color(30, 20, 40, 87)
     Box(Modifier.fillMaxSize().semantics { contentDescription = "The photo. Double tap to zoom" }.pointerInput(total) {
         var tapped = 0L; val k = density
         awaitEachGesture {
-            val down = awaitFirstDown(); val began = down.uptimeMillis
+            val down = awaitFirstDown(); val began = down.uptimeMillis; st.held = true
+            try {
             var z0 = m["zm"]; var x0 = m["zx"]; var y0 = m["zy"]; var px = down.position.x / k; var py = down.position.y / k; var gap = 0f; var fingers = 1; var mode = ""; var last = py; var at = began; var speed = 0f; var dx = 0f
             while (true) {
                 val e = awaitPointerEvent(); val on = e.changes.filter { it.pressed }
@@ -297,19 +305,21 @@ private val GLASS = Color(30, 20, 40, 87)
                 dx = cx - px; val dy = cy - py; val t = on[0].uptimeMillis
                 if (mode.isEmpty() && hypot(dx, dy) >= 7) mode = if (z0 <= 1.02f && abs(dy) > abs(dx)) "close" else if (z0 <= 1.02f && total > 1) "turn" else "pan"
                 when (mode) {
-                    "close" -> { speed = speed * .6f + .4f * (cy - last) / max(1L, t - at); m.jump("vw", min(1.06f, if (dy > 0) 1 - dy / 340 else 1 - dy / 2600)) }
-                    "turn" -> m.jump("zx", x0 + dx * .8f)
+                    "close" -> { speed = speed * .6f + .4f * (cy - last) / max(1L, t - at); m.jump("vw", if (dy < 0) max(0f, 1 + dy / 340) else min(1.06f, 1 + dy / 2600)) }
+                    "turn" -> m.jump("zx", (dx * .1f).coerceIn(-8f, 8f))
                     "pan", "zoom" -> { val raw = if (gap > 0 && wide > 0) z0 * wide / gap else z0; val z = if (raw < 1) 1 - (1 - raw) * .8f else min(5f, raw); val r = z / z0; val ed = edge(z); fun soft(v: Float, most: Float) = if (abs(v) <= most) v else sign(v) * (most + (abs(v) - most) * .35f)
                         m.jump("zm", z); m.jump("zx", soft((x0 - (px - 195)) * r + (cx - 195), ed.first)); m.jump("zy", soft((y0 - (py - st.h / 2)) * r + (cy - st.h / 2), ed.second)) }
                 }
                 last = cy; at = t; e.changes.forEach { it.consume() }
             }
             when (mode) {
-                "close" -> st.look(!(m["vw"] < .8f || speed > .3f))
-                "turn" -> { if (abs(dx) > 48) st.frame = (st.frame + if (dx < 0) 1 else -1).coerceIn(0, total - 1); settle(m["zm"], 0f, 0f) }
+                "close" -> st.look(!(m["vw"] < .8f || speed < -.3f))
+                "turn" -> { if (abs(dx) > 40) st.turn(if (dx < 0) 1 else -1); settle(m["zm"], 0f, 0f) }
                 "" -> if (at - began < 300) { if (began - tapped < 330) { tapped = 0; val z = if (m["zm"] > 1.1f) 1f else 2.4f; settle(z, if (z == 1f) 0f else (195 - px) * (z - 1), if (z == 1f) 0f else (st.h / 2 - py) * (z - 1)) } else tapped = began }
                 else -> settle(m["zm"], m["zx"], m["zy"])
             }
+            if (mode != "close" && (mode.isNotEmpty() || m.spring("zm").goal != 1f)) st.touch()
+            } finally { st.held = false }
         }
     })
 }

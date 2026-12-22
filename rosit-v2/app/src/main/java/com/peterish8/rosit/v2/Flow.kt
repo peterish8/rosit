@@ -219,7 +219,9 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         scope.launch {
             try {
                 if (Hearing.phone.state() != Hearing.State.Ready) { fetching = "Getting the speech pack"
-                    Hearing.phone.download().collect { fetching = if (it < 0f) "Getting the speech pack" else "Getting the speech pack, ${(it * 100).toInt()}%" } }
+                    Hearing.phone.download().collect { fetching = if (it < 0f) "Getting the speech pack" else "Getting the speech pack, ${(it * 100).toInt()}%" }
+                    // Android may still be asking, or fetching, when the download says it is done.
+                    kotlinx.coroutines.withTimeoutOrNull(600_000) { var idle = 0; while (idle < 20) { val now = Hearing.phone.state(); if (now == Hearing.State.Ready) break; if (now != Hearing.State.Downloading) idle++; kotlinx.coroutines.delay(1_000) } } }
                 fetching = null
                 when (val words = Hearing.phone.words(c.file(item))) {
                     null -> a.say("It could not be written out. Your voice is safe.")

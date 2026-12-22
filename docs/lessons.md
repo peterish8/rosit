@@ -2,6 +2,17 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-22 — Rosit 2.0.1: what went wrong
+
+**1. The nightly call kept the voice but wrote no words.** The owner spoke in a call and was asked to write the letter by hand.
+*Cause:* Android's speech pack was not on the phone, and the app treated that like "nothing was heard" and never offered to fetch it. *Fix:* `aeba101` reads the finished recording with ML Kit and offers the download. On a hosted Android 14 phone the letter was then written, with two misheard words. *Rule:* when something the phone needs is missing, name it and offer to get it.
+
+**2. The speech download looked finished while Android was still asking.** On that phone a second tap was needed after accepting Google's prompt.
+*Cause:* the download flow ended before the pack was ready. *Fix:* `hear()` in `rosit-v2/app/src/main/java/com/peterish8/rosit/v2/Flow.kt` waits for the ready state. Not yet run on a phone. *Rule:* wait for the state, not for the call to return.
+
+**3. The first shared password hash was a single fast SHA-256.** A security check flagged it before it was committed.
+*Cause:* PBKDF2 support in Convex was assumed to be uncertain and was not looked up. *Fix:* PBKDF2 with 600,000 rounds; Convex's runtime source supports it. *Rule:* use a slow hash for anything a person types as a password.
+
 ## 2026-12-22 — Rosit 2.0.0 (Last light): what went wrong
 
 **1. The first native version did not look or move like the approved design.** The owner compared the app with the approved HTML prototype and said it was not what they had asked for. The screens and motion were then rebuilt.
@@ -11,7 +22,7 @@ Mistakes that happened or nearly shipped, with their cause and fix. Newest first
 *Cause:* `PrivacyPage` in `rosit-v2/app/src/main/java/com/peterish8/rosit/v2/Rooms.kt` treated making a PIN as permission. The screen tests covered the PIN lock only. *Fix:* `23a1343` asks for the phone's lock first; `GuardScreensTest` covers it. *Rule:* test lock settings with each unlock method, and with no PIN.
 
 **3. The fix for item 2 left screenshots outside the written rule.** In 2.0.0, with app lock on and no Rosit PIN, the phone's lock is enough to change Allow screenshots. AGENTS.md says both directions need the separate Rosit PIN.
-*Cause:* one check was used for both settings, and the rule was not reread before release. *Fix:* none yet as of 2026-12-22. Either require a PIN there or change the rule.
+*Cause:* one check was used for both settings, and the rule was not reread before release. *Fix:* `PrivacyPage` asks for the Rosit PIN in both directions from 2.0.1 on; `GuardScreensTest` has a test for it.
 
 **4. Any app could open the nightly call and start the microphone.** The exported activity answered `rosit://call` from any sender. It was found in the same review, before publication.
 *Cause:* the link itself was trusted. *Fix:* `23a1343` adds a one-time proof to the Answer button (`NightCall.placed`); without it the link only rings. *Rule:* a link from outside may open a screen, never start recording.

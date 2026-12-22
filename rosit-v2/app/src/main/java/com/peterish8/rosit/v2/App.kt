@@ -64,7 +64,7 @@ import com.peterish8.rosit.data.RositPinStore
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.data.ShareImportCoordinator
 import com.peterish8.rosit.features.keepsakes.KeepsakeExport
-import com.peterish8.rosit.features.sharing.SharedBucketsScreen
+import com.peterish8.rosit.features.sharing.SharedDoor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -159,7 +159,7 @@ import kotlin.math.min
                 if (!quick) {
                     Home(f, today); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
-                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; FilePage(f); TalkPage(f)
+                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {
                         PadPage(st, pad, if (st.dawn) "Good to see you" else pad.say ?: "Enter your PIN", { it.s == "lock" && !it.dawn && it.keypad }, "lock")
                         Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: "Rosit is locked", 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }
@@ -178,7 +178,7 @@ import kotlin.math.min
                 NoteBar(st)
             }
         }
-        if (st.s == "shared" && !quick) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, primary = Color.White, onPrimary = NIGHT_INK)) { Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { SharedBucketsScreen { a.back() } } } }
+        if (st.s == "shared" && !quick) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, primary = Color.White, onPrimary = NIGHT_INK)) { Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { SharedDoor { a.back() } } } }
     }
 }
 private var gateOf: Gate? = null

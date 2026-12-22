@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -140,33 +141,48 @@ import kotlin.math.min
     val fresh = remember(route, st.s) { !store.isConfigured() }; val change = route == "pin/change"
     var step by remember(route, st.s) { mutableIntStateOf(0) }; var first by remember(route, st.s) { mutableStateOf("") }; var old by remember(route, st.s) { mutableStateOf("") }
     val making = fresh || change && step > 0
-    // Rosit opens with the phone's own lock and has no PIN, so that lock has to agree before anything here changes. A new PIN proves nothing.
-    val guarded = fresh && settings.appLockEnabled
-    LaunchedEffect(st.s, route) {
-        if (st.s == "privacy" && guarded) ask { problem ->
-            if (st.s != "privacy" || a.route != route) return@ask
-            if (problem.isNotEmpty()) a.say(problem)
-            else if (route == "screenshots") a.set { it.copy(screenshotsAllowed = !settings.screenshotsAllowed) }
-            else if (route == "pin") a.set { it.copy(appLockEnabled = false) }
-            a.back()
-        }
-    }
+    // While the phone's own lock guards Rosit, it has to agree before anything here changes. A new PIN proves nothing.
+    val guarded = remember(route, st.s) { settings.appLockEnabled && (!settings.useRositPin || fresh) }; var agreed by remember(route, st.s) { mutableStateOf(false) }
+    LaunchedEffect(st.s, route) { if (st.s == "privacy" && guarded) ask { problem -> if (st.s == "privacy" && a.route == route) { if (problem.isEmpty()) agreed = true else { a.say(problem); a.back() } } } }
     fun finish(length: Int) {
         V2Store.update(context) { it.copy(pinLength = length) }
         when { change -> a.say("Your PIN is changed"); route == "screenshots" -> a.set { it.copy(screenshotsAllowed = !settings.screenshotsAllowed) }
-            else -> a.set { it.copy(appLockEnabled = !settings.appLockEnabled, useRositPin = if (settings.appLockEnabled) it.useRositPin else true) } }
+            route == "pin/off" -> a.set { it.copy(appLockEnabled = false) }
+            route == "pin/phone" -> { ask { problem -> if (a.route == route) { if (problem.isEmpty()) a.set { it.copy(appLockEnabled = true, useRositPin = false) } else a.say(problem); a.back() } }; return }
+            else -> a.set { it.copy(appLockEnabled = true, useRositPin = true) } }
         a.back()
     }
     val pad = remember(route, st.s) { Pad(scope, st, { if (making) (if (first.isEmpty()) 0 else first.length) else V2Store.now(context).pinLength }, { pin ->
-        if (a.settings?.appLockEnabled == true && !store.isConfigured()) PinResult.Unavailable else if (!making) store.verify(pin) else if (first.isEmpty()) PinResult.Approved else if (pin != first) PinResult.Incorrect else if (change) store.change(old, pin) else store.create(pin) }) { pin -> Unit.also { padRight?.invoke(pin) } } }
+        if (guarded && !agreed) PinResult.Unavailable else if (!making) store.verify(pin) else if (first.isEmpty()) PinResult.Approved else if (pin != first) PinResult.Incorrect else if (change) store.change(old, pin) else store.create(pin) }) { pin -> Unit.also { padRight?.invoke(pin) } } }
     padRight = { pin -> when { !making && change -> { old = pin; step = 1; pad.clear() }; !making -> finish(pin.length); first.isEmpty() -> { first = pin; pad.clear() }; else -> finish(pin.length) } }
     LaunchedEffect(st.s, route) { if (st.s == "privacy") { st.pin = 0 } }
     LaunchedEffect(pad.say) { if (pad.say != null && making && first.isNotEmpty()) { first = ""; pad.say = "Those were not the same. Choose again" } }
-    val title = pad.say ?: when { guarded -> "Confirm it is you"; making && first.isEmpty() -> if (change) "Choose a new PIN" else "Choose a PIN"; making -> "And once more"; else -> "Enter your PIN" }
-    val help = when { guarded -> "With the lock you use for this phone."; making && first.isEmpty() -> "Four to six digits, only for Rosit. It can not be looked up if you forget it."; making -> null; change -> "The one you use now."
-        route == "screenshots" -> if (settings.screenshotsAllowed) "To block screenshots again." else "To allow screenshots of what is open in Rosit."; else -> if (settings.appLockEnabled) "To open Rosit without a PIN from now on." else "To lock Rosit whenever the screen goes off." }
+    val title = pad.say ?: when { guarded && !agreed -> "Confirm it is you"; making && first.isEmpty() -> if (change) "Choose a new PIN" else "Choose a PIN"; making -> "And once more"; else -> "Enter your PIN" }
+    val help = when { guarded && !agreed -> "With the lock you use for this phone."; making && first.isEmpty() -> "Four to six digits, only for Rosit. It can not be looked up if you forget it."; making -> null; change -> "The one you use now."
+        route == "screenshots" -> if (settings.screenshotsAllowed) "To block screenshots again." else "To allow screenshots of what is open in Rosit."; route == "pin/off" -> "To open Rosit without a lock from now on."; route == "pin/phone" -> "Then your phone's own lock takes over."; else -> "To lock Rosit whenever the screen goes off." }
     Kid(st, "v-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
     PadPage(st, pad, title, on, "v", help)
+}
+/** One way in, always: a Rosit PIN, the phone's own lock, or none. Changing it asks for the lock that is on now. */
+@Composable fun OpeningPage(f: Flow, ask: ((String) -> Unit) -> Unit) {
+    val st = f.st; val a = f.a; val context = LocalContext.current; val settings = a.settings ?: return
+    val now = when { !settings.appLockEnabled -> 2; settings.useRositPin -> 0; else -> 1 }
+    fun choose(i: Int) {
+        if (i == now) return
+        if (i == 1 && !context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure) { a.say("Set a screen lock in your phone's settings first"); return }
+        when { i == 0 -> a.go("pin/on"); now == 0 -> a.go(if (i == 1) "pin/phone" else "pin/off")
+            else -> ask { problem -> if (a.route == "opening") { if (problem.isEmpty()) a.set { it.copy(appLockEnabled = i == 1, useRositPin = false) } else a.say(problem) } } }
+    }
+    Sheet(st, "opening", "Open Rosit with", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("opening")).padding(horizontal = 36.dp)) {
+        listOf("A Rosit PIN" to "Four to six digits, only for Rosit.", "This phone's lock" to "The fingerprint, face, PIN or pattern you already use.", "No lock" to "Rosit opens straight away for anyone holding this phone.").forEachIndexed { i, (name, what) ->
+            Tap(null, { choose(i) }, Modifier.fillMaxWidth().heightIn(min = 92.dp), RoundedCornerShape(20.dp), give = false, chosen = i == now, align = Alignment.CenterStart) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { T(name, 24f, 32f, track = -.02f, most = 1.3f); T(what, 16f, 24f, weight = 500, color = NIGHT_META, most = 1.5f) }
+                    Box(Modifier.size(28.dp)) { if (i == now) Glyph(Icon.Check, 28f) } } }
+        }
+        if (now == 0) Entry("Change your PIN", ink = NIGHT_INK) { a.go("pin/change") }
+        Box(Modifier.height((40 + st.foot).dp))
+    } }
 }
 private var padRight: ((String) -> Unit)? = null
 
@@ -217,23 +233,32 @@ private var padRight: ((String) -> Unit)? = null
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().height((48 * min(LocalText.current, 1.3f)).dp)) { SAMPLE.forEachIndexed { i, text -> val u by animateFloatAsState(if (prefs.voice == i) 1f else 0f, tween(if (st.still) 0 else 300), label = "sample")
             if (u > 0f) T(text, 16f, 24f, Modifier.graphicsLayer { alpha = u; translationY = (if (i < prefs.voice) -8 else 8) * (1 - u) * density }, color = Color(0xFFC9BCC7), lines = 2) } }
         Box(Modifier.height(8.dp))
+        UpdateCard(updates)
         Entry("Nightly call", NightCall.nextText(prefs)) { a.go("nightly") }
-        Entry("Open with a PIN", switch = settings.appLockEnabled) { a.go("pin") }
-        Entry(if (updates.offer != null) "Update to ${updates.offer?.version}" else "App updates", updates.value) { updates.press(context) }
-        updates.line?.let { T(it, 16f, 24f, Modifier.padding(bottom = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = Color(0xFFC9BCC7), most = 1.5f) }
-        if (updates.busy && updates.percent >= 0) Box(Modifier.padding(bottom = 14.dp).fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = .2f), RoundedCornerShape(3.dp))) { Box(Modifier.fillMaxWidth(updates.percent / 100f).height(6.dp).background(Color.White, RoundedCornerShape(3.dp))) }
+        Entry("Open Rosit with", when { !settings.appLockEnabled -> "No lock"; settings.useRositPin -> "Your PIN"; else -> "Phone lock" }) { a.go("opening") }
         Entry("How letters are written") { a.go("words") }
         Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
-        Entry("Shared buckets") { a.go("shared") }
         Entry("Backup and restore") { a.go("backup") }
         Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
         Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
         Entry("Allow screenshots", switch = settings.screenshotsAllowed) { a.go("screenshots") }
-        if (settings.appLockEnabled && settings.useRositPin) Entry("Change your PIN") { a.go("pin/change") }
+        // The only way to what is shared. It says nothing about what is behind it.
+        Box(Modifier.padding(top = 20.dp).fillMaxWidth()) { Tap("Private", { a.go("shared") }, Modifier.align(Alignment.Center).size(48.dp), give = false) { Glyph(Icon.Lock, 14f, Color(0x66C9BCC7)) } }
         Box(Modifier.height((40 + st.foot).dp))
     } }
 }
 private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home.", "the auto uncle took the long way and nobody complained", "Auto home by the long route. Two extra laps.")
+
+/** The whole update lives here: which Rosit this is, what is new, and the one button that moves it along. */
+@Composable private fun UpdateCard(updates: Updates) {
+    val context = LocalContext.current
+    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().background(Color.White.copy(alpha = .09f), RoundedCornerShape(24.dp)).padding(18.dp)) {
+        T(updates.offer?.let { "Rosit ${it.version} is ready" } ?: "This is Rosit ${BuildConfig.VERSION_NAME}", 20f, 28f, track = -.01f, most = 1.4f)
+        updates.line?.let { T(it, 16f, 24f, Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = Color(0xFFC9BCC7), most = 1.5f) }
+        if (updates.busy && updates.percent >= 0) Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = .2f), RoundedCornerShape(3.dp))) { Box(Modifier.fillMaxWidth(updates.percent / 100f).height(6.dp).background(Color.White, RoundedCornerShape(3.dp))) }
+        Pill(updates.button, Modifier.padding(top = 14.dp).fillMaxWidth(), fill = Color.White.copy(alpha = .16f), enabled = !updates.busy) { updates.press(context) }
+    }
+}
 
 /** Finds, downloads, checks and opens the next Rosit. It keeps going while other screens are open. */
 @Stable class Updates(private val scope: CoroutineScope) {
@@ -242,7 +267,7 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
     var busy by mutableStateOf(false); private set
     var percent by mutableIntStateOf(-1); private set
     private var ready by mutableStateOf(false)
-    val value get() = when { busy && percent >= 0 -> "$percent%"; busy -> "Looking"; ready -> "Install"; offer != null -> "Download"; else -> BuildConfig.VERSION_NAME }
+    val button get() = when { busy && percent >= 0 -> "Downloading, $percent%"; busy -> "Looking"; ready -> "Install it"; offer != null -> "Download it"; else -> "Check for updates" }
     private fun work(failed: String, run: suspend () -> Unit) { if (busy) return; busy = true; percent = -1; scope.launch { try { run() } catch (e: CancellationException) { throw e } catch (e: UpgradeProblem) { ready = false; line = e.message } catch (_: Exception) { ready = false; line = failed } finally { busy = false; percent = -1 } } }
     fun press(context: Context) {
         val app = context.applicationContext; val code = BuildConfig.VERSION_CODE.toLong(); val file = upgradeFile(app); val next = offer
@@ -329,8 +354,9 @@ private val SAMPLE = listOf("Dear Diary, the auto uncle took the long way home."
         LaunchedEffect(st.s) { if (st.s == "words") model = PhoneModel.state() }
         Entry("Writing on this phone", part.ifEmpty { name(model.name) }, arrow = false, enabled = model == PhoneModel.State.CanDownload) { scope.launch { model = PhoneModel.State.Downloading; try { PhoneModel.download().collect { part = "${(it * 100).toInt()}%" } } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The download stopped. Try again.") } finally { part = "" }; model = PhoneModel.state() } }
         Say("Only some phones can. When none of these can write, the letter is your own words, tidied.")
-        val signed = remember(st.s) { SharedAccount(context).currentUser != null }
-        Entry("Write online when this phone can’t", switch = prefs.online, ink = NIGHT_INK) { if (!prefs.online && !signed) a.say("Sign in under Shared buckets first", "Open") { a.go("shared") } else V2Store.update(context) { it.copy(online = !it.online, helpers = if (it.online) false else it.helpers) } }
+        var signing by remember { mutableStateOf(false) }; val signed = remember(st.s, signing) { SharedAccount(context).currentUser != null }
+        if (signing) androidx.compose.material3.MaterialTheme(androidx.compose.material3.darkColorScheme(primary = Color.White, onPrimary = NIGHT_INK)) { com.peterish8.rosit.features.sharing.SharedAccountDialog { signing = false } }
+        Entry("Write online when this phone can’t", switch = prefs.online, ink = NIGHT_INK) { if (!prefs.online && !signed) signing = true else V2Store.update(context) { it.copy(online = !it.online, helpers = if (it.online) false else it.helpers) } }
         Say("Sends only the words of that letter to Cloudflare. Never your photos or your voice. Nothing is stored there.")
         Entry("Let others help if that fails", switch = prefs.helpers, ink = NIGHT_INK, enabled = prefs.online) { V2Store.update(context) { it.copy(helpers = !it.helpers) } }
         Say("The same words may then go to Groq, or to a model through OpenRouter.")

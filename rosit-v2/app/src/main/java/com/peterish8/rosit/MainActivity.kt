@@ -43,6 +43,8 @@ class MainActivity : FragmentActivity() {
     private val off = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             window.addFlags(FLAG_SECURE)
+            // What is shared asks for its password again, whether or not Rosit has a lock.
+            if (app.route == "shared") app.back()
             if (app.settings?.appLockEnabled == false) return
             create.flush()
             shut()
@@ -63,7 +65,7 @@ class MainActivity : FragmentActivity() {
             val settings = app.settings ?: return@setContent
             val locked = settings.appLockEnabled && !unlocked
             val prefs by V2Store.watch(this).collectAsState()
-            val private = locked || !settings.screenshotsAllowed || app.route.substringBefore('/') in setOf("pin", "screenshots", "backup")
+            val private = locked || !settings.screenshotsAllowed || app.route.substringBefore('/') in setOf("pin", "screenshots", "backup", "shared")
             SideEffect { if (private) window.addFlags(FLAG_SECURE) else window.clearFlags(FLAG_SECURE) }
             // Turning the lock on does not lock the hands that just did it.
             LaunchedEffect(settings.appLockEnabled) { if (!settings.appLockEnabled) unlocked = true }

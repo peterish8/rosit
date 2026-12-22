@@ -35,6 +35,8 @@ data class Line(val x: Float, val y: Float, val s: Float, val w: Float, val o: F
     var spoken = false
     /** What is on screen now, and what it is fading from. */
     var picture by mutableStateOf<Picture?>(null); var before: Picture? = null; var shownModel: Any? = null
+    /** How far the photo that is fading out had drifted, and its frost. */
+    var was = 0f; var softBefore: Picture? = null
     private var softOf: Picture? = null; private var softened: Picture? = null
     /** The same photo, small enough that enlarging it makes it frost. */
     fun soft(): Picture? { val now = picture ?: return null; if (softOf !== now) { softOf = now; softened = runCatching { Picture(soften(now.bitmap)) }.getOrNull() }; return softened }
@@ -72,7 +74,10 @@ data class CardPlan(val x: Float, val y: Float, val w: Float, val h: Float, val 
 val NIGHT_SHEET = Color(7, 10, 30)
 val WHITE_INK = Color(0xFF2A0A22)
 val NIGHT_INK = Color(0xFF0C1A4A)
-val LISTS = setOf("drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words")
+val LISTS = setOf("drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening")
+/** How long a photo stays before the next one fades in, and how long the reel waits after a touch. */
+internal const val STAY = 5.5f
+internal const val REST = 15.0
 private val CREATE = setOf("pick", "cam", "talk", "write", "read", "file", "add", "call")
 private val NIGHTLY = setOf("calltime", "ring", "call", "later", "settings")
 private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
@@ -180,7 +185,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val key = route.substringAfter('/', "").ifEmpty { null }
         if (next == s && key == id) return
         if (next != s) { view = false; menu = false; hold = false; pulled = false; m.cancel() }
-        if (next == "letter") { if (last != key || s != "share") frame = 0; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
+        if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
         if (next == "share") { last = key; m.jump("gs", 1f); m.jump("gx", 0f); m.jump("gr", 0f); sent = false; tab = 0 } else solo = false
         if (next != "cam") snap = null
         if (next == "days" && day == null) lib.memories.firstOrNull()?.let { month = YearMonth.from(it.at); day = it.day; nth = max(0, onDay(it.day).indexOf(it)) }
@@ -443,6 +448,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     fun step(dt: Float) {
         flow()
         m.step(dt)
+        play(dt)
         voice += (speaking - voice) * .08f
         val b = if (s == "ring") max(0f, wave(m.t, 7.2)) * (if (m.t % 2.6 < .87) 1 else 0) else 0f
         beat += (b - beat) * .16f
@@ -458,12 +464,43 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     }
     fun size(height: Float, below: Float = 0f) { foot = below; if (abs(height - h) > .5f) { h = height; pill = null; place(true) } }
 
+    /* ---------- the reel: several photos drift in slowly and fade into each other until someone takes over ---------- */
+    /** Seconds the photo on screen has been drifting. Stops where it is while a person is in charge. */
+    var drift = 0f; private set
+    var held = false
+    private var touched = -REST
+    val reel get() = (open?.photos?.size ?: 0) > 1
+    /** Someone moved the photos themselves: the reel waits, then goes on from the photo they stopped at. */
+    fun touch() { touched = m.t }
+    fun turn(by: Int) { val n = open?.photos?.size ?: 0; if (n > 1) { touch(); frame = (frame + by).mod(n) } }
+    /** The next photo is ready to be seen. Slow when the reel turns it, quick under a finger. */
+    fun swapped(p: Sprite) {
+        val mix = "mix_${p.key}"
+        if (p.before == null || m[mix] > .5f) { p.before = p.picture; p.softBefore = p.soft(); p.was = if (p.key == "m:$last") drift else 0f }
+        if (p.key == "m:$last") drift = 0f
+        m.jump(mix, 0f); m.to(mix, 1f, if (m.t - touched < REST) 7f else 2.6f)
+    }
+    private fun play(dt: Float) {
+        if (s != "letter" || still || held || pulled || menu || read > 4 || !reel || m.t - touched < REST) return
+        if (abs(m["zm"] - 1) > .01f && m.spring("zm").goal != 1f) { m.to("zm", 1f, 2.2f); m.to("zx", 0f, 2.2f); m.to("zy", 0f, 2.2f) }
+        val p = sprites.firstOrNull { it.key == "m:$last" } ?: return; if (p.picture == null) return
+        drift += dt
+        // A photo that can not be read is passed over instead of stopping the reel.
+        val all = open!!.photos; val here = p.shownModel == all.getOrNull(frame)
+        if (drift > STAY && here || drift > STAY * 2) { if (!here) drift = STAY / 2; frame = (frame + 1).mod(all.size) }
+    }
+
     /* ---------- long letters: 0 is at rest, 290 is the whole page ---------- */
     var read = 0f; private set
     var pageHeight = 0f
     var long by mutableStateOf(false)
+    /** Any letter with words under a photo can be pulled up to the whole page, however short it is. */
+    var opens by mutableStateOf(false)
     var pulled = false
     private var glideTo: Float? = null
+    /** One pull does one thing: the photo opens only when the letter was already at rest as the finger came down. */
+    private var rested = true
+    fun grab() { rested = read <= 1f }
     private fun reading() {
         if (s != "letter") return
         glideTo?.let { g -> read = m["rs"]; if (abs(read - g) < .5f) { read = g; glideTo = null } }
@@ -474,14 +511,14 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     /** A finger on the letter. Positive is down. Gives back what it did not use. */
     fun drag(by: Float) {
         glideTo = null; val bare = open?.photos?.isEmpty() == true
-        if (by > 0) { val up = min(by, read); read -= up; if (by - up > 0 && !bare && read <= 0f) { pulled = true; m.jump("vw", min(1f, m["vw"] + (by - up) / 340)) } }
-        else { val back = if (pulled) min(-by, m["vw"] * 340) else 0f; if (back > 0) m.jump("vw", max(0f, m["vw"] - back / 340)); if (long) read = min(max(read, limit()), read + -by - back) }
+        if (by > 0) { val up = min(by, read); read -= up; if (by - up > 0 && !bare && rested && read <= 0f) { pulled = true; m.jump("vw", min(1f, m["vw"] + (by - up) / 340)) } }
+        else { val back = if (pulled) min(-by, m["vw"] * 340) else 0f; if (back > 0) m.jump("vw", max(0f, m["vw"] - back / 340)); if (opens) read = min(max(read, limit()), read + -by - back) }
     }
     fun limit() = max(290f, pageHeight + 290 - (738 + dy))
     /** Let go: the photo opens, the page settles, or the words run on. [speed] is units a second, down is positive. */
     fun release(speed: Float): Float {
         if (pulled) { pulled = false; look(m["vw"] > .22f || speed > 350); return 0f }
-        if (!long || open?.photos?.isEmpty() == true) return if (long) speed else 0f
+        if (!opens || open?.photos?.isEmpty() == true) return if (long) speed else 0f
         val go = read - speed * .26f
         if (read < 290) { glide(if (speed < -150 || speed <= 150 && read > 145) max(290f, min(limit(), go)) else 0f); return 0f }
         if (go < 290) { glide(if (go < 100) 0f else 290f); return 0f }

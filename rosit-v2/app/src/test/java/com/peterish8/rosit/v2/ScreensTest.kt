@@ -8,7 +8,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.SavedStateHandle
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -119,6 +121,30 @@ abstract class Screens {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
 class LookingScreensTest : Screens() {
+    /** Several photos play by themselves, stop for a finger, and go on from the same photo fifteen seconds later. */
+    @Test fun reel() {
+        open()
+        val id = runBlocking { val media = PrivateMediaStore(app); RositData.repository(app).save(MemoryDraft(title = "Three of the day", story = "Dear Diary, three photos and one walk.", eventDate = System.currentTimeMillis(), media = listOf("sea", "chai", "rain").map { media.stage(app.contentResolver, Uri.fromFile(photos[it]!!), "image/jpeg") })).memoryId }
+        wait { st.mem(id) != null }; go("memory/$id"); run(1.0); shot("reel-0"); assertEquals(0, st.frame)
+        fun swipe(from: Float, to: Float, y: Float = .3f) { rule.onRoot().performTouchInput { val at = height * y; down(androidx.compose.ui.geometry.Offset(width * from, at)); repeat(10) { moveTo(androidx.compose.ui.geometry.Offset(width * (from + (to - from) * (it + 1) / 10), at)) }; up() }; run(.2) }
+        fun seen() { repeat(100) { if (st.sprites.any { it.key == "m:$id" && it.shownModel != st.open!!.photos[st.frame] }) { Thread.sleep(10); run(.02) } } }
+        run(5.0); assertEquals("It turns by itself", 1, st.frame); seen(); run(.45); shot("reel-fade"); run(2.0)
+        swipe(.8f, .3f); assertEquals("A swipe turns it in the small view", 2, st.frame); seen(); run(1.0); assertEquals(false, st.view)
+        val stopped = st.drift; run(12.0); assertEquals("It waits", 2, st.frame); assertEquals(stopped, st.drift, .001f)
+        run(4.0); assertTrue("It goes on from this photo", st.frame == 2 && st.drift > stopped); run(5.0); assertEquals(0, st.frame); seen()
+        rule.runOnUiThread { st.look(true) }; run(6.0); assertEquals("It plays in the full view", 1, st.frame); seen(); shot("reel-full")
+        swipe(.3f, .8f); assertEquals(0, st.frame); seen(); assertTrue(st.view); run(12.0); assertEquals(0, st.frame)
+    }
+    /** A real finger: down opens the photo, up puts it back, up again opens the whole letter, however short. */
+    @Test fun swipesOnALetter() {
+        fun swipe(from: Float, to: Float) { rule.onRoot().performTouchInput { val x = width / 2f; down(androidx.compose.ui.geometry.Offset(x, height * from)); repeat(12) { moveTo(androidx.compose.ui.geometry.Offset(x, height * (from + (to - from) * (it + 1) / 12))) }; up() }; run(2.0) }
+        open(); go("memory/${ids["tree"]}"); run(3.0); assertEquals(false, st.long)
+        swipe(.6f, .85f); assertTrue(st.view)
+        swipe(.4f, .8f); assertTrue("Down again keeps the photo", st.view)
+        swipe(.8f, .4f); assertEquals(false, st.view); assertEquals(0f, st.read, .5f); shot("swipe-rest")
+        swipe(.8f, .4f); assertEquals("opens ${st.opens} long ${st.long} view ${st.view} sc ${st.m["sc"]} vw ${st.m["vw"]}", 290f, st.read, 1f); shot("swipe-short-full")
+        swipe(.4f, .8f); assertEquals(0f, st.read, 1f); assertEquals(false, st.view)
+    }
     @Test fun looking() {
         open()
         shot("home-00")
@@ -250,18 +276,35 @@ class MotionScreensTest : Screens() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class GuardScreensTest : Screens() {
-    @Test fun phoneLockHasToAgreeBeforeTheLockComesOff() {
-        var answer: ((String) -> Unit)? = null
-        gate = Gate(false, false, { answer = it }, {}, {})
-        open()
-        rule.runOnUiThread { st.a.set { it.copy(appLockEnabled = true, useRositPin = false) } }; wait { st.a.settings?.appLockEnabled == true }
-        go("pin"); run(2.0)
-        assertTrue(answer != null)
-        repeat(2) { "1234".forEach { tap("$it") } }; run(1.0)
-        assertTrue(st.a.settings!!.appLockEnabled); assertEquals("pin", st.a.route)
-        rule.runOnUiThread { answer!!("Cancelled") }; run(1.0)
-        assertTrue(st.a.settings!!.appLockEnabled)
-        go("pin"); run(2.0); rule.runOnUiThread { answer!!("") }; wait { st.a.settings?.appLockEnabled == false }
+    @Before fun keys() { FakeKeys.install(); app.getSharedPreferences("rosit_local_pin", 0).edit().clear().commit() }
+    private var answer: ((String) -> Unit)? = null
+    private fun digits(pin: String) { pin.forEach { tap("$it") } }
+    private fun phone(problem: String) { val say = answer!!; answer = null; rule.runOnUiThread { say(problem) }; run(1.0) }
+    private fun secure(yes: Boolean) = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setIsDeviceSecure(yes)
+    private fun lock(on: Boolean, pin: Boolean) = wait { st.a.settings?.let { it.appLockEnabled == on && (!on || it.useRositPin == pin) } == true }
+    private fun choose() { go("home"); run(1.0); go("opening"); run(2.0) }
+
+    @Test fun oneLockAtATimeAndTheOldOneHasToAgree() {
+        gate = Gate(false, false, { answer = it }, {}, {}); open(); rule.runOnUiThread { st.a.set { it.copy(appLockEnabled = false, useRositPin = false) } }; lock(false, false)
+        choose(); shot("opening-none")
+        secure(false); tap("This phone's lock", 1.0); assertEquals(null, answer); assertEquals(false, st.a.settings!!.appLockEnabled)
+        // None to PIN: chosen twice.
+        tap("A Rosit PIN", 2.0); digits("2580"); tap("Done", 1.0); digits("2580"); lock(true, true); choose(); shot("opening-pin")
+        // PIN to phone: a wrong PIN changes nothing, and the right one still needs the phone to say yes.
+        secure(true); tap("This phone's lock", 2.0); digits("1111"); wait { st.pin == 0 }; run(1.0); assertEquals(null, answer); assertTrue(st.a.settings!!.useRositPin)
+        digits("2580"); wait { answer != null }; phone("Cancelled"); assertTrue(st.a.settings!!.useRositPin)
+        choose(); tap("This phone's lock", 2.0); digits("2580"); wait { answer != null }; phone(""); lock(true, false); choose(); shot("opening-phone")
+        // Phone to none.
+        tap("No lock", 1.0); phone("Cancelled"); assertTrue(st.a.settings!!.appLockEnabled)
+        tap("No lock", 1.0); phone(""); lock(false, false)
+    }
+    @Test fun phoneLockAloneNeverChangesScreenshots() {
+        gate = Gate(false, false, { answer = it }, {}, {}); open()
+        rule.runOnUiThread { st.a.set { it.copy(appLockEnabled = true, useRositPin = false) } }; lock(true, false)
+        go("screenshots"); run(2.0); assertTrue(answer != null)
+        digits("2580"); run(1.0); assertEquals(false, st.a.settings!!.screenshotsAllowed)
+        go("home"); run(1.0); answer = null; go("screenshots"); run(2.0); phone(""); assertEquals(false, st.a.settings!!.screenshotsAllowed)
+        digits("2580"); tap("Done", 1.0); digits("2580"); wait { st.a.settings?.screenshotsAllowed == true }
     }
     @Test fun onlyRositsOwnCallCanStartListening() {
         assertEquals(false, NightCall.placed(app, NightCall.open(app)))

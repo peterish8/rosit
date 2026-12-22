@@ -102,7 +102,7 @@ private class Fade {
             if (model is Bitmap) { p.picture = Picture(model); return@LaunchedEffect }
             val side = if (p.big) 1600 else 420
             val result = SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(model).size(side, side).allowHardware(hardwarePictures).build())
-            if (result is SuccessResult) runCatching { result.image.toBitmap() }.getOrNull()?.let { if (p.shownModel != null && p.shownModel != model && p.picture != null) { p.before = p.picture; st.m.jump("mix_${p.key}", 0f); st.m.to("mix_${p.key}", 1f, 9f) }; p.picture = Picture(it); p.shownModel = model }
+            if (result is SuccessResult) runCatching { result.image.toBitmap() }.getOrNull()?.let { if (p.shownModel != null && p.shownModel != model && p.picture != null) st.swapped(p); p.picture = Picture(it); p.shownModel = model }
         }
     }
 }
@@ -162,20 +162,25 @@ private fun DrawScope.photo(st: Stage, p: Sprite, fade: Fade, blank: Paint) {
             // A memory without a photo is a few lines of writing.
             if (p.model == null && ff < .5f) for (i in 0..2) drawRoundRect(Color.White, Offset(w * .28f, h * (.36f + .12f * i)), Size(w * (if (i == 2) .26f else .44f), max(1.5f, h * .035f)), CornerRadius(4f), alpha = .62f * alpha)
         } else {
-            fun put(q: Picture, a: Float) {
+            val reel = mine && st.reel
+            fun put(q: Picture, a: Float, drift: Float) {
+                // In a reel each photo comes slowly closer, the same in the small view and the full one; a pinch takes that over.
+                val near = if (reel) 1 + drift * .011f * ff * (1 - (abs(m["zm"] - 1) * 5).coerceAtMost(1f)) else 1f
+                val sway = if (reel) 0f else st.live * .03f * wave(m.t, .22)
+                val live = if (ff > .01f) max(ff, .6f) * (.045f + sway) * (if (reel) 1 - (abs(m["zm"] - 1) * 5).coerceAtMost(1f) else 1 - vw) else 0f
                 if (vw > .001f && ff > .5f) {
-                    val cw = max(w, tall * q.ratio) * (1 + (m["zm"] - 1) * vw); val ch = cw / q.ratio
+                    val cw = max(w, tall * q.ratio) * (1 + (m["zm"] - 1) * vw) * (1 + live) * near; val ch = cw / q.ratio
                     if (cw < w - .5f || ch < tall - .5f) { blank.color = 0xFF05060C.toInt(); blank.alpha = (a * 255).roundToInt(); canvas.drawRoundRect(0f, 0f, w, tall, r, r, blank) }
                     val iw = min(w, cw); val ih = min(tall, ch); val ix = (w - iw) / 2; val iy = (tall - ih) / 2
                     canvas.save(); canvas.translate(ix, iy); q.paint(canvas, iw, ih, r, cw, (w - cw) / 2 + m["zx"] * vw - ix, (tall - ch) / 2 + m["zy"] * vw - iy, a); canvas.restore()
                 } else {
-                    val live = if (ff > .01f) max(ff, .6f) * (.045f + st.live * .03f * wave(m.t, .22)) else 0f
-                    val cw = max(w, tall * q.ratio) * (1 + live); q.paint(canvas, w, tall, r, cw, (w - cw) / 2, (tall - cw / q.ratio) / 2, a)
+                    val cw = max(w, tall * q.ratio) * (1 + live) * near; q.paint(canvas, w, tall, r, cw, (w - cw) / 2 + (if (reel) m["zx"].coerceIn(-8f, 8f) * ff else 0f), (tall - cw / q.ratio) / 2, a)
                 }
             }
             val mix = if (p.before != null) m["mix_${p.key}"] else 1f
-            if (mix < .99f) p.before?.let { put(it, alpha) } else p.before = null
-            put(pic, alpha * mix.coerceIn(0f, 1f))
+            val now = if (reel) st.drift else 0f
+            if (mix < .99f) p.before?.let { put(it, alpha, p.was + now) } else { p.before = null; p.softBefore = null }
+            put(pic, alpha * mix.coerceIn(0f, 1f), now)
         }
         val shade = ff * (1 - vw)
         if (shade > .004f) fade.paint(canvas, p.tint, w, tall + .5f, r, alpha * shade.coerceIn(0f, 1f))
@@ -187,8 +192,10 @@ fun Modifier.frost(st: Stage, x: () -> Float, y: () -> Float, radius: () -> Floa
     val m = st.m; m.tick; if (st.s == "letter") m.beat
     val r = radius() * density; val p = st.sprites.firstOrNull { it.key == "m:${st.last}" }; val soft = p?.soft()
     if (soft != null && p.o.x > .5f && p.w.x > 380f && m["sc"] < .7f) {
-        val vw = m["vw"]; val h = p.h.x + (st.h + st.foot - 470 - st.ly) * vw; val cw = max(p.w.x, h * soft.ratio) * 1.045f * (1 + (m["zm"] - 1) * vw)
-        soft.paint(drawContext.canvas.nativeCanvas, size.width, size.height, r, cw * density, ((p.w.x - cw) / 2 + m["zx"] * vw + p.x.x - x()) * density, ((h - cw / soft.ratio) / 2 + m["zy"] * vw + p.y.x - m["sc"] * (480 + st.ly) - y()) * density, 1f)
+        val vw = m["vw"]; val h = p.h.x + (st.h + st.foot - 470 - st.ly) * vw;
+        fun put(soft: Picture, a: Float) { val cw = max(p.w.x, h * soft.ratio) * 1.045f * (1 + (m["zm"] - 1) * vw)
+        soft.paint(drawContext.canvas.nativeCanvas, size.width, size.height, r, cw * density, ((p.w.x - cw) / 2 + m["zx"] * vw + p.x.x - x()) * density, ((h - cw / soft.ratio) / 2 + m["zy"] * vw + p.y.x - m["sc"] * (480 + st.ly) - y()) * density, a) }
+        val old = p.softBefore; if (old != null) put(old, 1f); put(soft, if (old != null) m["mix_${p.key}"].coerceIn(0f, 1f) else 1f)
     }
     drawRoundRect(tint, cornerRadius = CornerRadius(r))
     drawRoundRect(Color.White.copy(alpha = .16f), Offset(density / 2, density / 2), Size(size.width - density, size.height - density), CornerRadius(r - density / 2), Stroke(density))
