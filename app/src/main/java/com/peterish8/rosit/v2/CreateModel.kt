@@ -43,6 +43,7 @@ data class Create(
     val draft: MemoryDraft, val call: Boolean = false, val adding: Int = 0, val problem: String? = null,
     val said: String = "", val forming: String = "", val recording: Boolean = false, val held: Boolean = false, val finishing: Boolean = false,
     val slow: Boolean = false, val saving: Boolean = false, val kept: Boolean = false, val bucket: BucketEntity? = null, val newBucket: String? = null, val chosen: Boolean = false, val savedAt: Long = 0,
+    val visionBusy: Boolean = false, val visionError: Boolean = false, val visionLabels: List<String> = emptyList(),
 ) {
     val photos get() = draft.media.filter { it.mimeType.startsWith("image/") }
     val voice get() = draft.media.firstOrNull { it.mimeType.startsWith("audio/") }
@@ -145,8 +146,16 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             if (state.draft.id == into) state = state.copy(adding = state.adding - 1)
         } }
     }
-    fun drop(item: StagedMedia) = set { it.copy(draft = it.draft.copy(media = it.draft.media - item)) }
-    fun putBack(item: StagedMedia, at: Int) = set { s -> s.copy(draft = s.draft.copy(media = s.draft.media.toMutableList().apply { if (item !in this) add(at.coerceIn(0, size), item) })) }
+    fun drop(item: StagedMedia) {
+        val wasFirstPhoto = state.photos.firstOrNull() == item
+        set { it.copy(draft = it.draft.copy(media = it.draft.media - item)) }
+        if (wasFirstPhoto) suggest()
+    }
+    fun putBack(item: StagedMedia, at: Int) {
+        val firstPhotoChanged = at <= 0 || state.photos.isEmpty()
+        set { s -> s.copy(draft = s.draft.copy(media = s.draft.media.toMutableList().apply { if (item !in this) add(at.coerceIn(0, size), item) })) }
+        if (firstPhotoChanged) suggest()
+    }
     fun file(item: StagedMedia): File = media.stagedFile(item.stagingId)
 
     /* ---------- talking ---------- */
@@ -241,16 +250,49 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     /* ---------- where it goes ---------- */
     fun choose(bucket: BucketEntity?, name: String?) = set { it.copy(bucket = bucket, newBucket = name?.ifBlank { null }, chosen = true) }
 
+    /** The selected photo and bounded local context leave the phone only after this action. */
+    fun suggestWithCloud() {
+        val photo = state.photos.firstOrNull() ?: return
+        if (state.visionBusy) return
+        val id = state.draft.id
+        val sha = photo.sha256
+        state = state.copy(visionBusy = true, visionError = false, visionLabels = emptyList(), chosen = false)
+        viewModelScope.launch {
+            val result = try {
+                cloudVisionSuggestion(getApplication(), file(photo), repo.buckets(), repo.timeline())
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            if (state.draft.id != id) return@launch
+            if (state.photos.firstOrNull()?.sha256 != sha) {
+                state = state.copy(visionBusy = false)
+                return@launch
+            }
+            if (result == null) {
+                state = state.copy(visionBusy = false, visionError = true)
+                suggest()
+                return@launch
+            }
+            if (state.chosen) {
+                state = state.copy(visionBusy = false, visionLabels = result.labels)
+                return@launch
+            }
+            val buckets = repo.buckets()
+            val match = result.bucketId?.let { selected -> buckets.firstOrNull { it.id == selected } }
+                ?: result.newBucketName?.let { name -> buckets.firstOrNull { it.name.equals(name, true) } }
+            state = state.copy(visionBusy = false, visionError = false, visionLabels = result.labels, chosen = true,
+                bucket = match, newBucket = if (match == null) result.newBucketName else null)
+        }
+    }
+
     var captureOnly=false
         set(value) { field=value; handle["captureOnly"]=value }
     private var labels: Pair<String, List<String>>? = null
     private fun suggest() = viewModelScope.launch {
-        if (captureOnly || state.chosen) return@launch
+        if (captureOnly || state.chosen || state.visionBusy) return@launch
         val id = state.draft.id
         val seen = state.photos.firstOrNull()?.let { p -> labels?.takeIf { it.first == p.sha256 }?.second ?: labelsOf(getApplication(), file(p)).also { labels = p.sha256 to it } }.orEmpty()
         val words = listOf(state.said, state.draft.story.orEmpty()).joinToString(" ")
         val found = runCatching { withContext(Dispatchers.Default) { guessBucket(words, seen, repo.buckets(), repo.timeline()) } }.getOrNull()
-        if (state.chosen || state.draft.id != id) return@launch
+        if (state.chosen || state.visionBusy || state.draft.id != id) return@launch
         state = state.copy(bucket = found, newBucket = if (found == null) newBucketName(seen)?.takeIf { n -> repo.buckets().none { it.name.equals(n, true) } } else null)
     }
 

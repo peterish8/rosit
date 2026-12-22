@@ -241,10 +241,22 @@ function whisper(reply: any): { text: string; unsure?: boolean } {
   return { text: spoken.length === segments.length ? text : bounded(spoken.map(s => String(s?.text ?? "")).join("")) };
 }
 
-/** An empty string means silence: Groq clearly said so, or Deepgram agreed with a doubtful Groq. */
+/** An empty string means silence: Deepgram clearly said so, or Groq agreed with a doubtful Deepgram. */
 export function transcribe(env: Providers, audio: ArrayBuffer, signal: AbortSignal) {
   const steps: Step<string>[] = [];
-  let unsure = false;
+  let deepgramWasEmpty = false;
+  const deepgram = env.DEEPGRAM_API_KEY;
+  if (deepgram) steps.push({ id: "deepgram", cooldown: "deepgram", ms: 20_000, run: async s => {
+    const reply = await post("https://api.deepgram.com/v1/listen?model=nova-3&language=multi" +
+        "&language_hint=ta&language_hint=en&smart_format=true&mip_opt_out=true",
+      { headers: { authorization: "Token " + deepgram, "content-type": "audio/wav" }, body: audio }, s);
+    const best = reply?.results?.channels?.[0]?.alternatives?.[0];
+    const text = bounded(best?.transcript);
+    if (text && best.confidence < 0.3) throw new BadReply();
+    // After a Deepgram miss, an empty reply could just as well be speech Groq missed.
+    if (!text && env.GROQ_API_KEY) { deepgramWasEmpty = true; throw new BadReply(); }
+    return text;
+  } });
   const groq = env.GROQ_API_KEY;
   if (groq) steps.push({ id: "groq", cooldown: "groq-audio", ms: 15_000, run: async s => {
     const form = new FormData();
@@ -254,20 +266,68 @@ export function transcribe(env: Providers, audio: ArrayBuffer, signal: AbortSign
     form.append("file", new Blob([audio], { type: "audio/wav" }), "voice.wav");
     const heard = whisper(await post("https://api.groq.com/openai/v1/audio/transcriptions",
       { headers: { authorization: "Bearer " + groq }, body: form }, s));
-    if (heard.unsure) { unsure = true; throw new BadReply(); }
+    if (heard.unsure) {
+      if (deepgramWasEmpty) return ""; // both providers suspected silence
+      throw new BadReply();
+    }
     return heard.text;
   } });
-  const deepgram = env.DEEPGRAM_API_KEY;
-  if (deepgram) steps.push({ id: "deepgram", cooldown: "deepgram", ms: 20_000, run: async s => {
-    const reply = await post("https://api.deepgram.com/v1/listen?model=nova-3&language=multi" +
-        "&language_hint=ta&language_hint=en&smart_format=true&mip_opt_out=true",
-      { headers: { authorization: "Token " + deepgram, "content-type": "audio/wav" }, body: audio }, s);
-    const best = reply?.results?.channels?.[0]?.alternatives?.[0];
-    const text = bounded(best?.transcript);
-    if (text && best.confidence < 0.3) throw new BadReply();
-    // After a Groq failure, an empty reply could just as well be speech Deepgram missed.
-    if (!text && groq && !unsure) throw new BadReply();
-    return text;
-  } });
   return firstOf(steps, signal);
+}
+
+export type VisionBucket = { id: string; name: string };
+export type VisionMemory = { bucketId: string; title: string };
+export type VisionResult = { labels: string[]; bucketId: string | null; newBucketName: string | null };
+
+const imageModel = "@cf/microsoft/resnet-50";
+const stopWords = new Set(["and", "the", "with", "from", "this", "that", "your", "into", "over"]);
+const terms = (text: string) => new Set(text.toLocaleLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)
+  .filter(word => word.length > 2 && !stopWords.has(word)).map(word => word.endsWith("s") ? word.slice(0, -1) : word));
+
+function labelsFrom(reply: unknown): string[] {
+  const candidates = Array.isArray(reply) ? reply : Array.isArray((reply as any)?.data) ? (reply as any).data : [];
+  const labels: string[] = [];
+  for (const value of candidates) {
+    const label = typeof value?.label === "string" ? value.label.trim().replace(/\s+/g, " ") : "";
+    const score = value?.score;
+    if (label && label.length <= 60 && Number.isFinite(score) && score >= 0.08 && score <= 1 &&
+        !labels.some(old => old.toLowerCase() === label.toLowerCase())) labels.push(label);
+    if (labels.length === 6) break;
+  }
+  if (!labels.length) throw new BadReply();
+  return labels;
+}
+
+function bucketSuggestion(labels: string[], buckets: VisionBucket[], recent: VisionMemory[]): VisionResult {
+  const found = terms(labels.join(" "));
+  const ranked = buckets.map(bucket => {
+    const nameHits = [...terms(bucket.name)].filter(word => found.has(word)).length;
+    const prior = recent.filter(memory => memory.bucketId === bucket.id).slice(0, 20);
+    const similar = Math.min(4, prior.filter(memory => {
+      const hits = [...terms(memory.title)].filter(word => found.has(word)).length;
+      return hits >= 2;
+    }).length);
+    return { bucket, score: nameHits * 3 + similar };
+  }).filter(item => item.score >= 2).sort((a, b) => b.score - a.score);
+  if (ranked.length) return { labels, bucketId: ranked[0].bucket.id, newBucketName: null };
+
+  const primary = labels[0].replace(/[^\p{L}\p{M}\p{N} '\-]/gu, "").trim().slice(0, 40);
+  const normalized = primary ? primary.replace(/\b\p{L}/gu, letter => letter.toLocaleUpperCase()) : "";
+  const category = labels.map(label => label.toLowerCase()).find(label =>
+    /\b(cat|dog|bird|horse|pet|animal|feline|canine|puppy|kitten)\b/.test(label)) ? "Animals" :
+    labels.map(label => label.toLowerCase()).find(label => /\b(sea|ocean|beach|coast|shore|surf)\b/.test(label)) ? "Sea days" :
+    labels.map(label => label.toLowerCase()).find(label => /\b(food|meal|cuisine|coffee|cake|fruit|dish|plate)\b/.test(label)) ? "Food" :
+    labels.map(label => label.toLowerCase()).find(label => /\b(car|bus|train|bicycle|road|vehicle|aircraft)\b/.test(label)) ? "On the way" :
+    labels.map(label => label.toLowerCase()).find(label => /\b(mountain|forest|park|garden|flower|tree|lake|river|waterfall|field|landscape)\b/.test(label)) ? "Outside" :
+    labels.map(label => label.toLowerCase()).find(label => /\b(party|wedding|birthday|celebration|firework)\b/.test(label)) ? "Celebrations" : null;
+  const name = category ?? normalized;
+  const existing = buckets.find(bucket => bucket.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+  return { labels, bucketId: existing?.id ?? null, newBucketName: existing ? null : name || null };
+}
+
+/** Classifies only the explicitly selected image; bucket context is used to suggest, never to write. */
+export async function suggestVision(env: Providers, image: Uint8Array,
+    buckets: VisionBucket[], recent: VisionMemory[], signal: AbortSignal): Promise<VisionResult> {
+  const reply = await env.AI.run(imageModel, { image: Array.from(image) }, { signal });
+  return bucketSuggestion(labelsFrom(reply), buckets, recent);
 }

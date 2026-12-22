@@ -15,13 +15,15 @@ function setup(run: Env["AI"]["run"] = vi.fn(async () => good), extra: Partial<E
 const request = (body: BodyInit = JSON.stringify(sea), headers: Record<string, string> = {}, path = "letter") =>
   new Request("https://example.org/" + path, { method: "POST", body,
     headers: { authorization: "Bearer fake", ...headers }, duplex: "half" } as RequestInit);
+const jpeg = () => btoa(String.fromCharCode(0xff, 0xd8, 1, 2, 0xff, 0xd9));
 const allow = async () => {};
 const code = async (r: Response) => ((await r.json()) as { error: string }).error;
 
-it("answers only the two POST routes", async () => {
+it("answers only the supported POST routes", async () => {
   const env = setup();
   expect((await letter(new Request("https://example.org/letter"), env, allow)).status).toBe(404);
   expect((await letter(request("{}", {}, "other"), env, allow)).status).toBe(404);
+  expect((await letter(new Request("https://example.org/vision"), env, allow)).status).toBe(404);
 });
 
 it("refuses a missing or invalid session before reading the body or calling a provider", async () => {
@@ -50,8 +52,56 @@ it("limits by address before the session check, and by account before the body",
   const token = "a." + btoa(JSON.stringify({ sub: "person-1" })) + ".c";
   const limited = request(JSON.stringify(sea), { authorization: "Bearer " + token });
   expect((await letter(limited, env, authorize)).status).toBe(429);
-  expect(env.LIMIT.limit).toHaveBeenCalledWith({ key: "person-1" });
+  expect(env.LIMIT.limit).toHaveBeenCalledWith({ key: "letters:person-1" });
   expect(limited.bodyUsed).toBe(false);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("classifies only the selected image and suggests one of the owner's local buckets", async () => {
+  const bucketId = "00000000-0000-4000-8000-000000000001";
+  let model = "";
+  let data: unknown;
+  let signal: AbortSignal | undefined;
+  const run = vi.fn(async (name: string, input: unknown, options: { signal: AbortSignal }) => {
+    model = name; data = input; signal = options.signal;
+    return [{ label: "mountain", score: 0.92 }, { label: "tree", score: 0.73 }, { label: "noise", score: 0.03 }];
+  });
+  const env = setup(run);
+  const input = { image: jpeg(), buckets: [{ id: bucketId, name: "Trips" }],
+    recent: [{ bucketId, title: "Mountain tree walk" }, { bucketId, title: "Mountain tree day" }] };
+  const reply = await letter(request(JSON.stringify(input), { "content-type": "application/json" }, "vision"), env, allow);
+  expect([reply.status, await reply.json()]).toEqual([200, {
+    labels: ["mountain", "tree"], bucketId, newBucketName: null,
+  }]);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(model).toBe("@cf/microsoft/resnet-50");
+  expect(data).toEqual({ image: [255, 216, 1, 2, 255, 217] });
+  expect(signal).toBeInstanceOf(AbortSignal);
+  expect(reply.headers.get("cache-control")).toBe("private, no-store");
+});
+
+it("offers a local bucket when no existing bucket matches the image", async () => {
+  const env = setup(vi.fn(async () => [{ label: "tabby cat", score: 0.91 }]));
+  const reply = await letter(request(JSON.stringify({ image: jpeg(), buckets: [], recent: [] }),
+    { "content-type": "application/json" }, "vision"), env, allow);
+  expect([reply.status, await reply.json()]).toEqual([200, {
+    labels: ["tabby cat"], bucketId: null, newBucketName: "Animals",
+  }]);
+});
+
+it("rejects malformed images, invalid context and the wrong vision content type before inference", async () => {
+  const run = vi.fn(async () => []);
+  const env = setup(run);
+  for (const input of [
+    { image: "not base64!", buckets: [], recent: [] },
+    { image: btoa("not a jpeg"), buckets: [], recent: [] },
+    { image: jpeg(), buckets: [{ id: "bad", name: "Trips" }], recent: [] },
+    { image: jpeg(), buckets: [], recent: [{ bucketId: "bad", title: "Today" }] },
+  ]) {
+    const reply = await letter(request(JSON.stringify(input), { "content-type": "application/json" }, "vision"), env, allow);
+    expect(reply.status).toBe(400);
+  }
+  expect((await letter(request("{}", { "content-type": "image/jpeg" }, "vision"), env, allow)).status).toBe(415);
   expect(run).not.toHaveBeenCalled();
 });
 

@@ -43,8 +43,9 @@ From `backend/`: `npm ci`, `npm run typecheck`, `npm test`.
 - One way to open Rosit at a time: a Rosit PIN, the phone's lock, or none. Changing it needs the lock that is on now. **Allow screenshots** is separate and needs the Rosit PIN in both directions. Lock and PIN screens are always secure windows.
 - The Quick Camera tile takes up to 20 new photos and a caption without a Rosit PIN. It never reads existing memories or drafts, and the phone's own lock still applies.
 - A link or intent may open a screen. It must not start the microphone or camera without a proof Rosit made itself (`NightCall.placed`).
-- Speech and writing happen on the phone first. Downloads start only on a tap. Words go online only if the owner turned that on, and a recording only when they ask for that one. AI is free-tier only, and OpenRouter stays off until its zero data retention is confirmed.
-- Google sign-in is optional. It serves online letters and shared buckets only.
+- Speech and writing happen on the phone first. Downloads start only on a tap. Words go online only if the owner turned that on, and a recording only when they ask for that one. Deepgram is the first cloud transcription provider; Groq is its fallback. AI is free-tier only, and OpenRouter stays off until its zero data retention is confirmed.
+- ML Kit labels photos on the phone to suggest a bucket. Cloud vision is a separate, explicit action: send one resized photo, bucket names and recent memory titles. The response is only a suggestion; the app applies it locally when the owner keeps the memory. Never send the library or voice recording for photo sorting.
+- Google sign-in is optional. It serves online letters, one-time transcription, cloud photo suggestions and shared buckets.
 - Shared buckets sit behind the server-checked password in `backend/convex/door.ts`. Every new shared function calls `requirePass`. Do not name the feature in ordinary screens, the README or release notes.
 - Never put passwords, hashes, keys, tokens, PINs or private content in the app, Git, logs or chat. This repository is public: no personal names or email addresses either.
 

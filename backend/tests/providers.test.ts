@@ -114,30 +114,32 @@ it("skips providers whose key is absent", async () => {
 
 it("rests a provider after 429 for Retry-After", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  const post = fetches(status(429, { "retry-after": "30" }), deepgramHeard("one"), deepgramHeard("two"), groqHeard("three"));
-  for (const text of ["one", "two"]) expect(await (await hear(make())).json()).toMatchObject({ text });
+  const post = fetches(status(429, { "retry-after": "30" }), groqHeard("one"), groqHeard("two"), deepgramHeard("three"));
+  expect(await (await hear(make())).json()).toMatchObject({ text: "one", provider: "groq" });
+  expect(await (await hear(make())).json()).toMatchObject({ text: "two", provider: "groq" });
   vi.setSystemTime(Date.now() + 31_000);
-  expect(await (await hear(make())).json()).toEqual({ text: "three", provider: "groq" });
+  expect(await (await hear(make())).json()).toEqual({ text: "three", provider: "deepgram" });
   expect(post).toHaveBeenCalledTimes(4);
 });
 
 it("rests after 5xx but not after a 4xx caused by the input", async () => {
-  let post = fetches(status(400), deepgramHeard("a"), groqHeard("b"));
-  await hear(make());
+  let post = fetches(status(400), groqHeard("b"), deepgramHeard("a"));
   expect(await (await hear(make())).json()).toMatchObject({ provider: "groq" });
-  post = fetches(status(500), deepgramHeard("c"), deepgramHeard("d"));
-  await hear(make());
-  await hear(make());
-  expect(hosts(post)).toEqual(["api.groq.com", "api.deepgram.com", "api.deepgram.com"]);
+  expect(await (await hear(make())).json()).toMatchObject({ provider: "deepgram" });
+  expect(hosts(post)).toEqual(["api.deepgram.com", "api.groq.com", "api.deepgram.com"]);
+  post = fetches(status(500), groqHeard("c"), groqHeard("d"));
+  expect(await (await hear(make())).json()).toMatchObject({ provider: "groq" });
+  expect(await (await hear(make())).json()).toMatchObject({ provider: "groq" });
+  expect(hosts(post)).toEqual(["api.deepgram.com", "api.groq.com", "api.groq.com"]);
 });
 
 it.each([["Groq", 15_000], ["Deepgram", 20_000]])("times out %s and aborts its request", async (name, ms) => {
   vi.useFakeTimers();
-  const post = name === "Groq" ? fetches("hang", deepgramHeard("late")) : fetches(status(500), "hang");
+  const post = name === "Groq" ? fetches(status(500), "hang") : fetches("hang", groqHeard("late"));
   const reply = hear(make());
   await vi.advanceTimersByTimeAsync(ms + 100);
-  expect((await reply).status).toBe(name === "Groq" ? 200 : 503);
-  expect(post.mock.calls[name === "Groq" ? 0 : 1][1].signal!.aborted).toBe(true);
+  expect((await reply).status).toBe(name === "Groq" ? 503 : 200);
+  expect(post.mock.calls[name === "Groq" ? 1 : 0][1].signal!.aborted).toBe(true);
 });
 
 it.each([["Groq text", 8_000, "openrouter.ai"], ["OpenRouter", 9_000, ""]])("times out %s", async (name, ms, next) => {
@@ -161,9 +163,10 @@ it("rejects a bad WAV header or content type before any provider", async () => {
 });
 
 it("sends Deepgram Tamil and English hints with model-improvement opt-out", async () => {
-  const post = fetches(Error("network"), deepgramHeard("வணக்கம் hello"));
+  const post = fetches(deepgramHeard("வணக்கம் hello"));
   expect(await (await hear(make())).json()).toEqual({ text: "வணக்கம் hello", provider: "deepgram" });
-  const url = new URL(post.mock.calls[1][0]);
+  expect(post).toHaveBeenCalledTimes(1);
+  const url = new URL(post.mock.calls[0][0]);
   expect(url.searchParams.getAll("language_hint")).toEqual(["ta", "en"]);
   expect(url.searchParams.get("language")).toBe("multi");
   expect(url.searchParams.get("mip_opt_out")).toBe("true");
@@ -172,29 +175,34 @@ it("sends Deepgram Tamil and English hints with model-improvement opt-out", asyn
 const quiet = (no_speech_prob: number, avg_logprob: number) => [{ text: " Thank you.", no_speech_prob, avg_logprob }];
 
 it("reports clear silence without sending the audio to a second company", async () => {
-  const post = fetches(groqHeard(" Thank you.", quiet(0.98, -1.3)));
-  expect(await (await hear(make())).json()).toEqual({ text: "", silent: true, provider: "groq" });
+  const post = fetches(deepgramHeard(""));
+  expect(await (await hear(make({ GROQ_API_KEY: undefined }))).json()).toEqual({ text: "", silent: true, provider: "deepgram" });
   expect(post).toHaveBeenCalledTimes(1);
 });
 
-it("asks Deepgram when Groq only suspects silence", async () => {
-  fetches(groqHeard(" Thank you.", quiet(0.8, -0.3)), deepgramHeard(""));
-  expect(await (await hear(make())).json()).toEqual({ text: "", silent: true, provider: "deepgram" });
-  fetches(groqHeard(" Thank you.", quiet(0.8, -0.3)), deepgramHeard("Thank you."));
-  expect(await (await hear(make())).json()).toEqual({ text: "Thank you.", provider: "deepgram" });
+it("confirms a Deepgram silence with Groq and otherwise keeps Deepgram first", async () => {
+  const post = fetches(deepgramHeard(""), groqHeard(" Thank you.", quiet(0.98, -1.3)));
+  expect(await (await hear(make())).json()).toEqual({ text: "", silent: true, provider: "groq" });
+  expect(hosts(post)).toEqual(["api.deepgram.com", "api.groq.com"]);
+});
+
+it("falls back to Groq when Deepgram fails or returns a doubtful empty result", async () => {
+  fetches(deepgramHeard(""), groqHeard(" Thank you.", quiet(0.8, -0.3)));
+  expect(await (await hear(make())).json()).toEqual({ text: "", silent: true, provider: "groq" });
+  fetches(deepgramHeard(""), groqHeard("Thank you."));
+  expect(await (await hear(make())).json()).toEqual({ text: "Thank you.", provider: "groq" });
 });
 
 it("does not call a failure silence, or accept garbage", async () => {
-  for (const second of [deepgramHeard(""), deepgramHeard("mumble", 0.1), deepgramHeard("x".repeat(6001)),
-      Response.json({})]) {
-    fetches(groqHeard("la la", [{ text: "la la", compression_ratio: 5 }]), second);
+  for (const first of [deepgramHeard("mumble", 0.1), deepgramHeard("x".repeat(6001)), Response.json({})]) {
+    fetches(first, groqHeard("la la", [{ text: "la la", compression_ratio: 5 }]));
     const reply = await hear(make());
     expect([reply.status, await reply.json()]).toEqual([503, { error: "unavailable" }]);
   }
 });
 
 it("drops silent segments from an otherwise spoken recording", async () => {
-  fetches(groqHeard("Hello. Thank you.", [{ text: "Hello.", no_speech_prob: 0.1, avg_logprob: -0.2 },
+  fetches(deepgramHeard(""), groqHeard("Hello. Thank you.", [{ text: "Hello.", no_speech_prob: 0.1, avg_logprob: -0.2 },
     { text: " Thank you.", no_speech_prob: 0.9, avg_logprob: -1.4 }]));
   expect(await (await hear(make())).json()).toEqual({ text: "Hello.", provider: "groq" });
 });
