@@ -9,6 +9,15 @@ data class SharedBucket(val id: String, val name: String, val role: String)
 data class SharedContribution(val id: String, val kind: String, val author: String, val text: String?, val mediaId: String?)
 data class SharedMember(val subject: String, val name: String, val role: String)
 
+/** What the server says to the shared password. */
+sealed interface DoorAnswer {
+    data object Open : DoorAnswer
+    data object Wrong : DoorAnswer
+    /** The owner has not set a password on the server. */
+    data object Unset : DoorAnswer
+    data class Wait(val seconds: Long) : DoorAnswer
+}
+
 /** Typed operations for the shared service. Callers own retry IDs and drafts. */
 class SharedService(private val backend: SharedTransport) {
     suspend fun buckets(cursor: String? = null): SharedPage<SharedBucket> = page(
@@ -16,6 +25,17 @@ class SharedService(private val backend: SharedTransport) {
     ) { item ->
         val bucket = item.getJSONObject("bucket")
         SharedBucket(bucket.getString("_id"), bucket.getString("name"), item.getString("role"))
+    }
+
+    suspend fun open(password: String): DoorAnswer {
+        val answer = backend.mutation("door:open", JSONObject().put("password", password)) as JSONObject
+        return when (answer.getString("state")) {
+            "open" -> DoorAnswer.Open
+            "wrong" -> DoorAnswer.Wrong
+            "wait" -> DoorAnswer.Wait(answer.getLong("seconds"))
+            "unset" -> DoorAnswer.Unset
+            else -> throw SharedRequestException("service")
+        }
     }
 
     suspend fun createBucket(name: String, operationId: String): String = backend.mutation(

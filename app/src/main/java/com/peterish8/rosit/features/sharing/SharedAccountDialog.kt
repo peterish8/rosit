@@ -73,12 +73,12 @@ fun SharedAccountDialog(onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Shared account") },
+        title = { Text("Google account") },
         text = {
             Column(Modifier.fillMaxWidth()) {
-                Text(if (user == null) "Sign in with Google for shared buckets. Your personal memories stay on this device." else "Signed in as ${user?.email ?: "Google account"}.")
-                if (needsSignIn) Text("Sign in again to refresh your shared buckets and resume uploads.")
-                else if (user != null) Text("Signing out pauses access to shared buckets on this device.")
+                Text(if (user == null) "Sign in with Google to use Rosit online. Your memories stay on this phone." else "Signed in as ${user?.email ?: "Google account"}.")
+                if (needsSignIn) Text("Sign in again to go on.")
+                else if (user != null) Text("Signing out stops what Rosit does online on this phone.")
                 error?.let { Text(it) }
             }
         },

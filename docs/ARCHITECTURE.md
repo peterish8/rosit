@@ -1,0 +1,86 @@
+# How Rosit is built
+
+This describes the 2.x app in `app/`. Version 1.x is in `archive/v1/`. App paths below start at `app/src/main/java/com/peterish8/rosit/`.
+
+## The parts
+
+| Part | Runs on | Does |
+|---|---|---|
+| App | The phone | Everything personal: photos, voice, letters, drafts, lock, backups. Works offline |
+| Convex (`backend/convex/`) | Convex | Checks Google sign-in, the shared password, membership, invitations and shared records |
+| `rosit-private-media` (`backend/worker/index.ts`) | Cloudflare | Moves shared photos and voice in and out of a private Backblaze B2 bucket after asking Convex |
+| `rosit-letters` (`backend/worker/letters.ts`) | Cloudflare | Writes a letter, or turns one recording into words, for a signed-in owner who asked |
+| GitHub Releases | GitHub | Holds the signed APK that Settings installs |
+
+## The app: one stage
+
+The app is one Compose screen that never swaps pages. `v2/App.kt` lays every piece out once. Pieces show, hide and travel.
+
+| File in `v2/` | Holds |
+|---|---|
+| `Motion.kt` | The springs. Every moving number has a place, a speed and a goal. Reduced motion makes values arrive at once |
+| `Stage.kt` | Where everything belongs on each screen, letter gestures, and the photo reel |
+| `World.kt`, `Skies.kt`, `SeaFilm.kt` | Sky, sun, moon, clouds and sea, following the phone's clock |
+| `Layers.kt` | Photos, sheets, the navigation pill and the one white button |
+| `Kit.kt`, `Icons.kt` | Text, taps, `Kid` (a piece that enters and leaves) and icons |
+| `Looking.kt` | Home, Look back, buckets, months, and the letter with its photo view |
+| `Making.kt` | Picking photos, camera, talking, reading and keeping |
+| `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
+| `Flow.kt` | What each button does, and where it goes next |
+| `AppModel.kt` | The route stack, library and settings |
+| `CreateModel.kt` | The memory being made. It is in a draft on disk from the first photo or word |
+
+Routes are strings such as `home`, `days`, `memory/<id>`, `settings`, `opening`. `AppModel.go`, `back`, `tab` and `reset` change them. `Stage` turns the route into the screen name `st.s`; a memory's screen is `letter`.
+
+Read springs and `tick` inside drawing or layout, not in composition, or every frame composes the whole screen again.
+
+**To add a screen:** add its place in `Stage.place`, a page built from `Kid`s, the page's line in `App.kt`, and an entry that calls `a.go`. A plain list page also goes in `LISTS` in `Stage.kt`. Then add it to `ScreensTest`.
+
+## Making a memory
+
+1. Photos are copied into private storage. The draft is saved.
+2. The voice is recorded to a WAV file whose header is refreshed every second, so a crash costs about a second (`Voice.kt`).
+3. Words come from the phone while talking, or from the finished recording (`Hearing.kt`, ML Kit, Android 12 and later).
+4. `LetterJobs.kt` writes the letter outside any screen. After 8 seconds the screen lets go. WorkManager finishes it if Android ends the app.
+5. `LetterWriters.kt` tries the phone's own model, then the online writer if it was allowed (`CloudLetter.kt`), then always a plain letter.
+6. The owner reads it and taps Keep. Only then does the draft become a memory.
+
+`NightCall.kt` is an alarm on the phone that looks like a call. Nobody is on the other end.
+
+## Storage
+
+- Room, version 8: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 2 only added the tables `jobs` and `photo_tints`.
+- Photos and voice are private files (`data/PrivateMediaStore.kt`).
+- Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.
+- `data/PreUpgradeCopy.kt` sets the 1.x database aside once, before 2.x first opens it.
+- Backups are encrypted files (`data/EncryptedBackup.kt`, `BackupArchive.kt`), or rolling copies in a chosen folder (`LibraryFolderBackup.kt`).
+- The PIN is checked in `data/RositPinStore.kt`. It is never logged, exported or backed up.
+
+## Ways in
+
+| Entry | File | Note |
+|---|---|---|
+| App icon, shared photos, `rosit://` links | `MainActivity.kt` | Holds the lock. Links wait until it opens |
+| Quick Camera tile | `QuickActivity.kt`, `QuickCameraTile.kt` | New photos only. The tile's old component name is kept for pinned tiles |
+| Nightly call | `v2/NightCall.kt` | Only a call Rosit placed may start listening |
+| Widget and reminders | `features/keepsakes/KeepsakeReminders.kt` | |
+
+## Shared buckets
+
+1. The small "Private" icon at the bottom of Settings opens `features/sharing/SharedDoor.kt`: Google sign-in, then the password, each time.
+2. `door:open` compares the password with a slow salted hash held in the `SHARED_PASSWORD` variable. Five wrong tries start growing waits.
+3. Every shared function calls `requirePass`, then checks membership. The app hides the feature; the server protects it.
+4. `SharedUploadQueue.kt` uploads in the background. `SharedBackend.kt` turns server answers into plain messages.
+
+Debug builds use the development Convex and media Worker. Release builds get production addresses from the release workflow.
+
+## Updates
+
+`features/updates/AppUpdates.kt` asks GitHub for the latest release when the owner taps. It checks the checksum, package and signer, then opens Android's installer. The release must carry `rosit.apk` and `rosit.apk.sha256`, and its title must contain the version code, such as `rosit 2.0.1 (21)`.
+
+## Tests
+
+- `ScreensTest.kt` draws the real app with Robolectric, moves time forward itself and saves pictures. Its classes are `LookingScreensTest`, `SharingScreensTest`, `RoomsScreensTest`, `MakingScreensTest`, `MotionScreensTest` and `GuardScreensTest`.
+- `LastLightTest.kt` covers plain logic. `DoorTest.kt` covers the shared password's answers. `FakeKeys.kt` stands in for the phone's key store.
+- `backend/tests/` covers membership, uploads, clean-up, the letters Worker and the password.
+- These do not replace a real microphone, camera, sign-in or phone.

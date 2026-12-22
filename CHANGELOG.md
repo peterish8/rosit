@@ -1,6 +1,23 @@
 # Changelog
 
-Notable changes to Rosit are recorded here.
+Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
+
+## 2.0.1 (21), not released yet
+
+- Your voice in the nightly call becomes words. If your phone's speech pack is missing, Rosit offers to get it.
+- Choose how Rosit opens: its own PIN, your phone's lock, or no lock.
+- Check for, download and install updates from the top of Settings.
+- On a memory, swipe down for the photo, up to put it back, and up again for the whole letter.
+- Several photos play as a slow reel until you swipe.
+- Changing Allow screenshots always asks for the Rosit PIN.
+- Repository: 2.x is now the main app, and 1.x is in `archive/v1/`.
+
+## 2.0.0 (20)
+
+- A new app, "Last light": a sky that follows your clock, talking instead of typing, the nightly call, letters, and cards to share.
+- Memories, drafts, buckets and the PIN carry over from 1.3.x.
+
+Versions 1.3.2 to 1.3.9 are described in their [GitHub releases](https://github.com/peterish8/rosit/releases).
 
 ## 1.3.1 candidate
 

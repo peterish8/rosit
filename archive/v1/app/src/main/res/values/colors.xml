@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rosit_canvas">#FFFFF8F0</color>
+    <color name="rosit_icon_background">#FFF5DCE3</color>
+    <color name="rosit_icon_petal">#FFA8324B</color>
+    <color name="rosit_icon_heart">#FFF7E8BB</color>
+</resources>

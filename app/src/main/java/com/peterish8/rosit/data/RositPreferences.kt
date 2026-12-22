@@ -21,6 +21,7 @@ data class RositPreferences(
     val quickCameraShortcut: Boolean = false,
     val useRositPin: Boolean = false,
     val screenshotsAllowed: Boolean = false,
+    val experimentalScrapbook: Boolean = false,
 )
 
 class RositPreferenceStore(private val context: Context) {
@@ -33,6 +34,7 @@ class RositPreferenceStore(private val context: Context) {
         val quickCamera = booleanPreferencesKey("quick_camera_shortcut")
         val useRositPin = booleanPreferencesKey("app_lock_uses_rosit_pin")
         val screenshots = booleanPreferencesKey("allow_screenshots")
+        val experimental = booleanPreferencesKey("experimental_scrapbook")
     }
     private fun decode(p: Preferences) = RositPreferences(
         onboardingStep = p[Keys.onboarding] ?: "welcome",
@@ -43,6 +45,7 @@ class RositPreferenceStore(private val context: Context) {
         quickCameraShortcut = p[Keys.quickCamera] ?: false,
         useRositPin = p[Keys.useRositPin] ?: false,
         screenshotsAllowed = p[Keys.screenshots] ?: false,
+        experimentalScrapbook = p[Keys.experimental] ?: false,
     )
     val preferences: Flow<RositPreferences> = context.rositDataStore.data.map(::decode)
     suspend fun current(): RositPreferences = preferences.first()
@@ -55,6 +58,7 @@ class RositPreferenceStore(private val context: Context) {
         p[Keys.quickCamera] = next.quickCameraShortcut
         p[Keys.useRositPin] = next.useRositPin
         p[Keys.screenshots] = next.screenshotsAllowed
+        p[Keys.experimental] = next.experimentalScrapbook
         if (next.reducedMotionOverride == null) p.remove(Keys.reducedMotion) else p[Keys.reducedMotion] = next.reducedMotionOverride
     }
     suspend fun markFirstReceipt(receipt: SaveReceipt) = update { it.copy(firstSaveReceiptId = receipt.memoryId, onboardingStep = "first_save") }

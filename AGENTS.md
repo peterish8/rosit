@@ -1,41 +1,82 @@
-# rosit project guidance
+# Rosit: guide for every agent
 
-- Follow [the product brief](.planning/PROJECT.md), [the visual specification](DESIGN.md), and [the roadmap](.planning/ROADMAP.md) for the current Android scope.
-- Implement [Dear You](.planning/docs/ONBOARDING.md) as value-first capture. Keep Skip and optional native privacy protection available early. Place personalization after the first durable save or in relevant later contexts.
-- Apply the [15 design principles](.planning/docs/DESIGN_PRINCIPLES.md). Give each screen one clear primary action, keep functional labels direct, and disclose optional details in context.
-- Use the [accessibility rules](.planning/docs/ACCESSIBILITY.md), [motion spec](.planning/docs/MOTION_SPEC.md), and [performance budget](.planning/docs/PERFORMANCE_BUDGET.md). Treat targets as hypotheses until measured on a running build.
-- Run the [25-point UX review](.planning/docs/UX_QUALITY_CHECKLIST.md) for major flows. Record failures and evidence gaps, fix the highest-impact findings first, and distinguish source, automated, emulator, physical-device, and performance evidence.
-- Keep core memory features local-first. See the roadmap for collaboration ideas that require separate product and privacy approval.
+Rosit is a private Android memory scrapbook. You pick a photo and talk; Rosit writes a "Dear Diary" letter and keeps it on the phone. It is a personal gift app with a handful of users, and their memories are on their phones, so losing data is the worst thing a change can do.
 
-## Release and update safety
+This file is the shared source of rules. `CLAUDE.md` imports it.
 
-- When asked for the real app, release, update, APK, or version bump, default to a **production-signed, non-debuggable release** configured with the production Convex and Worker origins. A debug APK, test key, development backend, or locally assembled unsigned APK is not the real release. Never substitute one because it is easier to build.
-- Use the original production signing key via the GitHub Actions release workflow. Verify the APK package, version name and code, certificate SHA-256 against the configured production signer, non-debuggable status, and production service configuration. Do not print secrets. The APK and checksum assets must be named `rosit.apk` and `rosit.apk.sha256`; the release title must include the version code and the `v<version>` tag must identify the actual source revision. Verify the latest-release response and uploaded checksums after publication.
-- Build and inspect a candidate before publication. Run the relevant automated checks and check production backend reachability. Verify Google sign-in, two-account sharing, upload and playback, and the Settings updater on a suitable device whenever available; state explicitly what was not verified. A successful compile does not prove those flows work. Follow [release automation](RELEASE_AUTOMATION.md) and [verification evidence](docs/release/VERIFICATION.md).
-- Never mark a debug/test APK as the latest stable release or present it as a production update. Test APKs need an explicit request, a clearly labeled prerelease, development-service disclosure, and a version that cannot be confused with a production release.
-- Android upgrades require the installed and new APK signing certificates to match. Warn when moving between test and production signers; preserve the library, offer encrypted backup and restore, and never uninstall an existing app or clear its data to make a test pass. Do not claim an updater or migration works until it has been exercised.
-- Version codes must increase relative to existing builds. Check actual remote tags and releases before choosing a version. Release notes must distinguish changes from verified outcomes and known limitations. Never claim sign-in, sync, media, privacy, or performance works solely because code was changed.
+## Read before you change anything
 
-## Product and craft
+1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is built and where each thing lives
+2. [docs/lessons.md](docs/lessons.md): what went wrong before, and the rule from each
+3. [docs/decisions.md](docs/decisions.md): choices that must not be undone by accident
+4. The newest file in [docs/handoffs](docs/handoffs): what is unfinished right now
+5. For screens, [DESIGN.md](DESIGN.md). For the server, [backend/README.md](backend/README.md). For a release, [RELEASE_AUTOMATION.md](RELEASE_AUTOMATION.md) and [docs/release/VERIFICATION.md](docs/release/VERIFICATION.md)
 
-- Keep [Quick Camera](.planning/docs/QUICK_CAMERA.md) camera-first. The shutter stages each photo in the same local draft. Review, optional on-device dictation, and explicit Save produce one memory. Gate the Android Quick Settings tile on its opt-in preference. The tile opens a private, capture-only activity without a Rosit PIN prompt, with up to 20 new photos and a caption. Keep library and existing drafts behind App lock. Preserve Android device unlock when the phone is locked. Do not bind extra permissions or claim a universal hardware-button shortcut.
-- App lock begins locked on a new process and ends an unlocked session on screen-off. Ordinary app switching preserves the unlocked session and current draft. Keep OS unlock protection on Quick Settings launches from the lock screen.
-- Keep the **Allow screenshots** setting independent of App lock. Both directions require the separate Rosit PIN, and the lock screen and PIN dialogs always use secure windows. Preserve the selected unlock method across updates. Never log, back up, or export PIN material.
+## Where things are
 
-- Shared buckets stay behind the server-checked shared password in `backend/convex/door.ts`. Every new shared function calls `requirePass`. Do not name the feature in ordinary screens or release notes, and never put the password or its hash in the app, Git, logs, or chat.
-- Personal memories remain on device unless someone explicitly selects content for sharing. Keep Google sign-in optional and scoped to shared buckets and online letters; do not log tokens, private content, credentials, or sensitive user data. Respect the existing backend approval and separation of development and production.
-- Keep onboarding immersive, uncluttered, and useful: show the app rather than a miniature phone inside the screen, keep Get started, Skip, restore, and optional app lock reachable, and lead to a first real save before personalization. Keep explanatory copy truthful and concise.
-- Use Cherry Letters: warm paper, cherry shades, readable editorial type, and restrained scrapbook details. Prefer compact pill controls where appropriate while keeping at least 48 dp touch targets, system text scaling, focus states, both themes, and legibility. Do not hide functional labels or remove accessibility to make a layout fit.
-- Motion should communicate an action or meaningful transition. Keep controls responsive and motion interruptible; honor reduced motion and use a static equivalent. Confirm a save only after persistence. Avoid perpetual decorative motion, excessive effects, layout shifts, and duplicate feedback.
-- For meaningful UI work, inspect real rendered screens and states at small widths and large text, including errors, loading, empty, and success states. Record emulator, physical-device, TalkBack, reduced-motion, and performance evidence separately; do not present unperformed checks as passed.
-- Preserve unrelated uncommitted files and user data. Avoid AI attribution or co-author bylines in commits, pull requests, issues, and project files. Do not publish or make external changes unless authorized by the user's current task or prior instructions.
+| Path | What it is |
+|---|---|
+| `app/` | The app that ships (2.x, "Last light") |
+| `backend/convex/` | Accounts, shared data and access rules |
+| `backend/worker/` | Two Cloudflare Workers: private media, and online letters |
+| `docs/` | Everything written about the current app |
+| `archive/v1/` | The 1.x app and its documents. Read-only history. Do not build, edit or copy its rules |
+
+## Commands
+
+JDK 17 or 21 and Android SDK 36. From the repository root in PowerShell:
+
+```powershell
+./gradlew.bat testDebugUnitTest --max-workers=3 --console=plain
+./gradlew.bat testReleaseUnitTest lintRelease --max-workers=3 --console=plain
+```
+
+One test: add `--tests "*LookingScreensTest.reel"`. Screen tests save pictures in `build/shots/`; look at them. A cold build takes minutes, so do not give it a short time limit.
+
+From `backend/`: `npm ci`, `npm run typecheck`, `npm test`.
+
+## Data and privacy
+
+- Memories stay on the phone unless the owner chooses to send something. A save is confirmed only after it is stored. Draft first, slow work after.
+- Never uninstall the app or clear its data, not even to make a test pass. Database changes are migrations that only add. Raise the version in `RositDatabase.kt`, commit the new schema file, and test the upgrade.
+- App lock starts locked in a new process and locks when the screen turns off. While it is locked, no memory or draft is loaded. Switching apps keeps the session open.
+- One way to open Rosit at a time: a Rosit PIN, the phone's lock, or none. Changing it needs the lock that is on now. **Allow screenshots** is separate and needs the Rosit PIN in both directions. Lock and PIN screens are always secure windows.
+- The Quick Camera tile takes up to 20 new photos and a caption without a Rosit PIN. It never reads existing memories or drafts, and the phone's own lock still applies.
+- A link or intent may open a screen. It must not start the microphone or camera without a proof Rosit made itself (`NightCall.placed`).
+- Speech and writing happen on the phone first. Downloads start only on a tap. Words go online only if the owner turned that on, and a recording only when they ask for that one. AI is free-tier only, and OpenRouter stays off until its zero data retention is confirmed.
+- Google sign-in is optional. It serves online letters and shared buckets only.
+- Shared buckets sit behind the server-checked password in `backend/convex/door.ts`. Every new shared function calls `requirePass`. Do not name the feature in ordinary screens, the README or release notes.
+- Never put passwords, hashes, keys, tokens, PINs or private content in the app, Git, logs or chat. This repository is public: no personal names or email addresses either.
+
+## Screens
+
+- Last light in [DESIGN.md](DESIGN.md) is the approved design. Match it. Do not reinterpret it.
+- Screens do not replace each other; their pieces travel. Say where a piece belongs in `Stage.kt` and let the springs move it.
+- Touch targets are at least 48 dp. Support large text, screen readers and reduced motion. Look at loading, empty, error and full states.
+- Write short, plain words. Say what happened and what to do next.
+- If something the phone needs is missing, name it and offer to get it.
+
+## Releases
+
+- "The app", "an update" or "a release" means the production-signed build from `.github/workflows/release.yml`. A debug or test build is never published as an update.
+- The signing key and `com.peterish8.rosit` never change. The version code goes up every time. Check the published releases before choosing one.
+- Run the workflow with `publish=false`, test that exact file as an upgrade over the published version, then publish that same file.
+- Deploy server changes before an app that needs them. Published versions must keep working meanwhile, unless a decision says otherwise.
+- Release notes say what changed and what was not tested.
+
+## Working here
+
+- Work on a `codex/` or feature branch and merge through a pull request. No force-push.
+- Leave other people's uncommitted files alone. Do not commit `.revyl`, temporary screenshots or HTML exports.
+- No AI attribution or co-author lines in commits, pull requests or files.
+- Publish, deploy or change outside services only when the owner's current or earlier instructions allow it.
+- On hosted test phones use made-up data and no personal sign-in, and end the session when done.
 
 ## Before you call it done
 
-From the incidents in [docs/lessons.md](docs/lessons.md). Current choices are in [docs/decisions.md](docs/decisions.md); in `rosit-v2`, Last light replaces the Cherry Letters rules above.
-
-- **UI built from an approved prototype:** compare each screen and its motion with the prototype frame by frame before calling it finished.
-- **App lock or screenshot changes in `rosit-v2`:** test with the Rosit PIN, with the phone's lock, and with no PIN set. While app lock is on, making a new PIN never counts as permission. Extend `GuardScreensTest`.
-- **Links and intents to an exported activity:** they may open a screen, but must not start the microphone or camera without a proof Rosit made itself (see `NightCall.placed`).
-- **Before running `release.yml`:** run `testReleaseUnitTest` in `rosit-v2`, not only `testDebugUnitTest`.
-- **Evidence for `rosit-v2`:** cite the `release.yml` run. `android.yml` builds only the root app.
+- Compare finished screens and motion with the approved design, not with your memory of it.
+- After lock or screenshot changes, test with the PIN, with the phone's lock and with no PIN. Extend `GuardScreensTest`.
+- Run `testReleaseUnitTest` as well as `testDebugUnitTest` before starting the release workflow.
+- Wait for the state you need, not for the call that asked for it to return.
+- Say what passed, what failed and what was not checked. A build that compiles proves only that it compiles.
+- Write new mistakes in `docs/lessons.md`, new choices in `docs/decisions.md`, and update `docs/ARCHITECTURE.md` when the structure changes.

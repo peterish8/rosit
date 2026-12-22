@@ -1,0 +1,177 @@
+package com.peterish8.rosit.features.sharing
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/** Authenticated network operations for opt-in shared content. */
+interface SharedTransport {
+    suspend fun query(path: String, args: JSONObject): Any
+    suspend fun mutation(path: String, args: JSONObject): Any
+    suspend fun download(mediaId: String): ByteArray
+}
+
+class SharedRequestException(val reason: String, val requestId: String? = null) : Exception(reason)
+
+internal fun sharedHttpErrorReason(code: String?, status: Int): String = when (code) {
+    "authentication_required" -> "authentication"
+    "media_not_found", "route_not_found" -> "not_found"
+    "invalid_upload", "method_not_allowed" -> "invalid"
+    "upload_conflict" -> "conflict"
+    "storage_unavailable", "completion_pending", "gateway_unavailable" -> "storage"
+    "authorization_unavailable", "invalid_media_record" -> "service"
+    else -> when (status) {
+        401 -> "authentication"
+        403 -> "access"
+        404 -> "not_found"
+        408, 429 -> "network"
+        413 -> "file_too_large"
+        in 400..499 -> "invalid"
+        in 500..599 -> "storage"
+        else -> "service"
+    }
+}
+
+private fun httpFailure(connection: HttpURLConnection, status: Int) = SharedRequestException(
+    sharedHttpErrorReason(connection.getHeaderField("X-Rosit-Error"), status),
+    connection.getHeaderField("X-Rosit-Request-Id"),
+)
+
+/** Safe, actionable copy for known service failures; raw server details stay out of the UI. */
+internal fun sharedErrorMessage(reason: String): String = when (reason) {
+    "not_configured" -> "Shared buckets aren’t enabled in this build. Install the latest app update and try again."
+    "google_sign_in" -> "Google sign-in couldn’t open. Check Google Play services and your internet connection, then try again."
+    "google_cancelled" -> "Google sign-in was canceled. Try again to choose your account."
+    "google_provider" -> "Google sign-in isn’t available on this device. Update Google Play services and try again."
+    "google_no_credential" -> "No Google account was available. Check the accounts on this device and try again."
+    "google_session" -> "Rosit couldn’t save the Google session securely. Try signing in again."
+    "authentication" -> "Your sign-in expired. Sign in again, then retry."
+    "account_changed" -> "This upload belongs to a different Google account. Sign in with the account that selected it."
+    "access" -> "You no longer have access to this bucket. Ask a member for a new invitation."
+    "invitation" -> "That invitation is invalid, expired, or already used. Ask for a new code."
+    "quota" -> "The daily shared upload limit has been reached. Try again after midnight UTC."
+    "expired" -> "This upload reservation expired. Start it again from the saved file on this device."
+    "invalid" -> "This item could not be accepted. Check the selected file or note and try again."
+    "conflict" -> "This action conflicts with a newer change. Refresh the bucket and try again."
+    "file_unavailable" -> "The saved file is missing. Choose it again to restart the upload."
+    "file_too_large" -> "This file is larger than 20 MiB. Choose a smaller file."
+    "network" -> "Couldn’t reach shared buckets. Check your internet connection and retry."
+    "storage" -> "Shared storage is temporarily unavailable. Your local copy is safe; retry shortly."
+    "not_found" -> "That shared item is no longer available. Refresh the bucket."
+    else -> "Shared buckets couldn’t complete that request. Your saved local copy is safe; retry shortly."
+}
+
+class SharedBackend(
+    convexUrl: String,
+    workerUrl: String,
+    private val token: suspend () -> String,
+) : SharedTransport {
+    private val convex = checkedUrl(convexUrl)
+    private val worker = checkedUrl(workerUrl)
+
+    override suspend fun query(path: String, args: JSONObject): Any = call("query", path, args)
+    override suspend fun mutation(path: String, args: JSONObject): Any = call("mutation", path, args)
+
+    /** Fetches media through the membership-checking gateway; never follows redirects. */
+    override suspend fun download(mediaId: String): ByteArray {
+        require(mediaId.matches(Regex("[A-Za-z0-9]{16,128}"))) { "Invalid media ID" }
+        val bearer = token()
+        return withContext(Dispatchers.IO) {
+            val connection = URL("$worker/media/$mediaId").openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "GET"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                connection.setRequestProperty("Authorization", "Bearer $bearer")
+                val status = connection.responseCode
+                if (status !in 200..299) throw httpFailure(connection, status)
+                connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        check(output.size() + count <= MAX_MEDIA_BYTES) { "Shared media is too large" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    /** The caller must persist operationId and the selected bytes until success or cancellation. */
+    suspend fun upload(bucketId: String, mimeType: String, bytes: ByteArray, operationId: String): String {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_MEDIA_BYTES) { "Media must be between 1 byte and 20 MiB" }
+        val digest = withContext(Dispatchers.Default) {
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+        val mediaId = mutation("media:prepare", JSONObject().put("bucketId", bucketId).put("mimeType", mimeType)
+            .put("size", bytes.size).put("sha256", digest).put("operationId", operationId)) as String
+        require(mediaId.matches(Regex("[A-Za-z0-9]{16,128}"))) { "Invalid media ID" }
+        request("$worker/media/$mediaId", "PUT", token(), mimeType, bytes)
+        return mutation("contributions:addMedia", JSONObject().put("mediaId", mediaId).put("operationId", operationId)) as String
+    }
+
+    private suspend fun call(kind: String, path: String, args: JSONObject): Any {
+        require(path.matches(Regex("[A-Za-z0-9_]+:[A-Za-z0-9_]+"))) { "Invalid operation" }
+        val payload = JSONObject().put("path", path).put("args", args).put("format", "json").toString().toByteArray(Charsets.UTF_8)
+        val response = JSONObject(request("$convex/api/$kind", "POST", token(), "application/json", payload).toString(Charsets.UTF_8))
+        if (response.optString("status") != "success") {
+            val message = response.optString("errorData").ifBlank { response.optString("errorMessage") }
+            val reason = when {
+                "Daily shared upload limit reached" in message -> "quota"
+                "Upload expired" in message -> "expired"
+                "Invitation unavailable" in message || "Invalid invitation" in message || "Invite already exists" in message -> "invitation"
+                "Operation ID conflict" in message -> "conflict"
+                "Sign in required" in message -> "authentication"
+                "Access denied" in message -> "access"
+                "Invalid" in message || "Upload incomplete" in message || "Cannot remove owner" in message || "Owner cannot leave" in message -> "invalid"
+                else -> "service"
+            }
+            throw SharedRequestException(reason)
+        }
+        return response.get("value")
+    }
+
+    private suspend fun request(url: String, method: String, bearer: String, type: String, body: ByteArray): ByteArray = withContext(Dispatchers.IO) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setRequestProperty("Authorization", "Bearer $bearer")
+            connection.setRequestProperty("Content-Type", type)
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(body.size)
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            if (status !in 200..299) throw httpFailure(connection, status)
+            connection.inputStream.use { it.readBytes() }
+        } catch (e: SharedRequestException) {
+            throw e
+        } catch (_: IOException) {
+            throw SharedRequestException("network")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    companion object {
+        const val MAX_MEDIA_BYTES = 20 * 1024 * 1024
+        private fun checkedUrl(value: String): String {
+            val url = URL(value)
+            require(url.protocol == "https" && url.userInfo == null && url.query == null && url.ref == null && (url.path.isEmpty() || url.path == "/")) { "Expected HTTPS service origin" }
+            return value.trimEnd('/')
+        }
+    }
+}

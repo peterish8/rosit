@@ -1,5 +1,7 @@
 # Lessons
 
+*Paths were updated on 2026-12-22, when the app moved from `rosit-v2/` to the repository root.*
+
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
 ## 2026-12-22 — Rosit 2.0.1: what went wrong
@@ -8,9 +10,12 @@ Mistakes that happened or nearly shipped, with their cause and fix. Newest first
 *Cause:* Android's speech pack was not on the phone, and the app treated that like "nothing was heard" and never offered to fetch it. *Fix:* `aeba101` reads the finished recording with ML Kit and offers the download. On a hosted Android 14 phone the letter was then written, with two misheard words. *Rule:* when something the phone needs is missing, name it and offer to get it.
 
 **2. The speech download looked finished while Android was still asking.** On that phone a second tap was needed after accepting Google's prompt.
-*Cause:* the download flow ended before the pack was ready. *Fix:* `hear()` in `rosit-v2/app/src/main/java/com/peterish8/rosit/v2/Flow.kt` waits for the ready state. Not yet run on a phone. *Rule:* wait for the state, not for the call to return.
+*Cause:* the download flow ended before the pack was ready. *Fix:* `hear()` in `app/src/main/java/com/peterish8/rosit/v2/Flow.kt` waits for the ready state. Not yet run on a phone. *Rule:* wait for the state, not for the call to return.
 
-**3. The first shared password hash was a single fast SHA-256.** A security check flagged it before it was committed.
+**3. Agents were sent to the wrong app.** The root folder, `DESIGN.md`, the roadmap and "Android checks" all described 1.x after 2.0.0 had shipped.
+*Cause:* 2.x was added in a subfolder and the guides were only patched. *Fix:* 1.x moved to `archive/v1/`, and the guides were written again for 2.x. *Rule:* when one thing replaces another, move the old one out of the way in the same release.
+
+**4. The first shared password hash was a single fast SHA-256.** A security check flagged it before it was committed.
 *Cause:* PBKDF2 support in Convex was assumed to be uncertain and was not looked up. *Fix:* PBKDF2 with 600,000 rounds; Convex's runtime source supports it. *Rule:* use a slow hash for anything a person types as a password.
 
 ## 2026-12-22 — Rosit 2.0.0 (Last light): what went wrong
@@ -19,7 +24,7 @@ Mistakes that happened or nearly shipped, with their cause and fix. Newest first
 *Cause:* the first pass was a Compose interpretation of the design, and it was not compared with the prototype frame by frame. *Fix:* `bfc731f` rebuilt the screens around `Stage.kt` and `Motion.kt`, and strips of the picker motion were checked against the prototype. *Rule:* compare with the approved prototype before calling a screen done.
 
 **2. App lock could be turned off without proving who you are.** With the phone's own lock chosen and no Rosit PIN, Settings asked the person to make a new PIN and then turned the lock off. It was found in review after the merge to `main` and before publication.
-*Cause:* `PrivacyPage` in `rosit-v2/app/src/main/java/com/peterish8/rosit/v2/Rooms.kt` treated making a PIN as permission. The screen tests covered the PIN lock only. *Fix:* `23a1343` asks for the phone's lock first; `GuardScreensTest` covers it. *Rule:* test lock settings with each unlock method, and with no PIN.
+*Cause:* `PrivacyPage` in `app/src/main/java/com/peterish8/rosit/v2/Rooms.kt` treated making a PIN as permission. The screen tests covered the PIN lock only. *Fix:* `23a1343` asks for the phone's lock first; `GuardScreensTest` covers it. *Rule:* test lock settings with each unlock method, and with no PIN.
 
 **3. The fix for item 2 left screenshots outside the written rule.** In 2.0.0, with app lock on and no Rosit PIN, the phone's lock is enough to change Allow screenshots. AGENTS.md says both directions need the separate Rosit PIN.
 *Cause:* one check was used for both settings, and the rule was not reread before release. *Fix:* `PrivacyPage` asks for the Rosit PIN in both directions from 2.0.1 on; `GuardScreensTest` has a test for it.
@@ -31,7 +36,7 @@ Mistakes that happened or nearly shipped, with their cause and fix. Newest first
 *Cause:* the test activity was only declared for debug builds, and only `testDebugUnitTest` had been run. *Fix:* `ScreensTest.kt` registers the activity itself. *Rule:* run `testReleaseUnitTest` before starting the release workflow.
 
 **6. A green "Android checks" run says nothing about the shipping app.** `.github/workflows/android.yml` builds the older root app. Only `release.yml` builds and tests `rosit-v2`.
-*Cause:* the workflow was not extended when `rosit-v2` was added. *Fix:* recorded in `docs/release/VERIFICATION.md`; the workflow is unchanged. *Rule:* cite the release workflow as evidence for `rosit-v2`.
+*Cause:* the workflow was not extended when `rosit-v2` was added. *Fix:* recorded in `docs/release/VERIFICATION.md`; the workflow now builds the app that ships. *Rule:* cite the release workflow as evidence for `rosit-v2`.
 
 **7. One of two in-app updates did not install.** Google Play Protect asked to scan the new APK. The test relaunched Rosit while that prompt was open, and Android then said "App not installed".
 *Cause:* the test did not expect the prompt, which appeared on one run only. What happens after tapping "Scan app" was not tested. *Fix:* the second run installed 2.0.0 without the prompt. Tell people to tap "Scan app".
