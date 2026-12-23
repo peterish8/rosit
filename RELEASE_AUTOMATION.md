@@ -5,13 +5,18 @@ The order matters. Each step protects memories already on people's phones.
 1. **Merge to `main`.** "Android checks" and "Shared backend checks" must pass. Merging publishes nothing.
 2. **Choose the version.** `appVersionCode` and `appVersionName` in `app/build.gradle.kts` must be higher than the [latest release](https://github.com/peterish8/rosit/releases/latest). Otherwise the workflow picks the next number itself.
 3. **Deploy the server first** if the app needs it. Published versions must keep working.
-4. **Build:** `gh workflow run release.yml --ref main -f publish=false`. It lints, tests, builds and signs, then stores `rosit.apk` and `rosit.apk.sha256` as an artifact.
-5. **Check the file:** checksum, package `com.peterish8.rosit`, version, and signer SHA-256 `68d6c0aa366ce74dfa88391486bd945462f791f17398584c94b251748c4b30f2`.
+4. **Build:** `gh workflow run release.yml --ref main -f publish=false`. It lints, tests, builds and signs, then stores three files as an artifact, each with its `.sha256`:
+   - `rosit.apk`: works on every phone. This is the one to share, and the only one 2.1.1 and older know.
+   - `rosit-arm64-v8a.apk`: small, for newer phones.
+   - `rosit-armeabi-v7a.apk`: small, for older phones.
+
+   From 2.2.0 the app picks the small one for its phone. All three belong in every release.
+5. **Check all three files:** checksum, package `com.peterish8.rosit`, version, and signer SHA-256 `68d6c0aa366ce74dfa88391486bd945462f791f17398584c94b251748c4b30f2`.
 6. **Test the upgrade.** Install the published version, add made-up memories, a draft, a bucket and a lock, then install this file over it. Nothing may be missing.
-7. **Publish that same file:**
+7. **Publish those same files,** from the folder that holds only them:
 
    ```powershell
-   gh release create v<version> rosit.apk rosit.apk.sha256 -R peterish8/rosit --target <commit> --title "rosit <version> (<code>)" --notes-file <file> --draft
+   gh release create v<version> (Get-ChildItem rosit*.apk*).FullName -R peterish8/rosit --target <commit> --title "rosit <version> (<code>)" --notes-file <file> --draft
    ```
    ```powershell
    gh release edit v<version> -R peterish8/rosit --draft=false --latest

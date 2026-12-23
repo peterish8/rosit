@@ -2,6 +2,46 @@
 
 Choices someone could undo by accident, with the reason. Newest first. Replace a decision by adding a new one that names it.
 
+## 2026-12-23
+
+### A release is three files, and the phone picks its own
+**Decided:** `rosit.apk` works on every phone and is in every release. Beside it are a small build for 64-bit phones and one for 32-bit phones. From 2.2.0 the app downloads the small one that fits. Code for x86 is left out of all of them.
+**Why:** the owner found 70 MB too much. 2.1.1 and older ask for `rosit.apk` by name, and it is the file to share with someone new.
+**Changes if:** Rosit moves to a store that splits the app itself.
+
+### The nightly call may wake the phone, on the minute
+**Decided:** Rosit asks Android for a full-screen intent and an exact alarm, and the ring goes on until it is answered, put off or 45 seconds old. The app itself is not shown over a locked screen: the phone's lock and Rosit's lock both come first. The notification says Rosit, never the chosen name or photo.
+**Why:** without the first Android 12 and newer refuse the call; without the second it can be minutes late.
+**Changes if:** Rosit goes to a store that allows exact alarms only for alarm clocks.
+
+### Settings is five parts, and an update has its own page
+**Decided:** a tap makes a part larger where it is, one at a time. A tap on Updates looks for a new Rosit; if there is one, the sheet grows into a page with every line of its release notes and one big button. Nothing is downloaded before that button.
+**Why:** the owner found fifteen rows cluttered, and wants to read what changed first.
+
+### One sea film, coloured by the hour
+**Decided:** `sea.mp4` and the still `sea.webp` are the sea at dusk. Their colours are changed on the phone for the hour, with numbers measured from the four films it replaced. `toneAt` in `World.kt` then shifts sky and sea a little all day, and a test compares every half hour with the one before. Light lies on the water in broken strips, not one smooth glow.
+**Why:** four films of the same waves were 13 MB, and only one could play, so the sea stood still whenever the light was between two of them.
+**Changes if:** a different sea is filmed for some hour.
+
+### The nightly call looks and works like a phone call
+**Decided:** the moon is the caller. A photo chosen in Settings is laid into it, 60% photo and 40% moon; without one it is the plain moon. The name is Rosit until another is typed in Settings. Both stand with the time and the last spoken lines below it, a round Mute, and a round red button to hang up. The photo is a small copy on this phone. Photo and name are not in backups and not in the ringing notification, which anyone can see on a locked phone.
+**Why:** the owner asked for a real call with their own photo.
+**Changes if:** the owner wants the photo on the lock screen too.
+
+### The same words can be told in four ways, and nothing said is lost
+**Decided:** a diary, a text, just the facts, or the exact words. It is asked once, and can be switched on the page before keeping. On a kept memory, three dots beside the voice open the same choice. There it is only a preview until "Keep it this way", which has Undo. What was said is stored apart and never changes.
+**Why:** the owner wanted to compare and keep whichever they like. A letter written by hand must not vanish because of a tap.
+**Supersedes:** the three styles named below.
+
+### Home's sentence goes through every memory, and no AI writes it
+**Decided:** swiped left or right, the sentence tells of the next older or newer memory, with its photo and its voice bar. The time in it is worked out on the phone. The rest is the title, which was written once when the memory was kept.
+**Why:** writing a line for every memory every day would cost money and send words out for nothing new.
+**Changes if:** the owner wants a separate line per memory. It would then be written once, with the letter, never daily.
+
+### After the photo, Rosit asks: talk or write
+**Decided:** Done leads to two buttons. Write opens the page with the keyboard and never touches the microphone. The nightly call does not ask; it is a call.
+**Why:** some people would rather type.
+
 ## 2026-12-22
 
 ### Books are separate from memories

@@ -34,6 +34,18 @@ The app is one place at the hour it is now: a sky, a sun or moon, slow clouds an
 - Every held or swiped action also has a tap, or a named action for screen readers.
 - With several photos, each comes slowly closer for 5.5 seconds and fades into the next, in both views. A sideways swipe takes over. After 15 seconds without a touch it goes on from that photo.
 
+## Talking, and telling it again
+
+- A call looks like a call: the caller where the moon was, name, time, Mute and a red button to hang up. The Answer button itself turns red.
+- While someone talks, the last two lines are bright and older ones step back. At the end every word is there again.
+- After Done, Talk and Write stand side by side. The one chosen grows into the next screen's button.
+- Three dots beside a kept voice: the voice slides away to the left and the ways to tell it come in. A soft light passes over the waiting words, then runs along each line and leaves the new ones behind. The exact words just fade in.
+
+## Swiping
+
+- What is under a finger follows it, slow at the start and the end, and heavier past the last stop. Let go, it goes a little too far, once, and settles. Never more than that.
+- Home's sentence leaves the way it was pushed and the next one comes in from the other side. The rows below do not move.
+
 ## Words on screen
 
 Short, plain and kind. "Your voice is safe. Try again." No error codes and no technical names.

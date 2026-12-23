@@ -9,20 +9,27 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.peterish8.rosit.MainActivity
 import com.peterish8.rosit.R
+import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** When tonight's (or tomorrow's) call falls, inside the chosen window. Pure, so it can be tested. */
 fun nextCall(now: LocalDateTime, from: Int, until: Int, skipToday: Boolean, pick: (Int) -> Int): LocalDateTime {
@@ -46,7 +53,6 @@ object NightCall {
     private const val NOTE = 7001
     private const val RING = "com.peterish8.rosit.v2.RING"
     const val AGAIN = "com.peterish8.rosit.v2.AGAIN"
-    const val MISSED = "com.peterish8.rosit.v2.MISSED"
 
     fun set(context: Context, nightly: Boolean, from: Int, until: Int) {
         V2Store.update(context) { it.copy(nightly = nightly, from = from, until = until, again = false) }
@@ -76,6 +82,9 @@ object NightCall {
         arm(context, at)
     }
 
+    private const val RANG = "rang"
+    /** A call nobody took is over. Rosit opened much later must not still show it ringing. */
+    fun over(intent: Intent, now: Long = System.currentTimeMillis()) = intent.getLongExtra(RANG, 0L).let { it > 0 && now - it > 5 * 60_000 }
     private const val PROOF = "proof"
     private fun proofs(context: Context) = context.getSharedPreferences("night_call", Context.MODE_PRIVATE)
     /** True once for the Answer button of the last call. The activity is open to other apps, so the link alone is not enough. */
@@ -95,8 +104,10 @@ object NightCall {
         else -> null
     }
 
-    // An ordinary alarm that also works while the phone sleeps. Android may ring it a few minutes late.
-    private fun arm(context: Context, at: Long) = alarms(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring(context))
+    // On the minute, also while the phone sleeps. Only where the owner took that right away may Android ring it a few minutes late.
+    private fun arm(context: Context, at: Long) = alarms(context).run {
+        if (Build.VERSION.SDK_INT < 31 || canScheduleExactAlarms()) setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring(context)) else setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring(context))
+    }
     private fun alarms(context: Context) = context.getSystemService(AlarmManager::class.java)
     private fun ring(context: Context) = PendingIntent.getBroadcast(context, 1, Intent(context, NightCallReceiver::class.java).setAction(RING), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
@@ -110,15 +121,16 @@ object NightCall {
             enableVibration(true); vibrationPattern = longArrayOf(0, 500, 300, 500, 1_400, 500, 300, 500)
         })
         val proof = java.util.UUID.randomUUID().toString(); proofs(context).edit().putString(PROOF, proof).apply()
-        val face = PendingIntent.getActivity(context, 2, open(context, "ring"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val face = PendingIntent.getActivity(context, 2, open(context, "ring").putExtra(RANG, System.currentTimeMillis()), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val answer = PendingIntent.getActivity(context, 3, open(context).putExtra(PROOF, proof), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val again = PendingIntent.getBroadcast(context, 4, Intent(context, NightCallReceiver::class.java).setAction(AGAIN), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ph_heart).setContentTitle("How was today?").setContentText("Your nightly call")
             .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX).setSound(sound)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setTimeoutAfter(45_000)
-            .setContentIntent(face)
+            // Without this Android 12 and newer refuse the call and stop the app. It also wakes a locked phone.
+            .setContentIntent(face).setFullScreenIntent(face, true)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(Person.Builder().setName("Rosit").setImportant(true).build(), again, answer))
-        try { NotificationManagerCompat.from(context).notify(NOTE, note.build()) } catch (_: SecurityException) { }
+        try { NotificationManagerCompat.from(context).notify(NOTE, note.build().apply { flags = flags or android.app.Notification.FLAG_INSISTENT }) } catch (_: SecurityException) { }
     }
 
     /** "ring" shows the incoming call, "call" goes straight to talking. */
@@ -131,6 +143,26 @@ object NightCall {
         val at = Instant.ofEpochMilli(p.callAt).atZone(ZoneId.systemDefault()).toLocalDateTime()
         return (if (at.toLocalDate() == now.toLocalDate()) "Tonight at " else "Tomorrow at ") + clock(at.hour * 60 + at.minute)
     }
+}
+
+/** The owner's photo for the call. A small square copy that stays on this phone; the one it came from is not touched. */
+object CallPhoto {
+    private fun file(context: Context, at: Long) = File(context.filesDir, "call-photo/$at.jpg")
+    suspend fun read(context: Context, at: Long): ImageBitmap? = if (at == 0L) null else withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file(context, at).path)?.asImageBitmap() }
+    /** False when that photo could not be opened. The one before it then stays. */
+    suspend fun choose(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val copy = File.createTempFile("call", null, context.cacheDir); val at = System.currentTimeMillis(); val made = file(context, at)
+        try {
+            checkNotNull(context.contentResolver.openInputStream(uri)).use { from -> copy.outputStream().use(from::copyTo) }
+            // Faces are mostly in the upper part of a tall photo.
+            val all = decodePhoto(copy); val side = minOf(all.width, all.height)
+            val square = Bitmap.createScaledBitmap(Bitmap.createBitmap(all, (all.width - side) / 2, (all.height - side) / 3, side, side), 512, 512, true)
+            made.parentFile?.mkdirs(); check(made.outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) })
+            use(context, at); true
+        } catch (_: Exception) { made.delete(); false } finally { copy.delete() }
+    }
+    /** 0 brings the moon back. */
+    fun use(context: Context, at: Long) { V2Store.update(context) { it.copy(callPhoto = at) }; file(context, at).let { keep -> keep.parentFile?.listFiles()?.filter { it != keep }?.forEach(File::delete) } }
 }
 
 class NightCallReceiver : BroadcastReceiver() {

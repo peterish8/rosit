@@ -10,6 +10,21 @@ import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 
 class LastLightTest {
+    @Test fun whoWasThere() { assertEquals("Meera" to null,company(listOf("Meera"))); assertEquals("Meera" to "Arun",company(listOf("Meera","Arun"))); assertEquals("Meera" to "3 others",company(listOf("Meera","Arun","Divya","Kabir"))) }
+    @Test fun timeInTheSentence() {
+        val now=java.time.LocalDate.of(2026,12,23)
+        for((then,said) in listOf(now to "Today",now.minusDays(1) to "Yesterday",now.minusDays(4) to "4 days ago",now.minusDays(7) to "A week ago today",now.minusDays(23) to "3 weeks ago",now.minusMonths(1) to "A month ago today",
+            now.minusMonths(3) to "3 months ago today",now.minusDays(100) to "100 days ago today",now.minusMonths(6) to "6 months ago today",now.minusMonths(6).minusDays(2) to "6 months ago",now.minusMonths(9) to "9 months ago today",
+            now.minusDays(200) to "200 days ago today",now.minusYears(1) to "A year ago today",now.minusMonths(13).minusDays(3) to "A year and a month ago",now.minusMonths(18) to "A year and 6 months ago today",now.minusDays(1000) to "1000 days ago today",now.minusYears(3) to "3 years ago today",now.minusMonths(30) to "2 and a half years ago today",now.minusMonths(27) to "2 years ago")) assertEquals("$then",said,agoText(then,now))
+    }
+    @Test fun everyWayOfTellingIt() {
+        val said="um we had chai near the station and then it rained, so we waited"
+        assertEquals(said, plainLetter(said, EXACT).body)
+        assertEquals("Dear Diary, we had chai near the station and then it rained, so we waited.", plainLetter(said, 0).body)
+        assertEquals("we had chai near the station and then it rained, so we waited", plainLetter(said, 1).body)
+        assertEquals("We had chai near the station. It rained. We waited.", plainLetter(said, 2).body)
+        assertEquals("", plainLetter("", 2).body)
+    }
     @Test fun lightFollowsTheHour() {
         assertEquals(1f,lightAt(23f,500f,52f).night)
         assertEquals(0f,lightAt(8f,500f,52f).night)

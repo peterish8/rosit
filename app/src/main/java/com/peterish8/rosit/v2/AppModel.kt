@@ -154,6 +154,8 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             val years = ChronoUnit.YEARS.between(it.day, today).toInt()
             return Look(it, if (years <= 1) "A year ago today" else "$years years ago today", true)
         }
+        // No year is round today: 100 days, then half a year and the other round months, then weeks.
+        open.mapNotNull { byId[it.id] }.filter { round(it.day, today) > 0 }.maxWithOrNull(compareBy<Mem> { round(it.day, today) }.thenBy { it.photos.size })?.let { return Look(it, agoText(it.day, today), true) }
         val old = open.mapNotNull { byId[it.id] }.filter { ChronoUnit.DAYS.between(it.day, today) >= 7 }
         val pick = old.getOrNull(Math.floorMod(today.toEpochDay(), maxOf(1, old.size).toLong()).toInt()) ?: return null
         return Look(pick, agoText(pick.day, today), false)
@@ -188,6 +190,14 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             favorite = r.favorite, personIds = r.people.map { it.id }.toSet(), tagIds = r.tags.map { it.id }.toSet()))
         done()
         say("Saved")
+    }
+    /** The same memory in other words. What was said and the P.S. stay as they are, and the letter before it can come back. */
+    fun retell(m: Mem, letter: String, done: () -> Unit) = change("It was not changed. The letter is as it was.") {
+        val r = m.record
+        suspend fun put(body: String?, story: String?) = repo.editMemory(MemoryDraft(id = r.id, title = r.title, body = body, story = story, transcript = r.transcript, eventDate = r.eventDate,
+            favorite = r.favorite, personIds = r.people.map { it.id }.toSet(), tagIds = r.tags.map { it.id }.toSet()))
+        put(null, withPs(letter, m.ps)); done()
+        say("Kept this way", "Undo") { change("It was not changed back.") { put(r.body, r.story); say("Back as it was") } }
     }
     /** Only the day changes. The time of day stays, unless that would be later than now. */
     fun redate(m: Mem, to: LocalDate) = change("The day was not changed.") {
@@ -264,11 +274,19 @@ fun letterOf(m: MemoryRecord): String = listOfNotNull(m.body, m.story).filter(St
 fun day(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
 fun part(hour: Int) = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..20 -> "evening"; else -> "night" }
 
+/** How round the time since [then] is today; 0 is not at all. */
+fun round(then: LocalDate, today: LocalDate): Int {
+    val days = ChronoUnit.DAYS.between(then, today); val months = ChronoUnit.MONTHS.between(then, today)
+    return when { days <= 0 -> 0; days % 100 == 0L && (days <= 300 || days % 500 == 0L) -> 4; then.plusMonths(months) != today || months == 0L -> if (days in setOf(7L, 14L, 21L)) 1 else 0; months % 12 == 0L -> 5; months >= 24 -> if (months % 6 == 0L) 2 else 0; months % 3 == 0L || months == 1L -> 3; else -> 2 }
+}
+/** The time since then the way a person would say it: 100 days, 3 weeks, 6 months, a year and 2 months. "Today" when it is that long to the day. */
 fun agoText(then: LocalDate, today: LocalDate): String {
     val days = ChronoUnit.DAYS.between(then, today)
     val months = ChronoUnit.MONTHS.between(then, today)
     fun few(n: Long, unit: String) = if (n == 1L) "A $unit ago" else "$n ${unit}s ago"
-    return when { months >= 12 -> few(months / 12, "year"); months >= 1 -> few(months, "month"); days >= 7 -> few(days / 7, "week"); days <= 0 -> "Today"; days == 1L -> "Yesterday"; else -> "$days days ago" }
+    val round = round(then, today); if (round == 4) return "$days days ago today"
+    val said = when { months in 13..23 -> "A year and ${if (months == 13L) "a month" else "${months - 12} months"} ago"; months % 12 >= 6 && months >= 24 -> "${months / 12} and a half years ago"; months >= 12 -> few(months / 12, "year"); months >= 1 -> few(months, "month"); days >= 7 -> few(days / 7, "week"); days <= 0 -> "Today"; days == 1L -> "Yesterday"; else -> "$days days ago" }
+    return if (round > 0) "$said today" else said
 }
 
 /** "Today, 9:40 pm" near now, the weekday within a week, the full date after that. */

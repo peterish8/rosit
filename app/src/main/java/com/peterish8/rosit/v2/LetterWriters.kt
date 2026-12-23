@@ -23,6 +23,7 @@ object LetterWriters {
     @Volatile var inFront: List<LetterWriter> = listOf(PhoneModel)
 
     suspend fun write(said: String, voice: Int, fallback: LetterWriter? = null): Letter {
+        if (voice == EXACT) return plainLetter(said, voice)
         for (writer in inFront + listOfNotNull(fallback)) {
             val letter = try { writer.write(said, voice) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             // The first line again, or a whole sentence, is not a title. The letter itself is still good.

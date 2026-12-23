@@ -38,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -71,17 +73,27 @@ private fun open(f: Flow) { f.st.reveal = false; f.a.go("books") }
 /* ---------- beside the bar ---------- */
 /** How far the bar steps aside for the round button. */
 internal const val ASIDE = 36f
+/** Where the bar is after a pull of [way] from [from]: slow, quick, slow, and heavier the further it goes past an end. */
+internal fun pulled(from: Float, way: Float): Float {
+    val at = (if (from < .5f) way else 1 + way)
+    if (at < 0) return -.12f * (1 - kotlin.math.exp(at * 1.6f)); if (at > 1) return 1 + .12f * (1 - kotlin.math.exp((1 - at) * 1.6f))
+    return at * at * (3 - 2 * at)
+}
 /** The bar follows the finger to the left, and the button for books comes out beside it. Off, nothing here exists. */
 @Composable internal fun Modifier.shelfDrag(st: Stage, open: () -> Unit): Modifier = if (!st.prefs.books) this else pointerInput(st) {
-    fun end(on: Boolean) { st.reveal = on; st.m.to("bk", if (on) 1f else 0f, 9f, .86f) }
-    var from = 0f
-    detectHorizontalDragGestures({ from = st.m["bk"] }, { val now = st.m["bk"]; end(if (now > from) now > .3f else now > .7f) }, { end(st.reveal) }) { c, by -> if (st.m.spring("nav").goal > 0) { c.consume(); st.m.jump("bk", (st.m["bk"] - by / density / 70).coerceIn(0f, 1f)) } }
+    // The finger moves a target, eased in and out along an S with a soft stop past each end. Letting go hands its speed to the spring.
+    val speed = VelocityTracker(); var from = 0f; var way = 0f
+    fun end(on: Boolean, push: Float = 0f) { st.reveal = on; st.m.fling("bk", if (on) 1f else 0f, 8f, .46f, if (on) push.coerceIn(3f, 4.4f) else push.coerceIn(-4.4f, -2.6f)) }
+    detectHorizontalDragGestures({ from = st.m["bk"].coerceIn(0f, 1f); way = 0f; speed.resetTracking() }, {
+        val push = speed.calculateVelocity().x / 1000; val now = st.m["bk"]
+        end(if (push > 2f) true else if (push < -2f) false else if (now > from) now > .3f else now > .7f, push)
+    }, { end(st.reveal) }) { c, by -> if (st.m.spring("nav").goal > 0) { c.consume(); way -= by / density / 90; speed.addPosition(c.uptimeMillis, Offset(way * 1000, 0f)); st.m.jump("bk", pulled(from, way)) } }
 }.semantics { customActions = listOf(CustomAccessibilityAction("Open Books") { open(); true }) }
 
 @Composable fun ShelfButton(f: Flow) {
     val st = f.st; val m = st.m; if (!m.seen { m["bk"] > .01f }) return
     val on = m.seen { m["bk"] > .6f && m.spring("nav").goal > 0 }
-    Tap("Books", { open(f) }, Modifier.graphicsLayer { m.tick; val u = m["bk"].coerceIn(0f, 1.1f) * m["nav"].coerceIn(0f, 1f); translationX = (285 + (1 - u) * 26) * density; translationY = (754 + st.dy) * density; alpha = ((u - .15f) / .7f).coerceIn(0f, 1f); scaleX = .7f + .3f * u; scaleY = scaleX }.box(60f, 60f), give = false, enabled = on) {
+    Tap("Books", { open(f) }, Modifier.graphicsLayer { m.tick; val u = m["bk"].coerceIn(0f, 1.4f) * m["nav"].coerceIn(0f, 1f); translationX = (285 + (1 - u) * 26) * density; translationY = (754 + st.dy) * density; alpha = ((u - .15f) / .7f).coerceIn(0f, 1f); scaleX = .7f + .3f * u; scaleY = scaleX }.box(60f, 60f), give = false, enabled = on) {
         Box(Modifier.fillMaxSize().drawBehind { drawCircle(Color(60, 42, 58, 150)); drawCircle(Color.White.copy(alpha = .13f), size.minDimension / 2 - density / 2, style = Stroke(density)) }, Alignment.Center) { Glyph(Icon.Book, 26f) }
     }
 }
@@ -90,7 +102,8 @@ internal const val ASIDE = 36f
 @Composable fun BookPages(f: Flow, save: (() -> Unit) -> Unit) {
     val st = f.st; val a = f.a; val k = a.shelf; val context = LocalContext.current; val sense = Sense.of(context)
     val top = 206f; val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
-    Kid(st, "shelf-top", 0, on = { it.s == "books" }) { Round(Icon.Back, "Back", 16f) { a.back() }; T("Books", 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
+    Kid(st, "shelf-top", 0, on = { it.s == "books" }) { Round(Icon.Back, "Back", 16f) { a.back() }; T("Books", 24f, 48f, Modifier.at(80f, 50f).width(230.dp), track = -.02f, lines = 1, most = 1.1f) }
+    Kid(st, "shelf-meaning", 0, on = { it.s == "books" && k.books.isNotEmpty() }) { Round(Icon.Meaning, "Search by meaning, ${Meaning.on(context).tier?.title ?: "off"}", 326f) { a.go("meaning") } }
     Kid(st, "shelf-field", 1, Modifier.at(36f, 140f).box(318f, 52f), on = { it.s == "books" && k.books.isNotEmpty() }) { Row(Modifier.fillMaxSize().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         // While it looks, the glass breathes. Nothing else moves.
         Box(Modifier.graphicsLayer { if (k.looking && !st.still) { st.m.beat; alpha = .62f + .38f * wave(st.m.t, 5.0) } }) { Glyph(Icon.Search, 20f, NIGHT_META) }
@@ -105,7 +118,6 @@ internal const val ASIDE = 36f
                     Column(Modifier.padding(top = 142.dp).fillMaxWidth()) { T(b.title, 15f, 19f, lines = 2, most = 1.15f); if (!b.row.kept) T("Not finished", 14f, 18f, weight = 500, color = Color(0xFFFFC98A), lines = 1, most = 1.1f) } } }
             }
             if (k.query.isBlank()) Column(Modifier.padding(horizontal = 36.dp)) {
-                if (k.books.isNotEmpty()) Entry("Search by meaning", Meaning.on(context).tier?.title ?: "Off") { a.go("meaning") }
                 k.binned.forEach { b -> Entry("Put back ${b.title}", daysLeft(b.row.trashedAt ?: 0, V2Store.binSince(context)).let { if (it == 1) "1 day left" else "$it days left" }, arrow = false) { k.restore(b) } }
             }
             Box(Modifier.height((130 + st.foot).dp))

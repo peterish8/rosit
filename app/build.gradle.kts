@@ -8,8 +8,8 @@ plugins {
 
 // The release keeps the old app's id, so Android installs it over the old app and the library stays.
 // Its version code must stay above every published build (2.1.0 is 23).
-val appVersionCode = providers.gradleProperty("appVersionCode").orElse("24").get().toInt()
-val appVersionName = providers.gradleProperty("appVersionName").orElse("2.1.1").get()
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("25").get().toInt()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("2.2.0").get()
 val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).orElse("860094116041-uofjhmji8vndnhdvv4s29rd2k0pq95sn.apps.googleusercontent.com").get()
 val sharedConvexUrl = providers.gradleProperty("sharedConvexUrl").orElse(providers.environmentVariable("SHARED_CONVEX_URL")).orElse("").get()
 val sharedWorkerUrl = providers.gradleProperty("sharedWorkerUrl").orElse(providers.environmentVariable("SHARED_WORKER_URL")).orElse("").get()
@@ -79,6 +79,8 @@ android {
             providers.gradleProperty("rosit.photos").orNull?.let { photos -> it.systemProperty("rosit.photos", photos) }
         }
     }
+    // A release is three files: one for new phones, one for old phones, and one for every phone, to share and for 2.1.1 and older.
+    splits { abi { isEnable = providers.gradleProperty("perPhone").isPresent; reset(); include("arm64-v8a", "armeabi-v7a"); isUniversalApk = true } }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
         // The search engine is large. Packed, the update stays small enough to download.
@@ -87,6 +89,9 @@ android {
         jniLibs.excludes += "lib/x86/libonnxruntime*.so"
     }
 }
+
+// Phones only. The other two kinds are for emulators, which run these as well, and were a third of the download.
+androidComponents { onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.addAll("lib/x86/**", "lib/x86_64/**") } }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 room { schemaDirectory("$projectDir/schemas") }

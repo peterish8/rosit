@@ -74,6 +74,7 @@ private val FILLER = Regex("""(?i)(?<![\p{L}'])(?:um+|uh+|erm|hmm+|you know|i me
  * start with a capital, and nothing is invented.
  */
 fun plainLetter(said: String, voice: Int): Letter {
+    if (voice == EXACT) return Letter(ownTitle(said), said.trim())
     var text = said.replace(FILLER, "").replace(Regex("\\s+"), " ").trim()
     text = text.replace(Regex("""(?i)^(okay|ok|so|like|well)\b[, ]*((so|like|well)\b[, ]*)?"""), "").trim().ifEmpty { said.trim() }
     text = Regex("""(^|[.!?]\s+)(\p{Ll})""").replace(text) { it.groupValues[1] + it.groupValues[2].uppercase() }
@@ -85,6 +86,9 @@ fun plainLetter(said: String, voice: Int): Letter {
         val keep = first == "I" || first.startsWith("I'") || first.startsWith("I’") || first.drop(1).any(Char::isUpperCase) || first !in COMMON
         text = "Dear Diary, " + if (keep) text else text.replaceFirstChar(Char::lowercase)
     }
+    // A text to a friend has no full stop at the end; facts come one at a time.
+    if (voice == 1) text = text.trimEnd('.').let { t -> val first = t.substringBefore(' '); if (first in COMMON) t.replaceFirstChar(Char::lowercase) else t }
+    if (voice == 2) text = text.split(Regex("""(?i),?\s+(?:and then|and so|so then|but then|then)\s+|,\s+(?:and|so|but)\s+""")).joinToString(". ") { it.trim().trimEnd('.', ',').replaceFirstChar(Char::uppercase) } + if (text.isEmpty() || text.last() in "!?…") "" else "."
     return Letter(title, text)
 }
 

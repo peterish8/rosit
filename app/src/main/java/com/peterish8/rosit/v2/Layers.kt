@@ -18,7 +18,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -282,10 +284,10 @@ fun Modifier.spot(m: Motion, x: () -> Float, y: () -> Float, w: () -> Float, h: 
 
 private val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i * .6f) * 11)).roundToInt().toFloat() }
 @Composable fun PlayerBar(st: Stage, tape: Tape) {
-    if (!st.m.seen { st.m["po"] > .01f || st.m.spring("po").goal > 0f }) return
-    val on = st.m.seen { st.m.spring("po").goal > 0f }
+    if (!st.m.seen { (st.m["po"] > .01f || st.m.spring("po").goal > 0f) && st.m["tl"] < .985f }) return
+    val on = st.m.seen { st.m.spring("po").goal > 0f } && !st.tale.open
     val swell = remember { FloatArray(28) { 1f } }
-    Row(Modifier.graphicsLayer { st.m.tick; translationX = 24 * density; translationY = (st.m["pl"] + 170 * st.m["vw"]) * density; alpha = st.m["po"].coerceIn(0f, 1f) }.size(342.dp, 60.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.graphicsLayer { st.m.tick; val away = st.m["tl"]; translationX = (24 - 370 * away) * density; translationY = (st.m["pl"] + 170 * st.m["vw"]) * density; alpha = (st.m["po"] * (1 - away * .8f)).coerceIn(0f, 1f) }.size(342.dp, 60.dp), verticalAlignment = Alignment.CenterVertically) {
         Tap(if (tape.playing) "Pause" else "Play your voice", { tape.toggle() }, Modifier.size(60.dp), fill = Color.White, enabled = on && !st.view) { Glyph(if (tape.playing) Icon.Pause else Icon.Play, 28f, WHITE_INK) }
         Canvas(Modifier.offset(16.dp).size(266.dp, 44.dp)) {
             if (tape.playing) st.m.beat
@@ -319,6 +321,8 @@ private val BARRED = setOf("home", "all", "days", "buckets", "bucket", "month")
     Box(Modifier.spot(m, { m["bx"] - ASIDE * m["bk"] }, { m["by"] }, { max(2f, m["bw"]) }, { max(2f, m["bh"]) }).then(if (st.s in BARRED) Modifier.shelfDrag(st, books) else Modifier).graphicsLayer { m.tick; if (st.s == "ring") m.beat; alpha = m["bo"].coerceIn(0f, 1f); val s = 1 + st.live * .05f * st.beat; scaleX = s; scaleY = s }) {
         val on = m.seen { m.spring("bo").goal > .5f } && enabled && st.s.isNotEmpty()
         Tap(name, onClick, Modifier.fillMaxSize(), RoundedCornerShape(50), Color.White, give = false, enabled = on) {
+            // Answered, the same button turns red: now it hangs up.
+            Box(Modifier.fillMaxSize().drawBehind { m.tick; val red = m["cut"].coerceIn(0f, 1f); if (red > .01f) drawRect(Color(0xFFE5484D), alpha = red) })
             for ((id, shown, what) in labels) key(id) {
                 val here = shown(st); val s = m.spring("lab$id")
                 androidx.compose.runtime.SideEffect { m.to(s, if (here) 1f else 0f, if (here) 9f else 16f, 1f, if (here) .12f else 0f) }
@@ -333,13 +337,25 @@ private val BARRED = setOf("home", "all", "days", "buckets", "bucket", "month")
     val m = st.m
     if (!m.seen { m["ho"] > .02f || m.spring("ho").goal > 0f }) return
     val on = m.seen { m.spring("ho").goal > 0 }
+    // Before talking it is the other choice, Write; it then draws in to become Pause.
+    var pen by remember { mutableStateOf(false) }; androidx.compose.runtime.SideEffect { if (st.s == "how") pen = true else if (st.hold) pen = false }
+    val write = st.s == "how" || pen && !st.hold
+    // On a call it is the mute button of any phone: round, and white while nobody is heard.
+    if (st.c.state.call) return Box(Modifier.spot(m, { 75f }, { 660 + st.dy + (1 - m["ho"]) * 14 }, { 76f }, { 76f }).graphicsLayer { m.tick; alpha = m["ho"].coerceIn(0f, 1f) }) {
+        Tap(if (st.hold) "Unmute" else "Mute", onClick, Modifier.fillMaxSize(), enabled = on) {
+            Box(Modifier.fillMaxSize().drawBehind { m.tick; drawRect(lerp(Color(58, 68, 112, 224), Color.White, m["hz"].coerceIn(0f, 1f))) }, Alignment.Center) {
+                Glyph(Icon.Mic, 32f, modifier = Modifier.graphicsLayer { m.tick; alpha = (1 - m["hz"]).coerceIn(0f, 1f) })
+                Glyph(Icon.Mute, 32f, NIGHT_INK, Modifier.graphicsLayer { m.tick; alpha = m["hz"].coerceIn(0f, 1f) })
+            }
+        }
+    }
     Box(Modifier.spot(m, { 24f }, { 744 + st.dy + (1 - m["ho"]) * 14 }, { 64 + 104 * m["hz"] }, { 64f }).graphicsLayer { m.tick; alpha = m["ho"].coerceIn(0f, 1f) }) {
-        Tap(if (st.hold) "Resume talking" else "Pause and think", onClick, Modifier.fillMaxSize(), RoundedCornerShape(32.dp), enabled = on) {
+        Tap(if (st.s == "how") "Write" else if (st.hold) "Resume talking" else "Pause and think", onClick, Modifier.fillMaxSize(), RoundedCornerShape(32.dp), enabled = on) {
             // Frosted: the colour the sea has just here, without blurring it again on every frame.
             Box(Modifier.fillMaxSize().drawBehind { m.tick; drawRect(lerp(Color(100, 42, 24, 224), Color(24, 30, 62, 224), m["night"].coerceIn(0f, 1f))); drawRoundRect(Color.White.copy(alpha = .18f), Offset(density / 2, density / 2), Size(size.width - density, size.height - density), CornerRadius(31.5f * density), Stroke(density)) }, Alignment.Center) {
                 Glyph(Icon.Pause, 28f, modifier = Modifier.graphicsLayer { m.tick; val z = m["hz"]; alpha = (1 - z * 2.2f).coerceIn(0f, 1f); scaleX = 1 - .4f * z; scaleY = scaleX })
                 Row(Modifier.layout { measurable, c -> val p = measurable.measure(Constraints()); layout(min(p.width, c.maxWidth), p.height) { p.place((min(p.width, c.maxWidth) - p.width) / 2, 0) } }.graphicsLayer { m.tick; alpha = ((m["hz"] - .4f) * 1.9f).coerceIn(0f, 1f) }, verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Icon.Mic, 24f); T("Resume", 19f, 26f, Modifier.offset(10.dp), lines = 1, most = 1.15f)
+                    Glyph(if (write) Icon.Pen else Icon.Mic, 24f); T(if (write) "Write" else "Resume", 19f, 26f, Modifier.offset(10.dp), lines = 1, most = 1.15f)
                 }
             }
         }

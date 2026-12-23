@@ -27,10 +27,13 @@ object Icon {
     val Close by lazy { line("Close", "m6 6 12 12M18 6 6 18") }
     val Back by lazy { line("Back", "m14.5 5-7 7 7 7") }
     val Search by lazy { line("Search", "M4.5 11.0a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0z M16 16l4 4") }
+    /** Looking for what is close: a lens with a small heart of light in it. */
+    val Meaning by lazy { line("Meaning", "M4.5 11.0a6.5 6.5 0 1 0 13.0 0a6.5 6.5 0 1 0 -13.0 0z M16 16l4 4 M11 7.800c.4 2 1.200 2.800 3.200 3.200c-2 .4-2.800 1.200-3.200 3.200c-.4-2-1.200-2.800-3.200-3.200c2-.4 2.800-1.200 3.200-3.200z") }
     val Cog by lazy { line("Cog", "M4 8h9M18 8h2M4 16h2M11 16h9 M13.0 8.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0z M6.0 16.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0z") }
     val Play by lazy { line("Play", "M8.5 5.8v12.4l9.5-6.2z", true) }
     val Pause by lazy { line("Pause", "M9 6v12M15 6v12") }
     val Mic by lazy { line("Mic", "M12.0 3.5h0.0a3.0 3.0 0 0 1 3.0 3.0v5.0a3.0 3.0 0 0 1 -3.0 3.0h-0.0a3.0 3.0 0 0 1 -3.0 -3.0v-5.0a3.0 3.0 0 0 1 3.0 -3.0z M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.8") }
+    val Mute by lazy { line("Mute", "M12.0 3.5h0.0a3.0 3.0 0 0 1 3.0 3.0v5.0a3.0 3.0 0 0 1 -3.0 3.0h-0.0a3.0 3.0 0 0 1 -3.0 -3.0v-5.0a3.0 3.0 0 0 1 3.0 -3.0z M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.8 M4.5 4l15 16") }
     val Camera by lazy { line("Camera", "M4 9a2 2 0 0 1 2-2h2l1.5-2h5L16 7h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z M8.5 13.0a3.5 3.5 0 1 0 7.0 0a3.5 3.5 0 1 0 -7.0 0z") }
     val Check by lazy { line("Check", "m5.5 12.5 4.3 4.2 8.7-9.2") }
     val Flip by lazy { line("Flip", "M4.5 12a7.5 7.5 0 0 1 13-5l2 2M19.5 4.5V9H15M19.5 12a7.5 7.5 0 0 1-13 5l-2-2M4.5 19.5V15H9") }

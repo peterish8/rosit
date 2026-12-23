@@ -4,6 +4,21 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-23: a still sea, a missing photo and a call that never rang (2.2.0)
+
+**0. The nightly call never rang on Android 12 and newer.** At its time the app stopped with "CallStyle notifications must be for a foreground service or use a fullScreenIntent". Nobody saw it, and the record only said "not verified". *Fix:* a full-screen intent, an exact alarm, and a sound that goes on. *Rule:* anything that happens by itself is made to happen on a real Android at least once before it ships. "Not verified" next to a main feature is work, not a note.
+
+**1. The sea stood still on some screens, even at full movement.** The film played only when the light was wholly dawn, noon, dusk or night. *Fix:* one film that takes any colour. *Rule:* check what a screen shows between two states, not only at them.
+
+**2. The caller's photo was sometimes missing.** It was a layer of its own above the moon and was not always drawn; a first fix passed twice and failed in the full run. *Fix:* the moon draws it. *Rule:* what must move with something is drawn with it, and a test that passes alone has to pass in the full run too.
+
+## 2026-12-23: the nightly call stopped at the ear
+
+**1. The call went off by itself while someone was talking.** Held to the ear, nobody touches the screen, so after the phone's normal timeout it slept. Rosit then paused the recording and locked, as it should when a screen goes off.
+*Cause:* nothing kept the screen on while Rosit listened, and nothing turned it off against the ear. A cheek could also press Hang up. *Fix:* `Listening` in `App.kt` keeps the screen on while a microphone is open and holds Android's proximity lock during a call. Android does not count that as switched off, so nothing locks or stops. *Rule:* test anything that listens for longer than the screen timeout.
+
+**2. The test phone hid it.** It was set never to turn its screen off, so every earlier call test passed. *Rule:* give a test phone the settings a real one has, at least for long tasks.
+
 ## 2026-12-22: calendar box, buckets and Home wall (2.0.2)
 
 **1. Two quick bucket taps could undo each other.** A test failed once and passed the next time. The second tap worked from the buckets the screen still showed, not from what was stored, so it put a memory back in a bucket it had just left.

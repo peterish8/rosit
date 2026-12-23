@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.os.Build
+import android.os.PowerManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -46,8 +47,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.RositPinStore
 import com.peterish8.rosit.data.RositPreferences
@@ -83,15 +87,16 @@ import kotlin.math.min
  * The whole app: one sky, one stage. Screens never replace each other, their pieces travel.
  * [frames] is off in tests, which move time forward themselves.
  */
-@Composable fun Rosit(st: Stage, prefs: V2Prefs, settings: RositPreferences, still: Boolean, gate: Gate? = null, incoming: Intent? = null, consumed: () -> Unit = {}, quick: Boolean = false, leave: () -> Unit = {}, frames: Boolean = true) {
+@Composable fun Rosit(st: Stage, prefs: V2Prefs, settings: RositPreferences, still: Boolean, gate: Gate? = null, incoming: Intent? = null, consumed: () -> Unit = {}, quick: Boolean = false, leave: () -> Unit = {}, frames: Boolean = true, news: Updates? = null) {
     val a = st.a; val c = st.c; val m = st.m; val context = LocalContext.current; val scope = rememberCoroutineScope()
     st.prefs = prefs.copy(movement = if (st.s == "settings") st.prefs.movement else prefs.movement); st.still = still; m.calm = still
     st.keypad = gate?.withPin ?: true
     val locked = gate?.locked == true
-    val f = remember(st) { Flow(st, context, scope, quick, leave) }; val updates = remember { Updates(scope) }
+    val f = remember(st) { Flow(st, context, scope, quick, leave) }; val updates = news ?: remember { Updates(scope) }
     val tape = remember { Tape { a.say("This recording could not be played") } }
     DisposableEffect(Unit) { onDispose { tape.stop() } }
     LaunchedEffect(st, prefs.pins) { st.pins = prefs.pins }
+    LaunchedEffect(st, prefs.callPhoto, locked) { st.caller = if (locked) null else CallPhoto.read(context, prefs.callPhoto) }
     if (frames) LaunchedEffect(st) {
         var last = withFrameNanos { it }
         while (true) { withFrameNanos { st.step(((it - last) / 1e9f).coerceIn(0f, .05f)); last = it }; if (st.still && m.resting) delay(40) }
@@ -119,7 +124,7 @@ import kotlin.math.min
             uri?.scheme != "rosit" -> Unit
             uri.host == "keepsakes" -> a.tab("days")
             uri.host == "draft" -> { a.reset("drafts") }
-            uri.host == "ring" -> f.ring()
+            uri.host == "ring" -> if (!NightCall.over(incoming)) f.ring()
             // Only the call Rosit itself placed may start listening; the same link from anywhere else just rings.
             uri.host == "call" -> if (NightCall.placed(context, incoming)) { a.reset("ring"); f.answer() } else f.ring()
         } }
@@ -134,8 +139,9 @@ import kotlin.math.min
     LaunchedEffect(c.state.adding, c.origin.size) { f.settle() }
     if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
-    LaunchedEffect(st.s, st.last, a.library) { tape.load(when (st.s) { "home" -> a.library.look?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
-    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.sure || st.adding != null || st.selecting)) { f.back() }
+    LaunchedEffect(today) { st.say = null }
+    LaunchedEffect(st.s, st.last, st.say, a.library) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
+    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.tale.open || st.sure || st.adding != null || st.selecting)) { f.back() }
 
     /* ---------- the lock ---------- */
     val pad = remember(st) { Pad(scope, st, { V2Store.now(context).pinLength }, { RositPinStore(context).verify(it) }) { pin -> V2Store.update(context) { it.copy(pinLength = pin.length) }; enter(st, gateOf) } }
@@ -155,31 +161,31 @@ import kotlin.math.min
         st.density = k; SideEffect { st.size(h / k - foot, foot) }
         CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still) {
             Placer(st, locked); Decode(st)
-            World(st)
+            World(st); Listening(st)
             Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st)) {
                 SheetLayer(st); DayRing(st)
-                PlayerBar(st, tape)
+                PlayerBar(st, tape); TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() } == true, tape, f::tellAgain, f::tell)
                 PhotoLayer(st)
                 val e = held(st.s == "letter" || st.s == "share", st.open)
                 NameLayer(st, e?.letter.orEmpty(), e?.at?.format(day("EEEE d MMMM")).orEmpty())
                 if (!quick) {
                     Home(f, today); Wall(f); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
-                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
+                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; UpdatePage(f, updates); ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {
                         PadPage(st, pad, if (st.dawn) "Good to see you" else pad.say ?: "Enter your PIN", { it.s == "lock" && !it.dawn && it.keypad }, "lock")
                         Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: "Rosit is locked", 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }
                     }
                 }
                 CamPage(f); ReadPage(f)
-                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) ShelfButton(f); PauseButton(st) { f.pause() }
+                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) ShelfButton(f); PauseButton(st) { if (st.s == "how") f.type() else f.pause() }
                 val n = st.chosen.size; val call = c.state.call
-                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (n == 0) "Pick a photo first" else if (n == 1) "Talk about this one" else "Talk about these $n"
+                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (n == 0) "Pick a photo first" else if (n == 1) "Done" else "Done, $n photos"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
-                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else "Keep it"; "file" -> "Done"; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
-                BigButton(st, name, !(st.s == "pick" && n == 0 && !call) && !(st.s == "read" && c.state.saving) && !st.sent, {
-                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "file" -> a.back(); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
-                }, books, remember(pick, add) { labels(st, c, pick, add) })
+                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "how" -> "Talk"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else "Keep it"; "file" -> "Done"; "update" -> updates.button; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
+                BigButton(st, name, !(st.s == "pick" && n == 0 && !call) && !(st.s == "read" && (c.state.saving || st.tale.busy)) && !(st.s == "update" && updates.busy) && !st.sent, {
+                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "how" -> f.talk(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "file" -> a.back(); "update" -> updates.press(context); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
+                }, books, remember(pick, add, updates.button) { labels(st, c, pick, add, updates.button) })
                 Ripples(st)
                 NoteBar(st)
                 SurePage(f)
@@ -196,23 +202,39 @@ private fun enter(st: Stage, gate: Gate?) {
     st.m.later(.25) { st.dawn = true }; st.m.later(2.1) { gate.opened() }
 }
 
+/**
+ * While someone talks nobody touches the screen, and a screen that goes dark by itself would lock Rosit and stop the recording.
+ * So it stays on while Rosit listens. On a call it goes dark against the ear, as on any phone; Android does not count that as switched off.
+ */
+@Composable private fun Listening(st: Stage) {
+    val c = st.c; val view = LocalView.current; val context = LocalContext.current
+    val hears = c.state.recording && !c.state.held || st.a.shelf.talking != null
+    DisposableEffect(view, hears) { view.keepScreenOn = hears; onDispose { view.keepScreenOn = false } }
+    if (st.s == "call" && c.state.recording) LifecycleStartEffect(Unit) {
+        val power = context.getSystemService(PowerManager::class.java); val near = PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
+        val ear = if (power.isWakeLockLevelSupported(near)) power.newWakeLock(near, "rosit:call").apply { setReferenceCounted(false); acquire(3 * 60 * 60 * 1000L) } else null
+        // After hanging up it stays dark until the phone has left the ear.
+        onStopOrDispose { if (ear?.isHeld == true) ear.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
+    }
+}
+
 /** Reads what the places depend on, and sets the springs going when any of it changes. Nothing else on screen is composed again for it. */
 @Composable private fun Placer(st: Stage, locked: Boolean) {
     st.wants(); val route = st.a.route
     SideEffect { if (st.locked && !locked) st.dawn = false; st.locked = locked; val first = !st.m.knows("hr"); st.route(route); st.place(first) }
 }
 
-private fun labels(st: Stage, c: CreateModel, pick: String, add: String): List<Triple<String, (Stage) -> Boolean, @Composable () -> Unit>> {
+private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update: String): List<Triple<String, (Stage) -> Boolean, @Composable () -> Unit>> {
     fun on(vararg names: String): (Stage) -> Boolean { val set = names.toSet(); return { it.s in set } }
     @Composable fun Say(text: String) = T(text, 19f, 26f, color = WHITE_INK, lines = 1, most = 1.1f)
     @Composable fun Timed(text: String, ink: Color) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { val sec by remember { derivedStateOf { c.seconds.toInt() } }; Say(text); T("${sec / 60}:${"%02d".format(sec % 60)}", 19f, 26f, weight = 500, color = ink, lines = 1, tabular = true, most = 1.1f) }
     @Composable fun With(icon: androidx.compose.ui.graphics.vector.ImageVector, size: Float, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, size, WHITE_INK); Say(text) }
     return listOf(
         Triple("plus", on("home", "all", "days", "buckets", "bucket", "month", "books")) { Glyph(Icon.Plus, 28f, WHITE_INK) },
-        Triple("pick", on("pick")) { Say(pick) }, Triple("add", on("add")) { Say(add) },
+        Triple("pick", on("pick")) { Say(pick) }, Triple("add", on("add")) { Say(add) }, Triple("how", on("how")) { With(Icon.Mic, 24f, "Talk") },
         Triple("calltime", on("calltime")) { With(Icon.Phone, 24f, "Ring me now") }, Triple("ring", on("ring")) { Glyph(Icon.Phone, 36f, WHITE_INK) },
-        Triple("call", on("call")) { Timed("Hang up", Color(0xFF4D5672)) }, Triple("talk", on("talk")) { Timed("Done", Color(0xFF6B4A60)) },
-        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else "Keep it") }, Triple("edit", on("edit", "bucketedit")) { Say("Save") }, Triple("bookedit", on("bookedit")) { Say(if (st.a.shelf.making?.row?.kept == true) "Save" else "Keep it") }, Triple("newbucket", on("bucketnew")) { Say("Make this bucket") }, Triple("filed", { s: Stage -> s.s == "file" && s.also }) { Say("Done") }, Triple("lock", on("lock")) { Say("Unlock") },
+        Triple("call", on("call")) { Glyph(Icon.Phone, 34f, modifier = Modifier.graphicsLayer { rotationZ = 135f }) }, Triple("talk", on("talk")) { Timed("Done", Color(0xFF6B4A60)) },
+        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else "Keep it") }, Triple("edit", on("edit", "bucketedit")) { Say("Save") }, Triple("bookedit", on("bookedit")) { Say(if (st.a.shelf.making?.row?.kept == true) "Save" else "Keep it") }, Triple("newbucket", on("bucketnew")) { Say("Make this bucket") }, Triple("update", on("update")) { Say(update) }, Triple("filed", { s: Stage -> s.s == "file" && s.also }) { Say("Done") }, Triple("lock", on("lock")) { Say("Unlock") },
         Triple("share", { s: Stage -> s.s == "share" && !s.sent && !s.solo }) { With(Icon.Share, 22f, "Share") }, Triple("sent", { s: Stage -> s.s == "share" && s.sent }) { Glyph(Icon.Check, 28f, WHITE_INK) })
 }
 

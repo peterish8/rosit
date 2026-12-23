@@ -87,6 +87,8 @@ import kotlin.math.sign
 
 private val SMALL = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
 fun number(n: Int) = SMALL.getOrNull(n) ?: "$n"
+/** Who was there, by name. Rosit does not know if they are family, friends or strangers, so past two it only counts the others. */
+internal fun company(names: List<String>): Pair<String, String?> = names.first() to when (names.size) { 1 -> null; 2 -> names[1]; else -> "${names.size - 1} others" }
 private fun count(n: Int) = if (n == 1) "1 memory" else "$n memories"
 private fun String.short(n: Int) = if (length <= n) this else take(n).substringBeforeLast(' ').trimEnd(',', '.', ' ') + "…"
 private val LIFT = Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 1f), 8f)
@@ -107,15 +109,20 @@ private const val PILL = "photo"
     Kid(st, "h-pins", 1, on = { on(it) && it.pinned().isNotEmpty() }) {
         held(top.isNotEmpty(), top).forEachIndexed { n, m -> Tap("Pinned: ${m.title}", { a.go("memory/${m.id}") }, Modifier.at(st.pinAt(n), 102f).box(52f, 52f), RoundedCornerShape(18.dp), hold = { f.pin(m) }, holdLabel = "Take it off the top") { } }
     }
-    Kid(st, "h-say", 2, Modifier.at(24f, sayTop).width(346.dp), on = on) {
-        val look = lib.look; val k = min(LocalText.current, 1.08f)
+    Kid(st, "h-none", 3, Modifier.at(24f, if (top.isEmpty()) 352f else 388f).width(342.dp), on = { on(it) && it.say != null && it.saying()?.memory?.voice == null }) { T("No voice with this one.", 17f, 24f, color = DIM, lines = 1, most = 1.15f) }
+    // Swiped left or right it goes through every memory, one sentence at a time.
+    Kid(st, "h-say", 2, Modifier.at(0f, sayTop).box(390f, 212f).pointerInput(st) {
+        val speed = VelocityTracker(); var way = 0f
+        detectHorizontalDragGestures({ way = 0f; speed.resetTracking() }, { st.sayEnd(speed.calculateVelocity().x) }, { st.sayEnd(0f) }) { c, by -> c.consume(); way += by / density; speed.addPosition(c.uptimeMillis, Offset(way, 0f)); st.sayDrag(by / density) }
+    }, on = on) {
+        val look = st.saying(); val k = min(LocalText.current, 1.08f)
         val text = AnnotatedString.Builder().apply {
             fun dim(s: String) { pushStyle(SpanStyle(DIM)); append(s); pop() }
             val m = look?.memory
             when {
                 m != null -> {
-                    val who = m.record.people.map { it.name }.take(2)
-                    if (who.isEmpty()) dim("${look.since}, ") else { dim("${look.since}, you and "); append(who.joinToString(" and ")); append(" ") }
+                    val who = m.record.people.map { it.name }
+                    if (who.isEmpty()) dim("${look.since}, ") else company(who).let { (first, last) -> dim("${look.since}, you${if (last == null) " and " else ", "}"); append(first); if (last != null) { dim(" and "); append(last) }; append(" ") }
                     if (who.isNotEmpty()) { appendInlineContent(PILL, "photo"); append(" ") }
                     append(m.title.short(if (who.isEmpty()) 44 else 34)); if (who.isEmpty()) { append(" "); appendInlineContent(PILL, "photo") }
                     dim(m.buckets.firstOrNull()?.let { " in ${it.name.short(16)}." } ?: if (m.title.last() in ".!?…") "" else ".")
@@ -128,9 +135,9 @@ private const val PILL = "photo"
         }.toAnnotatedString()
         SideEffect { if (look == null) st.pill = null }
         val open = look?.memory
-        BasicText(text, (if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = LocalLive.current, onLongClickLabel = if (open.id in st.pins) "Take it off the top" else "Pin to the top of Home", onLongClick = { f.pin(open) }) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) contentDescription = "${look.since}. ${open.title}" },
+        androidx.compose.runtime.key(open?.id) { BasicText(text, Modifier.padding(start = 24.dp).width(346.dp).graphicsLayer { st.m.tick; if (st.s == "home") { val x = st.m["dx"]; translationX = x * density; alpha = (1 - abs(x) / 130f).coerceIn(0f, 1f) } }.then(if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = LocalLive.current, onLongClickLabel = if (open.id in st.pins) "Take it off the top" else "Pin to the top of Home", onLongClick = { f.pin(open) }) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) { contentDescription = "${look.since}. ${open.title}"; if (lib.memories.size > 1) customActions = listOf(CustomAccessibilityAction("An older memory") { st.sayNext(1); true }, CustomAccessibilityAction("A newer memory") { st.sayNext(-1); true }) } },
             style(35f * k, 43f * k, track = -.025f), onTextLayout = { l -> l.placeholderRects.firstOrNull()?.let { r -> val d = st.density; st.pill = Pose(24 + r.left / d, r.top / d + (r.height / d - 36) / 2, 58f, 36f, 18f) } }, maxLines = 5,
-            inlineContent = mapOf(PILL to InlineTextContent(Placeholder(58.sp, 40.sp, PlaceholderVerticalAlign.TextCenter)) { }))
+            inlineContent = mapOf(PILL to InlineTextContent(Placeholder(58.sp, 40.sp, PlaceholderVerticalAlign.TextCenter)) { })) }
     }
     Kid(st, "h-retry", 3, Modifier.at(24f, 340f), on = { on(it) && it.lib.problem != null }) { Pill("Try again") { a.reload() } }
     Kid(st, "h-lately", 3, Modifier.at(24f, 454f).box(350f, 44f), on = on) {
@@ -180,7 +187,7 @@ private fun Modifier.falls(st: Stage, x: Float, y: Float): Modifier { val at = F
     val st = f.st; val a = f.a; val on = { s: Stage -> s.s == "all" }; val all = held(st.s == "all", a.library.memories)
     Kid(st, "a-all", 1, Modifier.box(390f, st.h + st.foot), on = on) {
         Box(Modifier.fillMaxSize().graphicsLayer { st.m.tick; translationY = st.m["hd"] * .5f * density }.verticalScroll(st.scroll("all"))) { Box(Modifier.width(390.dp).height(max(st.h, st.wallEnd() + 110).dp)) {
-            T(quiet("Everything you kept.\n*${count(all.size)}.*"), 32f, 39f, Modifier.at(24f, 112f).width(342.dp), track = -.025f, lines = 2, most = 1.05f)
+            T(quiet("Everything you kept.\n*${count(all.size)}.*"), 26f, 32f, Modifier.at(76f, 42f).width(290.dp), track = -.025f, align = TextAlign.End, lines = 2, most = 1.05f)
             val wall = st.wall()
             all.forEachIndexed { j, m -> val p = wall.getOrNull(j) ?: return@forEachIndexed; if (!st.near(p[1])) return@forEachIndexed; val kept = m.id in st.pins
                 Tap("${m.title}, ${whenText(m.at)}" + if (kept) ", pinned" else "", { a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(26.dp), hold = { f.pin(m) }, holdLabel = if (kept) "Take it off the top" else "Pin to the top of Home") {
@@ -375,9 +382,13 @@ internal val GLASS = Color(30, 20, 40, 87)
     val mem = st.open; val meta = remember(mem) { mem?.let(::metaText).orEmpty() }
     val gone = st.s == "letter" && mem == null && a.library.loaded
     Kid(st, "l-page", 2, Modifier.fillMaxSize(), true, on) {
-        val text = if (mem == null) "" else if (mem.letter == mem.title) "" else mem.letter; val k = min(LocalText.current, 1.6f); val line = 29f * k
+        val tale = st.tale; val told = tale.preview; val text = if (mem == null) "" else told ?: if (mem.letter == mem.title) "" else mem.letter; val k = min(LocalText.current, 1.6f); val line = 29f * k
         val measurer = rememberTextMeasurer(4); val unit = remember { Density(1f, 1f) }
         val made = remember(text, k) { measurer.measure(text, style(19f * k, line, 500), constraints = Constraints(maxWidth = 342), density = unit) }
+        val was = remember(tale.before, k) { measurer.measure(tale.before, style(19f * k, line, 500), constraints = Constraints(maxWidth = 342), density = unit) }
+        // Kept: the library has it now, so there is nothing left to preview.
+        LaunchedEffect(mem?.letter, tale.open) { if (!tale.open && tale.preview != null && tale.preview == mem?.letter) tale.preview = null }
+        LaunchedEffect(st.s, mem?.id) { if (st.s != "letter") tale.clear() }
         val under = remember(meta, k) { measurer.measure(meta, style(16f * k, 24f * k, 600, Color.White.copy(alpha = .82f)), constraints = Constraints(maxWidth = 342), density = unit) }
         val dots = remember(k) { measurer.measure("…", style(19f * k, line, 500), density = unit) }
         val fits = max(1, ((178f + st.dy - st.ly + if (st.dy > 0) st.dy - st.ly else 0f) / line).toInt()); val long = made.lineCount > fits + 1; val shown = if (long) fits else made.lineCount
@@ -398,7 +409,7 @@ internal val GLASS = Color(30, 20, 40, 87)
             val r = if (mem?.photos?.isEmpty() == true) 1f else st.read / 290f; val first = r.coerceAtMost(1f); val hint = max(0f, 1 - first * 7); val e = ((first - .13f) / .42f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
             val y = base - first * (290 + st.ly) - max(0f, st.read - 290)
             scale(density, density, Offset.Zero) { translate(24f, y) {
-                if (!long) drawText(made) else {
+                if (tale.moving && st.s == "letter") retelling(tale, m, was, made, if (st.read > 60) 99 else fits) else if (!long) drawText(made) else {
                     val end = made.getLineTop(shown - 1)
                     clipRect(-24f, 0f, 366f, end) { drawText(made) }
                     clipRect(-24f, end, cut, end + line) { drawText(made) }
@@ -415,7 +426,11 @@ internal val GLASS = Color(30, 20, 40, 87)
     val fade = Modifier.graphicsLayer { m.tick; m.beat; alpha = max(0f, 1 - m["sc"] * 7) }
     Kid(st, "l-all", 3, Modifier.at(16f, 632f + st.ly), true, on = { on(it) && it.long }) { Tap(null, { st.glide(290f) }, fade.height(48.dp), RoundedCornerShape(24.dp), give = false) { Row(Modifier.padding(start = 8.dp, end = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Glyph(Icon.Up, 22f, modifier = Modifier.graphicsLayer { m.beat; translationY = -3 * st.live.coerceAtMost(1f) * max(0f, wave(m.t, 2.1)) * density }); T("Read it all", 17f, 24f, most = 1.15f) } } }
-    Kid(st, "l-meta", 4, Modifier.at(24f, 682f + st.dy).width(342.dp), true, on = { on(it) && !(it.long && it.dy < -50) }) { Box(if (st.opens) fade else Modifier) { T(meta, 16f, 24f, color = Color.White.copy(alpha = .82f), lines = 2, most = 1.15f) } }
+    Kid(st, "l-meta", 4, Modifier.at(24f, 682f + st.dy).width(342.dp), true, on = { on(it) && !(it.long && it.dy < -50) && !it.tale.open }) { Box(if (st.opens) fade else Modifier) { T(meta, 16f, 24f, color = Color.White.copy(alpha = .82f), lines = 2, most = 1.15f) } }
+    Kid(st, "l-told", 1, Modifier.at(24f, 684f + st.dy).width(342.dp), on = { on(it) && it.tale.open && !it.view && (it.tale.busy || it.tale.preview != null && it.tale.preview != it.open?.letter) }) {
+        if (st.tale.busy) T("Writing it again…", 16f, 48f, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, color = Color.White.copy(alpha = .82f), lines = 1, most = 1.2f)
+        else Tap(null, { f.keepTold() }, Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp), Color.White, enabled = !st.tale.moving) { T("Keep it this way", 17f, 24f, Modifier.padding(horizontal = 20.dp), color = WHITE_INK, lines = 1, most = 1.2f) }
+    }
     Kid(st, "l-gone", 2, Modifier.at(24f, 320f).width(342.dp), on = { gone }) { T(quiet("This memory is not here any more. *It may be in the bin.*"), 28f, 36f, track = -.02f) }
 
     Kid(st, "l-photo", 0, Modifier.fillMaxSize(), on = { on(it) && it.view }) { if (st.view) Viewer(st) }
