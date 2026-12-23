@@ -288,8 +288,9 @@ class MakingScreensTest : Screens() {
     /** The caller can have any name. Without one it is Rosit. */
     @Test fun aNewRositHasThePage() {
         val news = Updates(kotlinx.coroutines.MainScope()); val notes = "## New\n\n" + (1..14).joinToString("\n") { "- Change number $it, said in one plain sentence that needs two lines." }
-        open(news = news); go("settings"); run(2.0); rule.runOnUiThread { news.offer = com.peterish8.rosit.features.updates.Upgrade("9.0.0", 900, "https://example.invalid/rosit.apk", null, 26_000_000, null, notes) }; run(.3)
+        open(news = news); go("settings"); run(2.0); rule.runOnUiThread { news.offer = com.peterish8.rosit.features.updates.Upgrade("9.0.0", 900, "https://example.invalid/rosit-arm64-v8a.apk", null, 26_000_000, null, notes) }; run(.3)
         tap("Updates", .25); shot("update-0"); run(1.5); assertEquals("update", st.a.route); shot("update-1")
+        assertTrue(rule.onAllNodes(hasText("made for this phone", substring = true)).fetchSemanticsNodes().isNotEmpty())
         assertTrue("Every change is there", rule.onAllNodes(hasText("Change number 14,", substring = true)).fetchSemanticsNodes().isNotEmpty())
         // Without its checksum nothing is fetched, and the page says so.
         tap("Download", .5); wait { news.line != null }; run(.3); shot("update-2"); assertFalse(news.busy)
