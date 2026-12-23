@@ -35,8 +35,9 @@ class KeepsakeWidgetTest {
         return v
     }
     @Test fun theSkyOfEveryHour() {
+        val before = V2Store.now(app)
         try { for (hour in listOf(0, 5, 7, 9, 12, 16, 18, 19, 21)) { V2Store.update(app) { it.copy(light = -1, hour = hour.toFloat()) }; shown(330, 150, "widget-%02d".format(hour)) } }
-        finally { V2Store.update(app) { it.copy(light = 0) } }
+        finally { V2Store.update(app) { before } }
     }
     @Test fun everySize() {
         for ((w, h) in listOf(110 to 50, 160 to 70, 250 to 110, 390 to 320)) {

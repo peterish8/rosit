@@ -136,6 +136,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         if (uris.isEmpty()) return
         val room = MOST_PHOTOS - st.chosen.size; val fresh = uris.map { Shot(it.toString(), it) }.filter { n -> st.roll.none { it.key == n.key } }
         st.roll = fresh + st.roll; st.chosen = st.chosen + uris.map(Uri::toString).filter { it !in st.chosen }.take(maxOf(0, room))
+        if (room > 0) st.feel(Touch.Land)
         if (uris.size > room) a.say("One memory holds $MOST_PHOTOS photos")
     }
     /** Hands the chosen photos to the draft, in the order they were picked, and takes out what was let go. */

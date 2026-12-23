@@ -29,15 +29,18 @@ class KeepsakeWidgetProvider : AppWidgetProvider() {
 
     companion object {
         /** After Rosit was open its light may be another one. Costs nothing when no widget is placed. */
-        fun refresh(context: Context) {
+        @Synchronized fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             manager.getAppWidgetIds(ComponentName(context, KeepsakeWidgetProvider::class.java)).forEach { manager.updateAppWidget(it, views(context, manager.getAppWidgetOptions(it))) }
         }
 
+        /** One for a phone held upright and one for a phone on its side; the launcher picks. */
         internal fun views(context: Context, options: Bundle?): RemoteViews {
-            // Upright, a widget is as wide as its smallest width and as tall as its largest height.
-            val wide = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)?.takeIf { it > 0 } ?: 300
-            val tall = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)?.takeIf { it > 0 } ?: 130
+            fun size(key: String, other: Int) = options?.getInt(key)?.takeIf { it > 0 } ?: other
+            val wide = size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 300); val tall = size(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 130)
+            return RemoteViews(one(context, size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wide), size(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, tall)), one(context, wide, tall))
+        }
+        private fun one(context: Context, wide: Int, tall: Int): RemoteViews {
             val unit = context.resources.displayMetrics.density; val k = min(unit, 800f / maxOf(wide, tall))
             val round = if (Build.VERSION.SDK_INT >= 31) context.resources.getDimension(android.R.dimen.system_app_widget_background_radius) / unit else 24f
             val pad = (((tall - 48) / 2).coerceIn(0, 12) * unit).roundToInt()

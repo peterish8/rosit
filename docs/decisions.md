@@ -15,7 +15,7 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 **Changes if:** the owner asks for longer patterns.
 
 ### Faster screens speeds up time, not the springs
-**Decided:** the switch in Settings runs the clock of travelling pieces at twice the speed (`Motion.pace`). Stiffness, damping, delays and overshoot stay as designed. It is off by default. The sea, the sky, the photo reel, messages and the two-second wait before a delete stay on real time.
+**Decided:** the switch in Settings runs the clock of travelling pieces at twice the speed (`Motion.pace`). Every curve keeps its shape and overshoot; what waits for a piece to arrive waits half as long. It is off by default. The sea, the sky, the photo reel with its fades, how long a message stays and the two-second wait before a delete stay on real time.
 **Why:** the owner likes the motion but finds it slow, and asked for the same curves in half the time.
 **Changes if:** the owner wants it on for everyone, or a choice of speeds.
 

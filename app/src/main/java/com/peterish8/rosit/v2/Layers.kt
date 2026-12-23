@@ -300,8 +300,10 @@ private val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i * 
         Tap(if (tape.playing) "Pause" else "Play your voice", { tape.toggle() }, Modifier.size(60.dp), fill = Color.White, enabled = on && !st.view) { Glyph(if (tape.playing) Icon.Pause else Icon.Play, 28f, WHITE_INK) }
         // The waves are the whole recording from left to right: touch or drag them to be at that moment.
         val live = on && !st.view
+        // A screen reader is told the place once a second; the picture follows every frame.
+        var place by remember { mutableStateOf(0f) }; androidx.compose.runtime.LaunchedEffect(tape.playing, tape.at) { do { place = tape.progress; kotlinx.coroutines.delay(1000) } while (tape.playing) }
         Canvas(Modifier.offset(16.dp).size(224.dp, 60.dp).then(if (!live) Modifier else Modifier
-            .semantics { contentDescription = "Place in your voice"; stateDescription = "${(tape.progress * 100).roundToInt()} percent"; progressBarRangeInfo = ProgressBarRangeInfo(tape.progress, 0f..1f); setProgress { tape.go(it); true } }
+            .semantics { contentDescription = "Place in your voice"; stateDescription = "${(place * 100).roundToInt()} percent"; progressBarRangeInfo = ProgressBarRangeInfo(place, 0f..1f); setProgress { tape.go(it); true } }
             .pointerInput(tape) { awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false); var dragging = false; val slop = viewConfiguration.touchSlop
                 try { while (true) {
@@ -345,7 +347,7 @@ private val BARRED = setOf("home", "all", "days", "buckets", "bucket", "month")
     val m = st.m
     // Where it is not shown it is not there either: a finger reaches what lies under it, like the voice of a letter.
     val gone = m.seen { m["bo"] < .01f && m.spring("bo").goal <= 0f }
-    Box(Modifier.spot(m, { m["bx"] - ASIDE * m["bk"] }, { m["by"] }, { max(2f, m["bw"]) }, { max(2f, m["bh"]) }).then(if (st.s in BARRED) Modifier.shelfDrag(st, books) else Modifier).graphicsLayer { m.tick; if (st.s == "ring") m.beat; alpha = m["bo"].coerceIn(0f, 1f); val s = 1 + st.live * .05f * st.beat; scaleX = s; scaleY = s }.then(if (gone) Modifier.layout { what, room -> val p = what.measure(room); layout(p.width, p.height) { } } else Modifier)) {
+    Box(Modifier.spot(m, { m["bx"] - ASIDE * m["bk"] }, { m["by"] }, { max(2f, m["bw"]) }, { max(2f, m["bh"]) }).then(if (!gone && st.s in BARRED) Modifier.shelfDrag(st, books) else Modifier).graphicsLayer { m.tick; if (st.s == "ring") m.beat; alpha = m["bo"].coerceIn(0f, 1f); val s = 1 + st.live * .05f * st.beat; scaleX = s; scaleY = s }.then(if (gone) Modifier.layout { what, room -> val p = what.measure(room); layout(p.width, p.height) { } } else Modifier)) {
         val on = m.seen { m.spring("bo").goal > .5f } && enabled && st.s.isNotEmpty()
         Tap(name, onClick, Modifier.fillMaxSize(), RoundedCornerShape(50), Color.White, give = false, enabled = on) {
             // Answered, the same button turns red: now it hangs up.
