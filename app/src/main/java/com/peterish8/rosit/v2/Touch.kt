@@ -16,8 +16,8 @@ enum class Touch {
     No;
 
     fun on(view: View) = view.performHapticFeedback(when (this) {
-        Tick -> HapticFeedbackConstants.CLOCK_TICK
-        Land -> HapticFeedbackConstants.CONTEXT_CLICK
+        Tick -> HapticFeedbackConstants.VIRTUAL_KEY
+        Land -> HapticFeedbackConstants.LONG_PRESS
         Kept -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
         No -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
     })
