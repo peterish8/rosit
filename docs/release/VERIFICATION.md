@@ -3,6 +3,17 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.2.0 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51230876416), source `7769e04`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.0) are those same files, version 2.2.0 (25), original production key. GitHub's checksums of the public files match:
+  - `rosit.apk`, any phone, 38.8 MB: `59a264aec94c543fdc74d9c2163640706681239b207fa26bcb9bab13a64eac06`
+  - `rosit-arm64-v8a.apk`, 25.7 MB: `fd80ef863c4100acd5d27c69dc840b623d113bff24c0f839adb4a7ebd32fc00b`
+  - `rosit-armeabi-v7a.apk`, 24.1 MB: `1e52b5bb9747d932c6eb158fa7e9429fec7ca3508861a7d025707ed954efa077`
+- 74 debug and 74 release tests and release lint passed, with the three real search models.
+- Signed upgrade on an Android 15 emulator, published 2.1.1 to `rosit.apk`: the memory, drafts and PIN stayed. The 64-bit file then installed over it and opened the memory. Updates said it is the newest.
+- On that phone with a test build made shortly before the last changes to Settings and the update page: a ring set by "In ten minutes" came at its exact minute on a sleeping phone with a PIN, woke the screen, sounded, and ended by itself. A call held at the ear stayed on for 31 seconds with a 15 second screen limit. The sea moved on Settings and on choosing photos, by day and in the evening light.
+- Not verified: a phone choosing its small file from a real release (a unit test covers the choice; the next release is the first chance), the update page with a real release, the 32-bit file on a phone, a physical phone, a real microphone, live words, Google sign-in, and letters written online.
+
 ## 2.1.1 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51210277103), source `8f22fde`, first attempt. The [published APK](https://github.com/peterish8/rosit/releases/tag/v2.1.1) is that same file, version 2.1.1 (24), original production key, SHA-256 `649757fe0302bda1586b603d5b50c4c2c58aa6503fff6d83e785c4e7492a91d6`.
