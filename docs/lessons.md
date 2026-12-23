@@ -64,4 +64,7 @@ The next version covered the whole screen with orbits and glows, and was too muc
 **8. The bar for choosing memories lay on top of the Books title.**
 *Cause:* two pieces of the screen were both called `k-top`, and the stage keeps one state per name. Every test passed; only the picture showed it. *Fix:* the new pieces are called `shelf-…`. *Rule:* search for a piece's name before giving it to a new one, and look at the pictures.
 
+**9. The test emulator closed by itself three times.**
+*Cause:* its software graphics (`-gpu swiftshader_indirect`) stopped while Rosit drew its moving screens. The camera was blamed first, wrongly. *Fix:* start it with `-gpu host`. *Rule:* one change that seems to help is not a cause until the same steps pass again.
+
 **Would do differently:** check the finished thing against what was asked for (the prototype, the written privacy rules, the release build) before merging, because the tests only covered the paths already thought of.

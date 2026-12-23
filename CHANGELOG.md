@@ -2,7 +2,7 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
-## 2.1.0 (23), not released yet
+## 2.1.0 (23)
 
 - Books, if you want them: turn them on in Settings, then swipe the bar at the bottom to the left. Take a photo of a book and say or write what it said and what you felt. Books stay apart from your memories, and are in your backup too.
 - Search by meaning: ask for "the one that made me call home" and find it without the exact words, among books and among memories. It works on the phone and needs one download, which you choose. Rosit suggests one that suits your phone.
