@@ -3,6 +3,13 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.1.1 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51210277103), source `8f22fde`, first attempt. The [published APK](https://github.com/peterish8/rosit/releases/tag/v2.1.1) is that same file, version 2.1.1 (24), original production key, SHA-256 `649757fe0302bda1586b603d5b50c4c2c58aa6503fff6d83e785c4e7492a91d6`.
+- 62 debug and 62 release tests passed, with the three real search models. Screen pictures from before and after differ by date, by random memory ids and by the moment they were taken, so sameness rests on the code: no drawing, layout or motion line changed.
+- Signed upgrade on an Android 15 emulator, published 2.1.0 to this APK: one memory, a draft, the PIN and screenshot protection stayed. The widget's link, sharing a memory as a card and a photo shared into Rosit worked.
+- Not verified: the same list as 2.1.0 below, and the home-screen widget itself placed on a launcher.
+
 ## 2.1.0 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51135318130), source `c8aa754`, second attempt: release lint, tests and production signing passed. The first attempt stopped at `packageRelease` without a reason. The [published APK](https://github.com/peterish8/rosit/releases/tag/v2.1.0) is that same file, version 2.1.0 (23), original production key, SHA-256 `01e83845be06bbb7b1b4ce310eb12f5c3abbdabcf1848dc4087b152744ea5e74`. The public download was checked against it. It carries everything meant for 2.0.2, which was never published.
