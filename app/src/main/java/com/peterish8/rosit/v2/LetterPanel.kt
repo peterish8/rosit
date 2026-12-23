@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -125,8 +124,10 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
 }
 
 /** One thing leaves before the next comes, so their words are never on top of each other. */
-@Composable internal fun <T> Turn(what: T, still: Boolean, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) =
-    AnimatedContent(what, modifier, { ((if (still) EnterTransition.None else fadeIn(tween(200, 100))) togetherWith (if (still) ExitTransition.None else fadeOut(tween(90)))) using null }, label = "turn") { content(it) }
+@Composable internal fun <T> Turn(what: T, still: Boolean, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    val come = ms(200); val wait = ms(100); val go = ms(90)
+    AnimatedContent(what, modifier, { ((if (still) EnterTransition.None else fadeIn(tween(come, wait))) togetherWith (if (still) ExitTransition.None else fadeOut(tween(go)))) using null }, label = "turn") { content(it) }
+}
 private class Item(val name: String, val icon: ImageVector, val more: Boolean = false, val ink: Color = Color.White, val go: () -> Unit)
 @Composable private fun Line(row: Item, live: Boolean) = Tap(null, row.go, Modifier.box(204f, 52f), RoundedCornerShape(20.dp), enabled = live, align = Alignment.CenterStart) {
     Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(row.icon, color = row.ink); T(row.name, 17f, 24f, color = row.ink, lines = 1, most = 1.15f) }
@@ -175,8 +176,8 @@ private fun said(d: LocalDate) = d.format(day("EE d MMM yyyy"))
 
 /** A row of names that slides under a window and always stops on one of them. */
 @Composable private fun Dial(label: String, names: List<String>, at: Int, gap: Float, still: Boolean, put: (Int) -> Unit) {
-    val scope = rememberCoroutineScope(); val x = remember(names) { Animatable(at.toFloat()) }
-    fun go(to: Int) { val n = to.coerceIn(names.indices); put(n); scope.launch { if (still) x.snapTo(n.toFloat()) else x.animateTo(n.toFloat(), spring(.86f, 220f)) } }
+    val scope = rememberCoroutineScope(); val pace = LocalPace.current; val x = remember(names) { Animatable(at.toFloat()) }
+    fun go(to: Int) { val n = to.coerceIn(names.indices); put(n); scope.launch { if (still) x.snapTo(n.toFloat()) else x.animateTo(n.toFloat(), bounce(.86f, 220f, pace)) } }
     val drag = rememberDraggableState { by -> scope.launch { x.snapTo((x.value - by).coerceIn(-.4f, names.lastIndex + .4f)) } }
     Box(Modifier.box(WIDE, 84f).clipToBounds()
         .clearAndSetSemantics { contentDescription = label; stateDescription = names.getOrElse(at) { "" }; progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..max(1, names.lastIndex).toFloat(), max(0, names.size - 2)); setProgress { go(it.roundToInt()); true } }

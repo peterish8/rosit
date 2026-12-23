@@ -4,6 +4,21 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-23
 
+### Talk on the home screen asks before it listens
+**Decided:** the widget's Talk button opens "Talk or write?" behind the lock. Listening starts with a tap inside Rosit. The widget shows the sky and a question, and nothing from the library.
+**Why:** a link from outside must never start the microphone, and a home screen can be seen by anyone.
+**Changes if:** the widget gets a one-time proof like the nightly call's, and the owner asks for it.
+
+### Small touches use Android's touch feedback
+**Decided:** `Touch.kt` uses the view's own haptic constants, not the vibration motor. On by default, with a switch in Settings.
+**Why:** it needs no permission, feels like the phone it is on, and the phone's own setting can turn it off.
+**Changes if:** the owner asks for longer patterns.
+
+### Faster screens speeds up time, not the springs
+**Decided:** the switch in Settings runs the clock of travelling pieces at twice the speed (`Motion.pace`). Every curve keeps its shape and overshoot; what waits for a piece to arrive waits half as long. It is off by default. The sea, the sky, the photo reel with its fades, how long a message stays and the two-second wait before a delete stay on real time.
+**Why:** the owner likes the motion but finds it slow, and asked for the same curves in half the time.
+**Changes if:** the owner wants it on for everyone, or a choice of speeds.
+
 ### An update is offered, never forced
 **Decided:** Rosit shows an update and explains it, and the phone's owner presses Download. Nothing locks an old version, and there is no "you must update" switch. 2.2.0 is only "first" because the code that picks a small file is in it: an older Rosit knows one file name, `rosit.apk`, and always gets the big one.
 **Why:** a forced update could shut someone out of their own memories because of a bad release or no internet. Every release has all three files, so nobody has to go through 2.2.0; 2.1.1 can go straight to the newest.

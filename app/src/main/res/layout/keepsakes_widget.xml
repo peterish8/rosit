@@ -1,11 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/keepsakes_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFF8F0"
-    android:gravity="center"
-    android:padding="12dp"
-    android:text="rosit\nLittle things, forever."
-    android:textColor="#FF38272E"
-    android:textSize="14sp" />
+    android:contentDescription="@string/widget_open">
+    <ImageView
+        android:id="@+id/keepsakes_widget_sky"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_sky" />
+    <LinearLayout
+        android:id="@+id/keepsakes_widget_row"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="bottom|end"
+        android:orientation="horizontal"
+        android:padding="12dp">
+        <TextView
+            android:id="@+id/keepsakes_widget_words"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center_vertical"
+            android:maxLines="2"
+            android:paddingEnd="8dp"
+            android:paddingStart="0dp"
+            android:text="@string/widget_words"
+            android:textColor="#FFFFFFFF"
+            android:textSize="17sp" />
+        <TextView
+            android:id="@+id/keepsakes_widget_talk"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:background="@drawable/widget_talk"
+            android:contentDescription="@string/widget_talk_spoken"
+            android:drawablePadding="6dp"
+            android:drawableStart="@drawable/widget_mic"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="16dp"
+            android:paddingEnd="20dp"
+            android:text="@string/widget_talk"
+            android:textColor="#FF2A0A22"
+            android:textSize="17sp" />
+    </LinearLayout>
+</FrameLayout>

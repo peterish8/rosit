@@ -521,7 +521,7 @@ internal val RED = Color(214, 48, 58, 150)
         Tap("The next style", { style(1) }, Modifier.at(290f, 0f).box(52f, 52f)) { Glyph(Icon.Next, 24f) }
         Column(Modifier.align(Alignment.TopCenter).padding(top = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText(LOOKS[st.look], style = style(20f, 28f, align = TextAlign.Center).copy(shadow = Shadow(Color(6, 10, 30, 128), Offset.Zero, 12f)))
-            Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(6.dp)) { for (i in 0..4) { val w by androidx.compose.animation.core.animateFloatAsState(if (i == st.look) 18f else 6f, androidx.compose.animation.core.tween(if (st.still) 0 else 350, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)), label = "dot"); Box(Modifier.size(w.dp, 6.dp).background(Color.White.copy(alpha = .38f + .62f * (w - 6) / 12), CircleShape)) } }
+            Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(6.dp)) { for (i in 0..4) { val w by androidx.compose.animation.core.animateFloatAsState(if (i == st.look) 18f else 6f, androidx.compose.animation.core.tween(ms(350), easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)), label = "dot"); Box(Modifier.size(w.dp, 6.dp).background(Color.White.copy(alpha = .38f + .62f * (w - 6) / 12), CircleShape)) } }
         }
     }
     Kid(st, "s-keep", 4, Modifier.at(24f, 554f + st.dy).width(342.dp), on = { on(it) && it.tab == 1 && still }) { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {

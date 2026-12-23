@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -126,7 +125,7 @@ import kotlin.math.min
             }
         }
     }
-    fun wrong(text: String) { shake = st.m.t; say = text; digits = ""; st.pin = 0; busy = false }
+    fun wrong(text: String) { st.feel(Touch.No); shake = st.m.trip; say = text; digits = ""; st.pin = 0; busy = false }
 }
 
 @Composable internal fun PadPage(st: Stage, pad: Pad, title: String, on: (Stage) -> Boolean, id: String, help: String? = null) {
@@ -134,8 +133,8 @@ import kotlin.math.min
     Kid(st, "$id-title", 0, Modifier.at(24f, 92f).width(342.dp), on = { on(it) || id == "lock" && it.s == "lock" && it.dawn }) { T(title, 27f, 36f, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive }, track = -.02f, align = TextAlign.Center, lines = 2, most = 1.15f) }
     Kid(st, "$id-shade", 0, Modifier.at(0f, 380f + dy).box(390f, 464f + st.foot), on = on) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(4, 8, 23, 0), .14f to Color(4, 8, 23, 128), 1f to Color(4, 8, 23, 168)))) }
     Kid(st, "$id-dots", 1, Modifier.at(0f, 150f).width(390.dp), on = { on(it) || id == "lock" && it.s == "lock" && it.dawn && it.keypad }) {
-        Row(Modifier.align(Alignment.Center).semantics { contentDescription = "${pad.digits.length} digits entered" }.graphicsLayer { m.beat; val u = (m.t - pad.shake).toFloat(); translationX = if (u < .5f && !st.still) kotlin.math.sin(u * 38) * 12 * exp(-u * 6) * density else 0f }, Arrangement.spacedBy(20.dp)) {
-            for (i in 0 until pad.spots) { val u by animateFloatAsState(if (i < pad.digits.length || st.dawn) 1f else 0f, tween(if (st.still) 0 else 180), label = "dot"); Box(Modifier.size(13.dp).graphicsLayer { alpha = .34f + .66f * u; scaleX = .72f + .28f * u; scaleY = scaleX }.background(Color.White, CircleShape)) }
+        Row(Modifier.align(Alignment.Center).semantics { contentDescription = "${pad.digits.length} digits entered" }.graphicsLayer { m.beat; val u = (m.trip - pad.shake).toFloat(); translationX = if (u < .5f && !st.still) kotlin.math.sin(u * 38) * 12 * exp(-u * 6) * density else 0f }, Arrangement.spacedBy(20.dp)) {
+            for (i in 0 until pad.spots) { val u by animateFloatAsState(if (i < pad.digits.length || st.dawn) 1f else 0f, tween(ms(180)), label = "dot"); Box(Modifier.size(13.dp).graphicsLayer { alpha = .34f + .66f * u; scaleX = .72f + .28f * u; scaleY = scaleX }.background(Color.White, CircleShape)) }
         }
     }
     if (help != null) Kid(st, "$id-help", 2, Modifier.at(36f, 184f).width(318.dp), on = on) { T(help, 16f, 24f, Modifier.fillMaxWidth(), weight = 400, color = SOFT, align = TextAlign.Center, most = 1.2f) }
@@ -204,7 +203,7 @@ private var padRight: ((String) -> Unit)? = null
 @Composable fun SettingsPage(f: Flow, prefs: V2Prefs, updates: Updates, lock: () -> Unit) {
     val st = f.st; val a = f.a; val m = st.m; val context = LocalContext.current; val on = { s: Stage -> s.s == "settings" }; val settings = a.settings ?: return
     // Which part is open. It stays open for a page behind it, and is closed again after leaving Settings.
-    var open by remember { mutableStateOf<String?>(null) }; LaunchedEffect(st.s) { if (st.s == "home") open = null }
+    val hand = androidx.compose.ui.platform.LocalView.current; var open by remember { mutableStateOf<String?>(null) }; LaunchedEffect(st.s) { if (st.s == "home") open = null }
     Kid(st, "x-top", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() }; T("Settings", 24f, 48f, Modifier.at(80f, 50f), track = -.02f, most = 1.1f)
         val seen = settings.appLockEnabled; if (seen) Round(Icon.Lock, "Lock now", 326f, onClick = lock) }
     Kid(st, "x-sky", 1, Modifier.at(30f, 100f), on = on) {
@@ -220,7 +219,7 @@ private var padRight: ((String) -> Unit)? = null
     val h = st.dragging ?: prefs.hour; val light = if (prefs.light >= 0 && st.dragging == null) prefs.light else if (h > 19.4f || h < 4.5f) 4 else if (h < 9) 1 else if (h > 16.4f) 3 else if (h > 10.5f && h < 14.5f) 2 else -1
     Kid(st, "x-light", 2, Modifier.at(26f, 360f), on = on) { Row(Modifier.background(Color(5, 9, 30, 158), RoundedCornerShape(26.dp)).padding(horizontal = 4.dp, vertical = 2.dp)) {
         listOf("Now" to 54f, "Morning" to 80f, "Noon" to 58f, "Evening" to 78f, "Night" to 60f).forEachIndexed { i, (name, w) ->
-            val chosen = i == light; val fill by animateColorAsState(if (chosen) Color.White else Color.Transparent, tween(if (st.still) 0 else 300), label = "light"); val ink by animateColorAsState(if (chosen) NIGHT_INK else Color.White, tween(if (st.still) 0 else 300), label = "light ink")
+            val chosen = i == light; val fill by animateColorAsState(if (chosen) Color.White else Color.Transparent, tween(ms(300)), label = "light"); val ink by animateColorAsState(if (chosen) NIGHT_INK else Color.White, tween(ms(300)), label = "light ink")
             Tap(null, { V2Store.update(context) { it.copy(light = i) } }, Modifier.box(w, 48f), give = false, chosen = chosen) { Box(Modifier.box(w, 44f).background(fill, RoundedCornerShape(22.dp)), Alignment.Center) { T(name, 16f, 22f, color = ink, lines = 1, most = 1.05f) } }
         }
     } }
@@ -230,7 +229,7 @@ private var padRight: ((String) -> Unit)? = null
         fun put(v: Float) { energy = v; st.prefs = st.prefs.copy(movement = v); if (quiet && v > .02f) a.set { it.copy(reducedMotionOverride = false) } }
         fun keep() { V2Store.update(context) { it.copy(movement = energy) } }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { T("Movement", 18f, 26f); T(word, 18f, 26f, color = Color(0xFFC9BCC7)) }
-        val grow by animateFloatAsState(if (holding) 1.14f else 1f, tween(if (st.still) 0 else 150), label = "thumb")
+        val grow by animateFloatAsState(if (holding) 1.14f else 1f, tween(ms(150)), label = "thumb")
         Canvas(Modifier.padding(top = 4.dp).box(342f, 48f).semantics { contentDescription = "How much the sky and water move"; stateDescription = word; progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f); setProgress { put(it.coerceIn(0f, 1f)); keep(); true } }
             .pointerInput(quiet) { awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false); val x0 = down.position; var mine = false; fun at(x: Float) = put(((x / density - 14) / 314).coerceIn(0f, 1f))
@@ -244,6 +243,9 @@ private var padRight: ((String) -> Unit)? = null
             val d = density; val x = 14 + 314 * shown; drawRoundRect(Color.White.copy(alpha = .2f), Offset(0f, 21 * d), Size(size.width, 6 * d), CornerRadius(3 * d)); drawRoundRect(Color.White, Offset(0f, 21 * d), Size(x * d, 6 * d), CornerRadius(3 * d))
             drawCircle(Color.Black.copy(alpha = .25f), 15 * grow * d, Offset(x * d, 25.5f * d)); drawCircle(Color.White, 14 * grow * d, Offset(x * d, 24 * d))
         }
+        // Only how long things take. The sky and the water keep the slider above, and reduced motion has nothing to hurry.
+        Entry("Faster screens", switch = prefs.fast, enabled = !st.still) { V2Store.update(context) { it.copy(fast = !it.fast) } }
+        Entry("Small touches", switch = prefs.touch) { V2Store.update(context) { it.copy(touch = !it.touch) }; if (!prefs.touch) Touch.Land.on(hand) }
         Box(Modifier.height(8.dp))
         @Composable fun Part(name: String, inside: String, body: @Composable () -> Unit) = Group(name, inside, open == name, { open = if (open == name) null else name }, body)
         Part("Nightly call", "Time, photo and name") {
@@ -293,9 +295,9 @@ private var padRight: ((String) -> Unit)? = null
 
 /** One part of Settings. A tap makes it larger right where it is, with its choices inside; another tap puts them away. */
 @Composable private fun Group(name: String, inside: String, open: Boolean, toggle: () -> Unit, body: @Composable () -> Unit) {
-    val calm = LocalCalm.current; val see = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val turn by animateFloatAsState(if (open) 90f else 0f, if (calm) snap() else spring(.7f, 320f), label = "group")
-    LaunchedEffect(open) { if (open) { delay(if (calm) 30 else 320); see.bringIntoView() } }
+    val calm = LocalCalm.current; val pace = LocalPace.current; val see = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val turn by animateFloatAsState(if (open) 90f else 0f, if (calm) snap() else bounce(.7f, 320f, pace), label = "group")
+    LaunchedEffect(open) { if (open) { delay(if (calm) 30 else (320 / pace).toLong()); see.bringIntoView() } }
     Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().bringIntoViewRequester(see).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = .09f))) {
         Tap(null, toggle, Modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { stateDescription = if (open) "Open" else "Closed" }, RoundedCornerShape(24.dp), give = false) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -303,7 +305,7 @@ private var padRight: ((String) -> Unit)? = null
                 Glyph(Icon.Next, 20f, Color(0xFFC9BCC7), Modifier.graphicsLayer { rotationZ = turn })
             }
         }
-        AnimatedVisibility(open, enter = if (calm) EnterTransition.None else expandVertically(spring(.86f, 300f), Alignment.Top) + fadeIn(tween(260, 90)), exit = if (calm) ExitTransition.None else shrinkVertically(spring(1f, 380f), Alignment.Top) + fadeOut(tween(130))) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) { body() } }
+        AnimatedVisibility(open, enter = if (calm) EnterTransition.None else expandVertically(bounce(.86f, 300f, pace), Alignment.Top) + fadeIn(tween(ms(260), ms(90))), exit = if (calm) ExitTransition.None else shrinkVertically(bounce(1f, 380f, pace), Alignment.Top) + fadeOut(tween(ms(130)))) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) { body() } }
     }
 }
 
@@ -429,7 +431,7 @@ private var padRight: ((String) -> Unit)? = null
     fun rename() { if (b != null) a.renameBucket(b, name) { if (a.route == "bucketedit/${b.id}") a.back() } }
     if (st.s == "bucketnew") save { make() } else if (st.s == "bucketedit") save { rename() }
     LaunchedEffect(here, b == null, a.library.loaded) { if (here && b == null && a.library.loaded) a.tab("buckets") }
-    LaunchedEffect(st.s) { if (st.s == "bucketnew") { delay(350); runCatching { focus.requestFocus() } } }
+    LaunchedEffect(st.s) { if (st.s == "bucketnew") { delay((350 / st.m.pace).toLong()); runCatching { focus.requestFocus() } } }
     Sheet(st, "bucketnew", "New bucket", back = { a.back() }) { Column(Modifier.padding(horizontal = 36.dp)) {
         Write(fresh, { fresh = it.replace("\n", " ").take(40) }, "Name it", Modifier.padding(top = 10.dp).fillMaxWidth().focusRequester(focus), 33f, 42f, 600, single = true, track = -.02f, options = sentence, actions = KeyboardActions(onDone = { make() }))
         val wrong = fresh.takeIf(String::isNotBlank)?.let { a.nameProblem(it) }

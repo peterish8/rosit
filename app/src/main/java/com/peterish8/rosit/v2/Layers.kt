@@ -59,6 +59,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.sin
 
 /** Graphics-memory pictures draw without a copy; tests need ordinary ones. */
@@ -278,7 +287,7 @@ fun Modifier.spot(m: Motion, x: () -> Float, y: () -> Float, w: () -> Float, h: 
 
 @Composable fun Ripples(st: Stage) = Canvas(Modifier.fillMaxSize()) {
     val m = st.m; m.tick; val flash = m["flash"]
-    st.ripple?.let { (x, y, at) -> m.beat; if (!st.still) units { for (i in 0..1) { val u = ((m.t - at - i * .16) / 1.15).toFloat(); if (u in 0f..1f) drawCircle(Color(0xFFFFD9A0), 59 * (.3f + 2.2f * (1 - (1 - u).pow(3))), Offset(x, y), (1 - u) * (1 - u) * .8f, Stroke(2 * (.3f + 2.2f * (1 - (1 - u).pow(3))))) } } }
+    st.ripple?.let { (x, y, at) -> m.beat; if (!st.still) units { for (i in 0..1) { val u = ((m.trip - at - i * .16) / 1.15).toFloat(); if (u in 0f..1f) drawCircle(Color(0xFFFFD9A0), 59 * (.3f + 2.2f * (1 - (1 - u).pow(3))), Offset(x, y), (1 - u) * (1 - u) * .8f, Stroke(2 * (.3f + 2.2f * (1 - (1 - u).pow(3))))) } } }
     if (flash > .004f) drawRect(Color(0xFFFFF3D6), alpha = flash.coerceIn(0f, 1f))
 }
 
@@ -289,7 +298,25 @@ private val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i * 
     val swell = remember { FloatArray(28) { 1f } }
     Row(Modifier.graphicsLayer { st.m.tick; val away = st.m["tl"]; translationX = (24 - 370 * away) * density; translationY = (st.m["pl"] + 170 * st.m["vw"]) * density; alpha = (st.m["po"] * (1 - away * .8f)).coerceIn(0f, 1f) }.size(342.dp, 60.dp), verticalAlignment = Alignment.CenterVertically) {
         Tap(if (tape.playing) "Pause" else "Play your voice", { tape.toggle() }, Modifier.size(60.dp), fill = Color.White, enabled = on && !st.view) { Glyph(if (tape.playing) Icon.Pause else Icon.Play, 28f, WHITE_INK) }
-        Canvas(Modifier.offset(16.dp).size(266.dp, 44.dp)) {
+        // The waves are the whole recording from left to right: touch or drag them to be at that moment.
+        val live = on && !st.view
+        // A screen reader is told the place once a second; the picture follows every frame.
+        var place by remember { mutableStateOf(0f) }; androidx.compose.runtime.LaunchedEffect(tape.playing, tape.at) { do { place = tape.progress; kotlinx.coroutines.delay(1000) } while (tape.playing) }
+        Canvas(Modifier.offset(16.dp).size(224.dp, 60.dp).then(if (!live) Modifier else Modifier
+            .semantics { contentDescription = "Place in your voice"; stateDescription = "${(place * 100).roundToInt()} percent"; progressBarRangeInfo = ProgressBarRangeInfo(place, 0f..1f); setProgress { tape.go(it); true } }
+            .pointerInput(tape) { awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false); var dragging = false; val slop = viewConfiguration.touchSlop
+                try { while (true) {
+                    val point = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                    if (point == null || point.isConsumed) break
+                    val u = point.position.x / size.width; val way = point.position - down.position
+                    if (!point.pressed) { point.consume(); st.feel(Touch.Tick); tape.go(u); break }
+                    // Up and down belongs to the letter, or to Home.
+                    if (!dragging && abs(way.y) > slop && abs(way.y) > abs(way.x)) break
+                    if (!dragging && abs(way.x) > slop) { dragging = true; st.feel(Touch.Tick) }
+                    if (dragging) { point.consume(); tape.hold(u) }
+                } } finally { tape.drop() }
+            } })) {
             if (tape.playing) st.m.beat
             val done = tape.progress
             for (i in 0 until 28) {
@@ -318,7 +345,9 @@ private val BARRED = setOf("home", "all", "days", "buckets", "bucket", "month")
 /** The one white button. It never leaves: it stretches, moves and changes its words. */
 @Composable fun BigButton(st: Stage, name: String, enabled: Boolean, onClick: () -> Unit, books: () -> Unit, labels: List<Triple<String, (Stage) -> Boolean, @Composable () -> Unit>>) {
     val m = st.m
-    Box(Modifier.spot(m, { m["bx"] - ASIDE * m["bk"] }, { m["by"] }, { max(2f, m["bw"]) }, { max(2f, m["bh"]) }).then(if (st.s in BARRED) Modifier.shelfDrag(st, books) else Modifier).graphicsLayer { m.tick; if (st.s == "ring") m.beat; alpha = m["bo"].coerceIn(0f, 1f); val s = 1 + st.live * .05f * st.beat; scaleX = s; scaleY = s }) {
+    // Where it is not shown it is not there either: a finger reaches what lies under it, like the voice of a letter.
+    val gone = m.seen { m["bo"] < .01f && m.spring("bo").goal <= 0f }
+    Box(Modifier.spot(m, { m["bx"] - ASIDE * m["bk"] }, { m["by"] }, { max(2f, m["bw"]) }, { max(2f, m["bh"]) }).then(if (!gone && st.s in BARRED) Modifier.shelfDrag(st, books) else Modifier).graphicsLayer { m.tick; if (st.s == "ring") m.beat; alpha = m["bo"].coerceIn(0f, 1f); val s = 1 + st.live * .05f * st.beat; scaleX = s; scaleY = s }.then(if (gone) Modifier.layout { what, room -> val p = what.measure(room); layout(p.width, p.height) { } } else Modifier)) {
         val on = m.seen { m.spring("bo").goal > .5f } && enabled && st.s.isNotEmpty()
         Tap(name, onClick, Modifier.fillMaxSize(), RoundedCornerShape(50), Color.White, give = false, enabled = on) {
             // Answered, the same button turns red: now it hangs up.

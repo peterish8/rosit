@@ -4,6 +4,14 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-23: an invisible button in the way (2.2.3)
+
+**1. A touch in the middle of the voice waves did nothing.** Dragging worked, and so did a touch near the left end.
+*Cause:* the big button is still there, invisible, on screens that do not show it, and an invisible button takes the touch. Nothing had been under it before. *Fix:* where it is not shown it is not placed (`BigButton`). *Rule:* alpha 0 does not remove a button. When something new can be touched, test it at several places along its length.
+
+**2. A Books test passed alone and failed on a busy computer.**
+*Cause:* it waited for a count that was already right before the deletion had finished. *Fix:* it waits for the deleted book itself. *Rule:* wait for something that is only true afterwards.
+
 ## 2026-12-23: a delete nobody could find (2.2.2)
 
 **1. Deleting a book worked, and its test passed, but the owner said it was not possible.** The button came after every thought, so more thoughts pushed it further away. *Fix:* it is at the top, and each part carries its own choices. *Rule:* when something grows, look at where the buttons below it end up.

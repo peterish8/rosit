@@ -18,7 +18,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 
 | File in `v2/` | Holds |
 |---|---|
-| `Motion.kt` | The springs. Every moving number has a place, a speed and a goal. Reduced motion makes values arrive at once |
+| `Motion.kt` | The springs. Every moving number has a place, a speed and a goal. Reduced motion makes values arrive at once. `trip` is the clock of what travels and runs at `pace` (2 with "Faster screens"); `t` is real seconds for the sea, the sky and the reel |
 | `Stage.kt` | Where everything belongs on each screen, letter gestures, and the photo reel |
 | `World.kt`, `Skies.kt`, `SeaFilm.kt` | Sky, sun, moon, clouds and sea, following the phone's clock |
 | `Layers.kt` | Photos, sheets, the navigation pill and the one white button |
@@ -82,7 +82,7 @@ Books and memories are read and searched under separate names, so neither can ap
 | App icon, shared photos, `rosit://` links | `MainActivity.kt` | Holds the lock. Links wait until it opens |
 | Quick Camera tile | `QuickActivity.kt`, `QuickCameraTile.kt` | New photos only. The tile's old component name is kept for pinned tiles |
 | Nightly call | `v2/NightCall.kt` | Only a call Rosit placed may start listening |
-| Home-screen widget | `features/keepsakes/KeepsakeWidget.kt` | From 1.x. Opens the calendar and reads nothing |
+| Home-screen widget | `features/keepsakes/KeepsakeWidget.kt` | Draws the sky of this hour (`v2/SkyPicture.kt`) every half hour and when Rosit closes. Reads only the light setting, never the library. Talk opens `rosit://talk`, the page that asks; it can not start the microphone. The 1.x class name stays, so placed widgets keep working |
 
 ## Shared buckets
 

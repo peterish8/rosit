@@ -89,7 +89,8 @@ import kotlin.math.min
  */
 @Composable fun Rosit(st: Stage, prefs: V2Prefs, settings: RositPreferences, still: Boolean, gate: Gate? = null, incoming: Intent? = null, consumed: () -> Unit = {}, quick: Boolean = false, leave: () -> Unit = {}, frames: Boolean = true, news: Updates? = null) {
     val a = st.a; val c = st.c; val m = st.m; val context = LocalContext.current; val scope = rememberCoroutineScope()
-    st.prefs = prefs.copy(movement = if (st.s == "settings") st.prefs.movement else prefs.movement); st.still = still; m.calm = still
+    st.prefs = prefs.copy(movement = if (st.s == "settings") st.prefs.movement else prefs.movement); st.still = still; m.calm = still; m.pace = if (prefs.fast && !still) FAST else 1f
+    val hand = LocalView.current; st.feel = { if (prefs.touch) it.on(hand) }
     st.keypad = gate?.withPin ?: true
     val locked = gate?.locked == true
     val f = remember(st) { Flow(st, context, scope, quick, leave) }; val updates = news ?: remember { Updates(scope) }
@@ -123,11 +124,14 @@ import kotlin.math.min
             }
             uri?.scheme != "rosit" -> Unit
             uri.host == "keepsakes" -> a.tab("days")
+            uri.host == "talk" -> f.speak()
             uri.host == "draft" -> { a.reset("drafts") }
             uri.host == "ring" -> if (!NightCall.over(incoming)) f.ring()
             // Only the call Rosit itself placed may start listening; the same link from anywhere else just rings.
             uri.host == "call" -> if (NightCall.placed(context, incoming)) { a.reset("ring"); f.answer() } else f.ring()
         } }
+        // Already talking: what is being said goes on, and nothing starts over it.
+        if (uri?.host == "talk" && (c.state.recording || c.state.finishing)) return@LaunchedEffect
         // Whatever is being made is safe in Drafts before anything else opens.
         if (a.route in Flow.MAKING && !c.state.empty) c.saveDraft { go() } else go()
     }
@@ -159,7 +163,7 @@ import kotlin.math.min
         // Drawn in the units of the design. On a wide screen the stage stays a phone in the middle and only the sky widens.
         val k = min(w / 390f, h / 690f).coerceAtLeast(.1f); val foot = max(0f, WindowInsets.navigationBars.getBottom(real) / k - 24)
         st.density = k; SideEffect { st.size(h / k - foot, foot) }
-        CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still) {
+        CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still, LocalPace provides m.pace) {
             Placer(st, locked); Decode(st)
             World(st); Listening(st)
             Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st)) {

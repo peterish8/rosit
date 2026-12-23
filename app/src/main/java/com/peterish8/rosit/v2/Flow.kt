@@ -89,6 +89,8 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         if (st.adding == null) st.ripple(195f, 784f + st.dy)
         c.begin(on = on); clear(); a.go("pick"); recent()
     }
+    /** From the home-screen widget: the page that asks "Talk or write?". It never listens by itself. */
+    fun speak() { c.begin(); clear(); a.reset("how") }
     /** Holds a memory at the top of Home, or lets it go. */
     fun pin(m: Mem) {
         // One in the bin is not at the top of Home, so it does not take a place there.
@@ -96,6 +98,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         if (on && live.size >= MOST_PINS) { a.say("The top of Home holds $MOST_PINS. Let one go first."); return }
         fun set(next: List<String>) { st.pins = next; V2Store.update(context) { it.copy(pins = next) } }
         set(if (on) live + m.id else live - m.id)
+        if (on) st.m.later(.35) { st.feel(Touch.Land) }
         a.say(if (on) "Pinned to the top of Home" else "Not pinned any more", "Undo") { set(before) }
     }
     fun ring() { a.reset(); a.go("ring") }
@@ -127,12 +130,13 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
     fun choose(key: String) {
         if (key !in st.chosen && st.chosen.size >= MOST_PHOTOS) { a.say("One memory holds $MOST_PHOTOS photos"); return }
-        st.chosen = if (key in st.chosen) st.chosen - key else st.chosen + key
+        st.feel(Touch.Tick); st.chosen = if (key in st.chosen) st.chosen - key else st.chosen + key
     }
     fun picked(uris: List<Uri>) {
         if (uris.isEmpty()) return
         val room = MOST_PHOTOS - st.chosen.size; val fresh = uris.map { Shot(it.toString(), it) }.filter { n -> st.roll.none { it.key == n.key } }
         st.roll = fresh + st.roll; st.chosen = st.chosen + uris.map(Uri::toString).filter { it !in st.chosen }.take(maxOf(0, room))
+        if (room > 0) st.feel(Touch.Land)
         if (uris.size > room) a.say("One memory holds $MOST_PHOTOS photos")
     }
     /** Hands the chosen photos to the draft, in the order they were picked, and takes out what was let go. */
@@ -158,7 +162,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun shot(file: File) {
         val one = Shot(file.name, file); st.snap(one); st.roll = listOf(one) + st.roll; st.chosen = st.chosen + one.key; handed += one.key; c.add(file, one.key)
         if (!st.still) m.jump("flash", .85f); m.to("flash", 0f, 7f)
-        m.later(.32) { st.landed(one) }
+        m.later(.32) { st.landed(one); st.feel(Touch.Land) }
     }
     /** As many instants as wanted, then on to where the camera was opened for. */
     fun shotsDone() = when {
@@ -183,7 +187,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
 
     fun done() {
         if (c.state.finishing) return
-        val call = c.state.call; fell = m.t; tags = -1.0; st.hold = false; a.swap("write")
+        val call = c.state.call; fell = m.trip; tags = -1.0; st.hold = false; a.swap("write")
         c.doneTalking { heard ->
             val voice = c.state.voice; val id = c.state.draft.id
             if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
@@ -203,14 +207,14 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val again = if (call && heard) understand(c.state.said, LocalTime.now().toSecondOfDay() / 60) else null
         when {
             again != null -> later(again)
-            !heard -> { mute = c.state.voice != null; waiting?.cancel(); waiting = scope.launch { delay(900); if (a.route == "write") a.swap(if (call) "add" else "read") } }
-            else -> ask { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay(2100); if (a.route == "write") a.swap("add") } } else letter(2.9, .35) }
+            !heard -> { mute = c.state.voice != null; waiting?.cancel(); waiting = scope.launch { delay((900 / m.pace).toLong()); if (a.route == "write") a.swap(if (call) "add" else "read") } }
+            else -> ask { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay((2100 / m.pace).toLong()); if (a.route == "write") a.swap("add") } } else letter(2.9, .35) }
         }
     }
     /** A diary, a text or just the facts: asked each time, because each memory is different. */
     private fun ask(then: () -> Unit) { if (a.route != "write") a.swap("write"); waiting?.cancel(); late = false; tags = -1.0; answer = then
         // The spoken words finish falling first, so nothing crosses the question.
-        m.later(max(0.0, if (fell < 0) 0.0 else fell + 1.7 - m.t)) { if (answer === then) asking = true }
+        m.later(max(0.0, if (fell < 0) 0.0 else fell + 1.7 - m.trip)) { if (answer === then) asking = true }
     }
     fun answer(style: Int) {
         val go = answer ?: return; asking = false; answer = null
@@ -234,11 +238,11 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
 
     /** Waits for the letter while what was understood drifts past, then opens it. */
     private fun letter(least: Double, rise: Double?) {
-        if (rise != null) tags = m.t + rise
+        if (rise != null) tags = m.trip + rise
         if (a.route != "write") a.swap("write")
         late = false
         waiting?.cancel(); waiting = scope.launch {
-            delay(if (st.still) 400 else (least * 1000).toLong()); late = true
+            delay(if (st.still) 400 else (least * 1000 / m.pace).toLong()); late = true
             snapshotFlow { c.state.draft.story != null || c.state.problem != null || c.state.said.isBlank() }.first { it }
             snapshotFlow { c.state.adding }.first { it == 0 }
             late = false; if (a.route == "write") a.swap("read")
@@ -320,7 +324,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             val kept = a.library.memories.firstOrNull { it.id == id } ?: run { clear(); a.reset(); return@launch }
             st.month = YearMonth.from(kept.at); st.day = kept.day; st.nth = maxOf(0, st.onDay(kept.day).indexOf(kept)); st.picked = false
             st.adopt(first, id); a.reset("days"); st.route(a.route); clear()
-            m.later(.75) { val (x, y) = st.cell(kept.day); st.ripple(x, y) }
+            m.later(.75) { val (x, y) = st.cell(kept.day); st.ripple(x, y); st.feel(Touch.Kept) }
         } }
     }
 

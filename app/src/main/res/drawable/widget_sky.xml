@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shown for the moment before the sky of this hour is drawn, and in the list of widgets. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><gradient android:angle="270" android:startColor="#FF3B224D" android:centerColor="#FFCD5E42" android:endColor="#FF1A1030"/><corners android:radius="24dp"/></shape>

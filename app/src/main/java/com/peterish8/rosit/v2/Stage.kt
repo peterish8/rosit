@@ -86,6 +86,8 @@ internal const val STAY = 5.5f
 internal const val REST = 15.0
 private val CREATE = setOf("pick", "cam", "how", "talk", "write", "read", "file", "add", "call")
 private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
+/** The hour chosen in Settings, or none when the light follows the clock. */
+internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if (prefs.light < 0) prefs.hour else null
 
 /**
  * The whole app as one place. [place] says where everything belongs on the screen that is open now, and the springs carry it there.
@@ -165,6 +167,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
 
     var prefs = V2Prefs()
     var still = false
+    /** Gives the hand a small tick, if the owner likes that. */
+    var feel: (Touch) -> Unit = {}
     /** The hour under a finger on the sky, or none. */
     var dragging by mutableStateOf<Float?>(null)
     val energy get() = prefs.movement
@@ -191,7 +195,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     fun kid(id: String, i: Int, letter: Boolean, on: (Stage) -> Boolean): Kid = kids.getOrPut(id) {
         Kid(i, letter, on, m, id)
     }
-    fun ripple(x: Float, y: Float) { ripple = Triple(x, y, m.t) }
+    fun ripple(x: Float, y: Float) { ripple = Triple(x, y, m.trip) }
 
     /* ---------- what there is to show ---------- */
     val lib get() = a.library
@@ -205,16 +209,16 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     /** Its photo in the sentence. A memory that also has a place below or among the pins gets a second, small one. */
     private fun sayKey(m: Mem) = if (m.id != lib.look?.memory?.id && (m.id in pins || lately().any { it.id == m.id })) "say:${m.id}" else m.key()
     private var saidAt = -1.0
-    fun sayDrag(by: Float) { if (m.t - saidAt > .3) m.jump("dx", (m["dx"] + by * if (lib.memories.size > 1) .8f else .18f).coerceIn(-150f, 150f)) }
-    fun sayEnd(speed: Float) { if (m.t - saidAt <= .3) return; val at = m["dx"]; if (abs(at) > 40 || abs(speed) > 500 && at * speed > 0) sayNext(if (at < 0) 1 else -1) else m.to("dx", 0f, 10f, .5f) }
+    fun sayDrag(by: Float) { if (m.trip - saidAt > .3) m.jump("dx", (m["dx"] + by * if (lib.memories.size > 1) .8f else .18f).coerceIn(-150f, 150f)) }
+    fun sayEnd(speed: Float) { if (m.trip - saidAt <= .3) return; val at = m["dx"]; if (abs(at) > 40 || abs(speed) > 500 && at * speed > 0) sayNext(if (at < 0) 1 else -1) else m.to("dx", 0f, 10f, .5f) }
     /** The sentence goes the way it was pushed and the next one comes in from the other side, a little too far, and settles. 1 is on to an older memory. */
     fun sayNext(by: Int) {
-        val all = lib.memories; if (all.size < 2 && lib.look != null || all.isEmpty() || m.t - saidAt <= .3) return
-        saidAt = m.t; m.to("dx", -130f * by, 17f)
+        val all = lib.memories; if (all.size < 2 && lib.look != null || all.isEmpty() || m.trip - saidAt <= .3) return
+        saidAt = m.trip; m.to("dx", -130f * by, 17f)
         m.later(.13) { if (s == "home" && lib.memories.isNotEmpty()) {
             val now = lib.memories; val at = now.indexOfFirst { it.id == saying()?.memory?.id }
             saying()?.memory?.let { old -> sprites.firstOrNull { it.key == sayKey(old) }?.let { m.set(it.o, 0f) } }
-            pill = null; say = now[if (at < 0) (if (by > 0) 0 else now.size - 1) else (at + by).mod(now.size)].id
+            feel(Touch.Tick); pill = null; say = now[if (at < 0) (if (by > 0) 0 else now.size - 1) else (at + by).mod(now.size)].id
             m.jump("dx", 110f * by); m.to("dx", 0f, 9f, .5f)
         } }
     }
@@ -564,7 +568,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     }
 
     /* ---------- the light follows the clock ---------- */
-    fun hour() = dragging ?: HOURS.getOrNull(prefs.light) ?: if (prefs.light < 0) prefs.hour else clock()
+    fun hour() = dragging ?: hourOf(prefs) ?: clock()
     /** Time runs like a time-lapse: any change of hour passes through everything in between. */
     private fun flow() {
         if (!m.knows("hr") || s.isEmpty()) return
@@ -587,7 +591,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         // What has faded out is let go, with its picture.
         if (sprites.any { it.o.goal == 0f && it.o.x < .004f }) sprites.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { p -> sprites.remove(p); SPRITE.forEach { m.forget(it + p.key) } }
         if (names.any { it.o.goal == 0f && it.o.x < .004f }) names.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { n -> names.remove(n); NAME.forEach { m.forget(it + n.key) } }
-        ripple?.let { if (m.t - it.third > 1.4) ripple = null }
+        ripple?.let { if (m.trip - it.third > 1.4) ripple = null }
         val list = when (s) { "bucket", "buckets", "pick", "all", "books" -> s; in LISTS -> s; else -> null }
         val at = if (list == null) 0 else (offset(list) / 700).toInt(); if (page != at) page = at
         reading()
@@ -616,7 +620,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val all = onDay(day); if (all.size < 2) return
         val key = today?.key(); val at = m["dx"]
         sprites.firstOrNull { it.key == key }?.let { m.shift(it.x, at) }; names.firstOrNull { it.key == key }?.let { m.shift(it.x, at) }
-        nth = (nth + by).mod(all.size); side = by.toFloat()
+        feel(Touch.Tick); nth = (nth + by).mod(all.size); side = by.toFloat()
         m.jump("dx", side * 90); m.to("dx", 0f, 9f, .9f)
     }
 
@@ -629,16 +633,16 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     /** Someone moved the photos themselves: the reel waits, then goes on from the photo they stopped at. */
     fun touch() { touched = m.t }
     fun turn(by: Int) { val n = open?.photos?.size ?: 0; if (n > 1) { touch(); frame = (frame + by).mod(n) } }
-    /** The next photo is ready to be seen. Slow when the reel turns it, quick under a finger. */
+    /** The next photo is ready to be seen. Slow when the reel turns it, at any pace; quick under a finger. */
     fun swapped(p: Sprite) {
         val mix = "mix_${p.key}"
         if (p.before == null || m[mix] > .5f) { p.before = p.picture; p.softBefore = p.soft(); p.was = if (p.key == "m:$last") drift else 0f }
         if (p.key == "m:$last") drift = 0f
-        m.jump(mix, 0f); m.to(mix, 1f, if (m.t - touched < REST) 7f else 2.6f)
+        m.jump(mix, 0f); m.to(mix, 1f, if (m.t - touched < REST) 7f else 2.6f / m.pace)
     }
     private fun play(dt: Float) {
         if (s != "letter" || still || held || pulled || menu || sure || read > 4 || !reel || m.t - touched < REST) return
-        if (abs(m["zm"] - 1) > .01f && m.spring("zm").goal != 1f) { m.to("zm", 1f, 2.2f); m.to("zx", 0f, 2.2f); m.to("zy", 0f, 2.2f) }
+        if (abs(m["zm"] - 1) > .01f && m.spring("zm").goal != 1f) { val w = 2.2f / m.pace; m.to("zm", 1f, w); m.to("zx", 0f, w); m.to("zy", 0f, w) }
         val p = sprites.firstOrNull { it.key == "m:$last" } ?: return; if (p.picture == null) return
         drift += dt
         // A photo that can not be read is passed over instead of stopping the reel.

@@ -80,6 +80,13 @@ val LocalText = compositionLocalOf { 1f }
 /** False while a screen is leaving, so nothing on it can be touched on the way out. */
 val LocalLive = compositionLocalOf { true }
 val LocalCalm = compositionLocalOf { false }
+/** How fast the small things move: the same pace as [Motion.pace]. */
+val LocalPace = compositionLocalOf { 1f }
+const val FAST = 2f
+/** A length of time at the pace of now, and none with reduced motion. */
+@Composable fun ms(time: Int): Int = if (LocalCalm.current) 0 else (time / LocalPace.current).toInt()
+/** The same spring in less time: twice as fast is four times as stiff. */
+fun <T> bounce(z: Float, stiff: Float, pace: Float) = androidx.compose.animation.core.spring<T>(z, stiff * pace * pace)
 
 val DIM = Color.White.copy(alpha = .72f)
 val SOFT = Color.White.copy(alpha = .86f)
@@ -116,7 +123,7 @@ fun Modifier.box(w: Float, h: Float) = size(w.dp, h.dp)
     chosen: Boolean? = null, switch: Boolean? = null, align: Alignment = Alignment.Center, hold: (() -> Unit)? = null, holdLabel: String? = null, content: @Composable BoxScope.() -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState(); val focused by source.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (pressed && give) .95f else 1f, tween(if (LocalCalm.current) 0 else 150, easing = CubicBezierEasing(.32f, .72f, 0f, 1f)), label = "press")
+    val scale by animateFloatAsState(if (pressed && give) .95f else 1f, tween(ms(150), easing = CubicBezierEasing(.32f, .72f, 0f, 1f)), label = "press")
     val on = enabled && LocalLive.current
     val touch = when {
         // Held as well as tapped: Android gives the small buzz, and a screen reader offers the same thing by name.
@@ -134,9 +141,8 @@ fun Modifier.box(w: Float, h: Float) = size(w.dp, h.dp)
 
 /** A rounded choice: white when it is the one. */
 @Composable fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, off: Color = Color.White.copy(alpha = .12f), ink: Color = WHITE_INK, height: Dp = 44.dp, side: Dp = 18.dp, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
-    val calm = LocalCalm.current
-    val fill by animateColorAsState(if (on) Color.White else off, tween(if (calm) 0 else 250), label = "chip")
-    val color by animateColorAsState(if (on) ink else Color.White, tween(if (calm) 0 else 250), label = "chip ink")
+    val fill by animateColorAsState(if (on) Color.White else off, tween(ms(250)), label = "chip")
+    val color by animateColorAsState(if (on) ink else Color.White, tween(ms(250)), label = "chip ink")
     Tap(null, onClick, modifier.heightIn(min = height), RoundedCornerShape(28.dp), fill, chosen = on) {
         Row(Modifier.padding(horizontal = side), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) { icon?.invoke(); T(text, 16f, 22f, color = color, lines = 1) }
     }
@@ -147,10 +153,9 @@ fun Modifier.box(w: Float, h: Float) = size(w.dp, h.dp)
     Tap(null, onClick, modifier.heightIn(min = 48.dp), RoundedCornerShape(28.dp), fill, enabled = enabled) { T(text, size, 24f, Modifier.padding(horizontal = 22.dp, vertical = 10.dp), color = if (enabled) Color.White else DIM, align = TextAlign.Center) }
 
 @Composable fun Switch(on: Boolean, ink: Color, modifier: Modifier = Modifier) {
-    val calm = LocalCalm.current
-    val x by animateFloatAsState(if (on) 24f else 0f, tween(if (calm) 0 else 350, easing = EASE), label = "switch")
-    val fill by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = .26f), tween(if (calm) 0 else 250), label = "switch fill")
-    val knob by animateColorAsState(if (on) ink else Color.White, tween(if (calm) 0 else 250), label = "switch knob")
+    val x by animateFloatAsState(if (on) 24f else 0f, tween(ms(350), easing = EASE), label = "switch")
+    val fill by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = .26f), tween(ms(250)), label = "switch fill")
+    val knob by animateColorAsState(if (on) ink else Color.White, tween(ms(250)), label = "switch knob")
     Box(modifier.box(56f, 32f).drawBehind {
         drawRoundRect(fill, cornerRadius = androidx.compose.ui.geometry.CornerRadius(16 * density))
         drawCircle(knob, 12 * density, androidx.compose.ui.geometry.Offset((16 + x) * density, 16 * density))

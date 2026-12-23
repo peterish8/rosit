@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">rosit</string>
+    <string name="widget_about">The sky at this hour, and a way to talk. It never shows your memories.</string>
+    <string name="widget_open">Open Rosit</string>
+    <string name="widget_words">How was today?</string>
+    <string name="widget_talk">Talk</string>
+    <string name="widget_talk_spoken">Talk to Rosit</string>
 </resources>

@@ -116,7 +116,7 @@ class BooksScreensTest : Fingers() {
         go("bookedit/sea"); run(2.0); rule.runOnUiThread { st.sure = true }; run(.5); surely(3); assertEquals("books", st.a.route); run(1.0); assertEquals("sea", shelf.binned.single().id); shot("books-bin")
         tap("Delete Sea Letters for good. It asks once more", .5); assertEquals(1, shelf.binned.size); shot("books-bin-asks"); tap("Delete Sea Letters for good"); wait { shelf.binned.isEmpty() }; assertEquals(3, shelf.books.size)
         // One that was never finished can go too.
-        tap("New book", 1.5); val id = st.id!!; write(1, "Half a thought"); run(1.0); tap("Delete this book", .5); surely(3); assertEquals(id, shelf.binned.single().id); assertTrue(shelf.unfinished.isEmpty())
+        tap("New book", 1.5); val id = st.id!!; write(1, "Half a thought"); run(1.0); tap("Delete this book", .5); surely(3); wait { shelf.binned.isNotEmpty() }; assertEquals(id, shelf.binned.single().id); assertTrue(shelf.unfinished.isEmpty())
     }
     @Test fun everyPartCanBeChangedAndDeleted() {
         some(); open(prefs = on); go("book/sea"); run(2.0)

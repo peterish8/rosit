@@ -3,6 +3,14 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.2.2 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51266441553), source `2963904`: release lint, release tests and production signing passed. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.2) are those same files, version 2.2.2 (27), original production key. GitHub's checksums of the public files match:
+  - `rosit.apk`, any phone, 38.8 MB: `1d1865d485d03da08286fc5daf84bb2922b31b5ba24697cba2d24dd6b4796fcd`
+  - `rosit-arm64-v8a.apk`, 25.7 MB: `b6ca7b9e20f249299a43be27aabe557d2ec346c459cd219e47d0f8c504ffbd6f`
+  - `rosit-armeabi-v7a.apk`, 24.1 MB: `5d7c84e215424640c606881f410dfb655e5284f39e7a22389bea4070d1676eeb`
+- Not verified: the signed upgrade over 2.2.1. The owner chose to publish without it, and the release notes say so. It has no database change. Everything listed under 2.2.1 as not verified is still open.
+
 ## 2.2.1 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51241076489), source `495bfd5`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.1) are those same files, version 2.2.1 (26), original production key. GitHub's checksums matched the tested files before the release was made public:
