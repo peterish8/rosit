@@ -46,6 +46,10 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
         notes.any { it.part == part } -> copy(notes = notes.map { if (it.part == part) it.copy(text = text) else it })
         else -> copy(notes = notes + BookNoteEntity(id, part, text, System.currentTimeMillis()))
     }
+    /** Files that come back. One whose place was taken meanwhile goes behind the others. */
+    fun plus(more: List<BookFileEntity>, paths: Map<String, File>): Book { var all = files
+        for (f in more) if (all.none { it.part == f.part && it.relativePath == f.relativePath }) { val same = all.filter { it.part == f.part }; all = all + if (same.any { it.position == f.position }) f.copy(position = same.maxOf { it.position } + 1) else f }
+        return copy(files = all.sortedBy { it.position }, at = paths + at) }
     /** A thought with nothing in it is not kept. */
     val told get() = notes.filter { n -> n.text.isNotBlank() || files.any { it.part == n.part } }
     fun voices(part: String) = files.filter { it.part == part }.mapNotNull { at[it.relativePath] }
@@ -97,15 +101,23 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     private var saving: Job? = null
     private val disk = Mutex()
 
-    /** The new thought being added to a book that is already here. */
+    /** The one part being added or changed. Without it the whole book is open. */
     var note by mutableStateOf<String?>(null); private set
-    fun think(id: String) { val b = book(id) ?: return; val part = "note-${UUID.randomUUID()}"; note = part; making = b.with(part, "") }
-    /** Takes one thought out, with its voice. */
-    fun forget(part: String) {
-        val b = making ?: return; val old = b.notes.firstOrNull { it.part == part } ?: return; val voices = b.files.filter { it.part == part }
-        set(true) { it.copy(notes = it.notes - old, files = it.files - voices.toSet()) }
-        say("Thought taken out", "Undo") { val back = { now: Book -> if (now.notes.any { it.part == part }) now else now.copy(notes = (now.notes + old).sortedBy { it.createdAt }, files = now.files + voices, at = now.at + b.at) }
-            if (making?.id == b.id) set(true, b.id, back) else scope.launch { book(b.id)?.let { keepSafe(back(it)); load() } } }
+    var fresh by mutableStateOf(false); private set
+    fun think(id: String) { val b = book(id) ?: return; val part = "note-${UUID.randomUUID()}"; note = part; fresh = true; making = b.with(part, "") }
+    fun revise(id: String, part: String) { making = book(id) ?: return; note = part; fresh = false }
+    /** Takes out a part with its voices, or only one [voice]. The files wait a day, so Undo finds them. */
+    fun remove(id: String, part: String, voice: BookFileEntity? = null) {
+        val b = making?.takeIf { it.id == id } ?: book(id) ?: return; if (talking == part || hearing == part) { say("Your words are still being written. Try again in a moment.", null, null); return }
+        val old = b.notes.firstOrNull { it.part == part }; val files = if (voice != null) listOf(voice) else b.files.filter { it.part == part }
+        fun out(x: Book) = x.copy(files = x.files - files.toSet()).let { if (voice != null) it else if (old != null) it.copy(notes = it.notes.filter { n -> n.part != part }) else it.with(part, "") }
+        fun back(x: Book) = x.plus(files, b.at).let { if (old != null && it.notes.none { n -> n.part == part }) it.copy(notes = (it.notes + old).sortedBy { n -> n.createdAt }) else if (old == null && it.words(part).isBlank()) it.with(part, b.words(part)) else it }
+        alter(id, ::out) { say(if (voice != null) "Recording deleted" else "Deleted", "Undo") { alter(id, ::back) } }
+    }
+    /** Changes a book whether it is open for changing or only being read. */
+    private fun alter(id: String, turn: (Book) -> Book, then: () -> Unit = {}) {
+        if (making?.id == id) { set(true, id, turn); then() }
+        else change("It could not be changed. Nothing was lost.") { book(id)?.let { b -> if (keepSafe(turn(b).let { it.copy(row = it.row.copy(updatedAt = System.currentTimeMillis())) })) then() } }
     }
 
     fun begin(): String = UUID.randomUUID().toString().also { id -> val now = System.currentTimeMillis(); making = Book(BookEntity(id, createdAt = now, updatedAt = now)) }
@@ -148,7 +160,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     fun drop(f: BookFileEntity) {
         val b = making ?: return
         if (b.row.kept && b.photos.size == 1) { say("A book keeps at least one photo. Add another first.", null, null); return }
-        set(true) { it.copy(files = it.files - f) }; say("Photo taken out", "Undo") { set(true, b.id) { now -> if (f in now.files) now else now.copy(files = (now.files + f).sortedBy { it.position }) } }
+        set(true) { it.copy(files = it.files - f) }; say("Photo taken out", "Undo") { set(true, b.id) { now -> if (f in now.files) now else now.plus(listOf(f), b.at) } }
     }
 
     private fun folder() = File(app.filesDir, "book-voices")
@@ -192,7 +204,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
             talking != null || hearing != null -> { say("Finish talking first", null, null); return }
             adding > 0 -> { say("Still adding a photo", null, null); return }
             b.photos.isEmpty() -> { say("Add a photo of the book first", null, null); return }
-            note != null && b.told.none { it.part == note } -> { say("Say or write it first", null, null); return }
+            note?.let { n -> b.words(n).isBlank() && b.files.none { it.part == n } } == true -> { say("Say or write it first", null, null); return }
             b.row.said.isBlank() && b.row.felt.isBlank() && b.files.none { it.part != PHOTO } && b.told.isEmpty() -> { say("Say or write a little about it first", null, null); return }
         }
         saving?.cancel(); val fresh = !b.row.kept
@@ -202,7 +214,14 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
             making = null; note = null; load(); LibraryFolderBackup.schedule(app); done(); say(if (fresh) "Kept with your books" else "Saved", null, null)
         }
     }
-    fun trash(b: Book) = change("It could not be moved. It is still here.") { store.save(b.row.copy(trashedAt = System.currentTimeMillis()), b.files); say("Moved to the bin", "Undo") { restore(b) } }
+    /** To the bin, finished or not. Nothing may still be on its way in, or it would bring the book back. */
+    fun trash(id: String): Boolean {
+        if (talking != null || hearing != null || adding > 0) { say("Something is still being added. Try again in a moment.", null, null); return false }
+        val b = making?.takeIf { it.id == id } ?: book(id) ?: return false; saving?.cancel(); making = null; note = null
+        change("It could not be moved. It is still here.") { disk.withLock { store.save(b.row.copy(trashedAt = System.currentTimeMillis()), b.files, b.told) }; say("Moved to the bin", "Undo") { restore(b) } }
+        return true
+    }
+    fun erase(b: Book) = change("It could not be deleted.") { store.delete(b.id); say("Deleted for good", null, null) }
     fun restore(b: Book) = change("It could not be brought back. It is still in the bin.") { store.save(b.row.copy(trashedAt = null), b.files); say("Back where it was", null, null) }
 
     /* ---------- finding one again ---------- */

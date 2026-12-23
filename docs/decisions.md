@@ -113,6 +113,11 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 **Decided:** `LetterPanel.kt` draws one panel whose size springs between what it holds (`Stage.show`). The old words leave before the new ones come. A memory can not be moved to a day that has not happened.
 **Why:** the owner asked for the three dots themselves to turn into the calendar, and the calendar into the slider.
 
+### Everything in a book can be changed and deleted where it is read
+**Decided:** the bin button is at the top of an open book and uses the same card and wait as a memory. Each part has three dots that open Change and Delete under its name. A part or a recording goes at once, with Undo; its files wait a day. A book cannot go while a voice or photo is still coming in, because that would bring it back.
+**Why:** all of it existed or half existed, but below the last thought or behind the pencil, and the owner could not find it.
+**Changes if:** a part needs more than these two choices.
+
 ### The bin empties itself after ten days
 **Decided:** Delete asks in its own card and cannot be pressed for two seconds. The memory then waits in the bin for `BIN_DAYS` (10), with the days left shown, and is then deleted for good when the library is read. Memories binned before this version get the full ten days from its first start (`bin_since`), so an update never deletes anything at once.
 **Why:** the owner asked for the wait, the second question and the ten days.

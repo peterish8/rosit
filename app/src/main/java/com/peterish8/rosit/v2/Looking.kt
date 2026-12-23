@@ -445,18 +445,18 @@ internal val RED = Color(214, 48, 58, 150)
 
 /** Deleting takes a breath: the red button fills for two seconds before it can be pressed, and the memory then waits in the bin. */
 @Composable fun SurePage(f: Flow) {
-    val st = f.st; val a = f.a; val here = { s: Stage -> s.sure && (s.s == "letter" || s.s == "edit") }
+    val st = f.st; val a = f.a; val here = { s: Stage -> s.sure && (s.s == "letter" || s.s == "edit" || s.s == "book" || s.s == "bookedit") }; val book = held(st.sure, st.s.startsWith("book")) == true
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(st.sure) { ready = false; if (st.sure) { kotlinx.coroutines.delay(2000); ready = true } }
     val fill by androidx.compose.animation.core.animateFloatAsState(if (st.sure) 1f else 0f, androidx.compose.animation.core.tween(if (st.sure && !st.still) 2000 else 0, easing = androidx.compose.animation.core.LinearEasing), label = "wait")
     Kid(st, "sure-veil", 0, Modifier.fillMaxSize(), on = here) { Box(Modifier.fillMaxSize().background(Color(4, 6, 20, 120)).pointerInput(Unit) { detectTapGestures { st.sure = false } }) }
     Kid(st, "sure", 0, Modifier.at(24f, 300f + st.dy / 2).width(342.dp), on = here) {
         Column(Modifier.fillMaxWidth().background(Color(34, 24, 44, 252), RoundedCornerShape(30.dp)).pointerInput(Unit) { detectTapGestures { } }.padding(24.dp)) {
-            T("Delete this memory?", 25f, 33f, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, track = -.02f, most = 1.2f)
+            T(if (book) "Delete this book?" else "Delete this memory?", 25f, 33f, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, track = -.02f, most = 1.2f)
             T("It waits in the bin for $BIN_DAYS days. You can put it back until then.", 17f, 25f, Modifier.padding(top = 8.dp), color = SOFT, most = 1.4f)
             Row(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                 Tap(null, { st.sure = false }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), Color.White.copy(alpha = .14f)) { T("Keep it", 18f, 26f, lines = 1, most = 1.2f) }
-                Tap(if (ready) "Yes, delete" else "Yes, delete. Wait two seconds", { val m = st.mem(st.id); st.sure = false; if (m != null) { a.trash(m); a.reset() } }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), RED.copy(alpha = .32f), enabled = ready) {
+                Tap(if (ready) "Yes, delete" else "Yes, delete. Wait two seconds", { val m = st.mem(st.id); st.sure = false; if (book) { if (st.id?.let(a.shelf::trash) == true) a.reset("books") } else if (m != null) { a.trash(m); a.reset() } }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), RED.copy(alpha = .32f), enabled = ready) {
                     Box(Modifier.matchParentSize().drawBehind { drawRect(RED.copy(alpha = .75f), size = androidx.compose.ui.geometry.Size(size.width * fill, size.height)) })
                     T("Yes, delete", 18f, 26f, Modifier.graphicsLayer { alpha = if (ready) 1f else .6f }, lines = 1, most = 1.2f)
                 }

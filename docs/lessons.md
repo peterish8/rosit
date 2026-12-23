@@ -4,6 +4,12 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-23: a delete nobody could find (2.2.2)
+
+**1. Deleting a book worked, and its test passed, but the owner said it was not possible.** The button came after every thought, so more thoughts pushed it further away. *Fix:* it is at the top, and each part carries its own choices. *Rule:* when something grows, look at where the buttons below it end up.
+
+**2. A test stood still without failing.** `performScrollTo` waits for a clock these tests hold still. *Rule:* use `swipe` in the screen tests.
+
 ## 2026-12-23: a tested file that was no longer the same file (2.2.1)
 
 **1. The computer restarted without warning after the signed files had been checked.** All three kept their right sizes, but none matched its checksum any more, and the end of one was only zeros. *Fix:* download them again from the build and check again. *Rule:* compare checksums right before publishing, not only once after the download.
