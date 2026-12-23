@@ -30,7 +30,6 @@ import kotlin.math.roundToInt
 
 /** The newest published build, as its GitHub release describes it. */
 const val RELEASE_API = "https://api.github.com/repos/peterish8/rosit/releases/latest"
-const val RELEASE_PAGE = "https://github.com/peterish8/rosit/releases/latest"
 const val UPGRADE_APK_NAME = "rosit.apk"
 const val UPGRADE_CHECKSUM_NAME = "rosit.apk.sha256"
 const val UPGRADE_FOLDER = "updates"
@@ -65,7 +64,6 @@ sealed class UpgradeProblem(message: String) : Exception(message) {
     data object InstallerUnavailable : UpgradeProblem("Android could not open the installer. Check your device settings and try again.")
     data object ChecksumUnavailable : UpgradeProblem("The release checksum couldn’t be verified. Try checking for the update again.")
     data object NotNewer : UpgradeProblem("This copy already has that build, so there is nothing to install.")
-    data object Cancelled : UpgradeProblem("Download stopped. Nothing was installed.")
 }
 
 /**
@@ -130,19 +128,6 @@ fun notesLines(body: String?): List<String> {
             }
         }
         .toList()
-}
-
-/** Pure: "today", "yesterday", "3 days ago", or the date. */
-fun releasedAgo(whenItWas: Instant, now: Instant = Instant.now()): String {
-    val days = java.time.Duration.between(whenItWas, now).toDays()
-    return when {
-        days <= 0L -> "today"
-        days == 1L -> "yesterday"
-        days < 14L -> "$days days ago"
-        else -> java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault())
-            .withZone(java.time.ZoneId.systemDefault())
-            .format(whenItWas)
-    }
 }
 
 /** Pure: the release's newest build, or null when its JSON names no rosit APK. */
@@ -408,13 +393,6 @@ fun openInstaller(context: Context, file: File): Boolean {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }.isSuccess
-}
-
-/** Opens the release page, where an update that cannot be installed here can be downloaded. */
-fun openReleasePage(context: Context) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASE_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
 }
 
 /** Shares only the downloaded update file; the cache folder is not otherwise readable. */

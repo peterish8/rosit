@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import com.peterish8.rosit.data.BookEntity
 import com.peterish8.rosit.data.BookFileEntity
 import com.peterish8.rosit.data.BookStore
-import com.peterish8.rosit.data.BookStore.Companion.FELT
 import com.peterish8.rosit.data.BookStore.Companion.PHOTO
 import com.peterish8.rosit.data.BookStore.Companion.SAID
 import com.peterish8.rosit.data.LibraryFolderBackup

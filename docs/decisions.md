@@ -119,6 +119,11 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Why:** the owner wants scene and object recognition that can use the existing local buckets while keeping the library and voice on the phone. The local classifier remains available without a network request.
 **Changes if:** the owner asks for automatic photo uploads or a broader cloud context.
 
+### 1.x postcards, stickers, recaps and reminders are gone from the app
+**Decided:** 2.1.1 removed their code and fonts. The `keepsakes_v1` settings row stays in the database. No screen writes it, backups still carry and merge it, and hidden days are still read from it.
+**Why:** no 2.x screen opened them, and the release build was already dropping the code. What people made there is theirs, so the data is kept.
+**Changes if:** the owner asks for postcards again. The code is in Git before 2.1.1.
+
 ### Publish the exact file that was tested
 **Decided:** run `release.yml` with `publish=false`, test that APK as an upgrade, then attach the same file to the GitHub release.
 **Why:** `publish=true` builds again, so the published file would not be the tested one.

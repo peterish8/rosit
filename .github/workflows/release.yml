@@ -123,10 +123,13 @@ jobs:
           SHARED_CONVEX_URL: ${{ vars.SHARED_CONVEX_URL }}
           SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
         run: |
-          bash ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease \
-            -PappVersionName='${{ steps.version.outputs.version }}' \
-            -PappVersionCode='${{ steps.version.outputs.code }}' \
-            -PreleaseStoreFile="$RUNNER_TEMP/rosit-release.p12"
+          # Two runs, so packaging starts with the memory the tests used given back.
+          for tasks in "lintRelease testReleaseUnitTest" "assembleRelease"; do
+            bash ./gradlew --no-daemon $tasks \
+              -PappVersionName='${{ steps.version.outputs.version }}' \
+              -PappVersionCode='${{ steps.version.outputs.code }}' \
+              -PreleaseStoreFile="$RUNNER_TEMP/rosit-release.p12"
+          done
 
       - name: Prepare updater assets
         id: assets

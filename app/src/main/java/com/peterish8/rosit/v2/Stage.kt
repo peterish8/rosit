@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -19,7 +18,6 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
-import kotlin.math.sin
 
 /** Where one photo sits. [f] is 1 when it fills the top of the screen, [d] is how long it waits. [list] scrolls it, and it fades above [top]. */
 data class Pose(val x: Float, val y: Float, val w: Float, val h: Float, val r: Float, val o: Float = 1f, val a: Float = 0f, val z: Int = 5, val f: Float = 0f,
@@ -87,7 +85,6 @@ const val MANY = "many"
 internal const val STAY = 5.5f
 internal const val REST = 15.0
 private val CREATE = setOf("pick", "cam", "talk", "write", "read", "file", "add", "call")
-private val NIGHTLY = setOf("calltime", "ring", "call", "later", "settings")
 private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
 
 /**
@@ -235,7 +232,6 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val t = m.at.hour + m.at.minute / 60f; val from = 301f * h / 844; val to = 699f * h / 844
         return 48f + (m.at.dayOfMonth - 1) / 30f * 290 to from + ((if (t < 5) t + 24 else t) - 6).coerceIn(0f, 18.6f) / 18 * (to - from)
     }
-    val pickList get() = roll.map { it.key }
 
     /* ---------- moving between screens ---------- */
     private fun night(m: Mem?) = m != null && (m.at.hour >= 19 || m.at.hour < 5)

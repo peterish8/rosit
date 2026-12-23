@@ -15,7 +15,6 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** A book somebody read: what it said, and what it left behind. It never appears among ordinary memories. */
 @Entity(tableName = "books")

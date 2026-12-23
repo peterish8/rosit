@@ -31,7 +31,6 @@ data class AssetRecord(val id: String, val mimeType: String, val byteCount: Long
 data class RemovedBucket(val bucket: BucketEntity, val where: Map<String, Set<String>>)
 data class SaveReceipt(val memoryId: String, val savedAt: Long)
 data class RecoveredDraft(val draft: MemoryDraft)
-data class ImportItem(val sourceUri: Uri, val mimeType: String)
 data class ImportFailure(val uri: Uri, val reason: String)
 data class ImportResult(val savedMemoryIds: List<String>, val failures: List<ImportFailure>)
 
