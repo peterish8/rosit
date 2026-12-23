@@ -65,11 +65,12 @@ class TouchScreensTest : Screens() {
     @Test fun smallTouches() {
         try {
             open(live = true); go("memory/${ids["sea"]}"); run(3.0); assertEquals(-1, felt()); val told = ArrayList<Touch>(); val real = st.feel; st.feel = { told += it; real(it) }
-            waves.performTouchInput { down(Offset(width * .3f, height / 2f)); up() }; run(.2); assertEquals("told $told, player $player", HapticFeedbackConstants.CLOCK_TICK, felt())
-            go("settings"); run(3.0); shot("touch-on"); tap("Small touches", .5); assertFalse(V2Store.now(app).touch); shot("touch-off")
+            waves.performTouchInput { down(Offset(width * .3f, height / 2f)); up() }; run(.2); assertEquals("told $told, player $player", HapticFeedbackConstants.VIRTUAL_KEY, felt())
+            go("settings"); run(3.0); tap("Screen and touch", 1.0); shot("touch-on"); tap("Small touches", .5); assertFalse(V2Store.now(app).touch); shot("touch-off")
             assertFalse(app.getSharedPreferences("rosit_v2", 0).getBoolean("touch", true))
-            st.feel(Touch.Kept); assertEquals("Off is off", HapticFeedbackConstants.CLOCK_TICK, felt())
-            tap("Small touches", .5); assertTrue(V2Store.now(app).touch); assertEquals("Turned on, it shows itself", HapticFeedbackConstants.CONTEXT_CLICK, felt())
+            st.feel(Touch.Kept); assertEquals("Off is off", HapticFeedbackConstants.VIRTUAL_KEY, felt())
+            tap("Small touches", .5); assertTrue(V2Store.now(app).touch); assertEquals("Turned on, it shows itself", HapticFeedbackConstants.CONFIRM, felt())
+            tap("Try vibration", .5); assertEquals(HapticFeedbackConstants.CONFIRM, felt())
             st.feel(Touch.Kept); assertEquals(HapticFeedbackConstants.CONFIRM, felt())
         } finally { V2Store.update(app) { it.copy(touch = true) } }
     }

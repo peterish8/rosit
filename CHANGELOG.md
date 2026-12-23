@@ -2,6 +2,11 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
+## 2.3.0 (29)
+
+- Settings now keeps Faster screens and Small touches together under Screen and touch.
+- Small touches gives clearer feedback when photos settle. Try vibration lets you check it in Settings. Your phone's touch settings still apply.
+
 ## 2.2.3 (28)
 
 - Settings: "Faster screens", under Movement. Screens and buttons move the same way in half the time. It is off until you turn it on. The sea, the sky and photos that play by themselves keep their pace.

@@ -369,10 +369,10 @@ class MotionScreensTest : Screens() {
     @Test fun fasterScreens() {
         fun opening(): Int { go("home"); run(4.0); go("memory/${ids["sea"]}"); var n = 0; while (n < 600 && (n < 5 || st.sprites.first { it.key == "m:${ids["sea"]}" }.let { kotlin.math.abs(it.w.x - 390f) > 1f || kotlin.math.abs(it.y.x) > 1f })) { run(1 / 60.0); n++ }; return n }
         try {
-            open(live = true); val slow = opening(); go("settings"); run(3.0); shot("fast-off"); tap("Faster screens", 1.0); shot("fast-on")
+            open(live = true); val slow = opening(); go("settings"); run(3.0); tap("Screen and touch", 1.0); shot("fast-off"); tap("Faster screens", 1.0); shot("fast-on")
             assertTrue(V2Store.now(app).fast); assertTrue(app.getSharedPreferences("rosit_v2", 0).getBoolean("fast", false)); assertEquals(FAST, st.m.pace, 0f)
             val fast = opening(); assertTrue("$slow frames, then $fast", fast in (slow / 2 - 3)..(slow / 2 + 3)); shot("fast-letter")
-            go("settings"); run(2.0); tap("Faster screens", 1.0); assertFalse(V2Store.now(app).fast); assertEquals(1f, st.m.pace, 0f)
+            go("settings"); run(2.0); tap("Screen and touch", 1.0); tap("Faster screens", 1.0); assertFalse(V2Store.now(app).fast); assertEquals(1f, st.m.pace, 0f)
         } finally { V2Store.update(app) { it.copy(fast = false) } }
     }
     @Test fun reducedMotionHasNothingToHurry() { open(still = true, prefs = V2Prefs(fast = true)); assertEquals(1f, st.m.pace, 0f) }

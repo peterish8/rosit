@@ -243,11 +243,19 @@ private var padRight: ((String) -> Unit)? = null
             val d = density; val x = 14 + 314 * shown; drawRoundRect(Color.White.copy(alpha = .2f), Offset(0f, 21 * d), Size(size.width, 6 * d), CornerRadius(3 * d)); drawRoundRect(Color.White, Offset(0f, 21 * d), Size(x * d, 6 * d), CornerRadius(3 * d))
             drawCircle(Color.Black.copy(alpha = .25f), 15 * grow * d, Offset(x * d, 25.5f * d)); drawCircle(Color.White, 14 * grow * d, Offset(x * d, 24 * d))
         }
-        // Only how long things take. The sky and the water keep the slider above, and reduced motion has nothing to hurry.
-        Entry("Faster screens", switch = prefs.fast, enabled = !st.still) { V2Store.update(context) { it.copy(fast = !it.fast) } }
-        Entry("Small touches", switch = prefs.touch) { V2Store.update(context) { it.copy(touch = !it.touch) }; if (!prefs.touch) Touch.Land.on(hand) }
         Box(Modifier.height(8.dp))
         @Composable fun Part(name: String, inside: String, body: @Composable () -> Unit) = Group(name, inside, open == name, { open = if (open == name) null else name }, body)
+        Part("Screen and touch", "Speed and vibration") {
+            Entry("Faster screens", switch = prefs.fast, enabled = !st.still) { V2Store.update(context) { it.copy(fast = !it.fast) } }
+            if (st.still) T("Reduced motion is on", 15f, 21f, color = Color(0xFFC9BCC7))
+            Entry("Small touches", switch = prefs.touch) {
+                V2Store.update(context) { it.copy(touch = !it.touch) }
+                if (!prefs.touch && !Touch.Kept.on(hand)) a.say("Touch vibration is unavailable. Check your phone's haptic settings.")
+            }
+            if (prefs.touch) Entry("Try vibration", arrow = false) {
+                if (!Touch.Kept.on(hand)) a.say("Touch vibration is unavailable. Check your phone's haptic settings.")
+            }
+        }
         Part("Nightly call", "Time, photo and name") {
             Entry("Time", NightCall.nextText(prefs)) { a.go("nightly") }
             val calls = rememberCoroutineScope(); val face = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) calls.launch { a.say(if (CallPhoto.choose(context, uri)) "This photo is on your calls now" else "That photo could not be opened") } }
