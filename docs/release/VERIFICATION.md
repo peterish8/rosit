@@ -3,6 +3,17 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.2.1 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51241076489), source `495bfd5`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.1) are those same files, version 2.2.1 (26), original production key. GitHub's checksums matched the tested files before the release was made public:
+  - `rosit.apk`, any phone, 38.8 MB: `505ce3ea8c000842e86d877a2a3031981cca105f498ec7b17d5c1a7239e59901`
+  - `rosit-arm64-v8a.apk`, 25.7 MB: `8ee037ea344dc5155e2b3b628705d8e023d96d4eee8ac795324b1bff8cfefeac`
+  - `rosit-armeabi-v7a.apk`, 24.1 MB: `3ad4235f635fa0a8773b40a96a8492fd3deb20ea2c1570b06405e686a1f6729a`
+- All debug tests, all 75 release tests and release lint passed on `3f2b511`, with the three real search models. After the last small changes the Books, backup and upgrade tests passed again here, and the online checks and the release build ran on the final code.
+- Signed upgrade on an Android 15 emulator, published 2.2.0 to `rosit.apk`: three memories, two drafts, the PIN and a kept book stayed. Two thoughts were added to that book. One stayed after the app was closed before Save, the other was kept with Save.
+- The first small update, on a second Android 15 emulator with 2.2.0: Updates showed the changes and the size of the 64-bit file (24.5 MB as the phone counts it), downloaded it and installed it. The installed file has the checksum of `rosit-arm64-v8a.apk`. The memory, three drafts and the PIN stayed, and Updates said it is the newest.
+- Not verified: the 32-bit file on a phone, a physical phone, a real microphone, a spoken thought and its "Writing…" light on a phone (tests and pictures only), live words, Google sign-in, and letters written online.
+
 ## 2.2.0 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51230876416), source `7769e04`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.0) are those same files, version 2.2.0 (25), original production key. GitHub's checksums of the public files match:
