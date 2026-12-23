@@ -50,7 +50,7 @@ interface BookDao {
     @Query("SELECT * FROM books ORDER BY createdAt DESC") suspend fun books(): List<BookEntity>
     @Query("SELECT * FROM book_files ORDER BY position") suspend fun files(): List<BookFileEntity>
     @Query("SELECT * FROM book_files WHERE bookId=:id") suspend fun filesOf(id: String): List<BookFileEntity>
-    @Query("SELECT * FROM book_notes ORDER BY createdAt") suspend fun notes(): List<BookNoteEntity>
+    @Query("SELECT * FROM book_notes ORDER BY createdAt, rowid") suspend fun notes(): List<BookNoteEntity>
     @Insert suspend fun putNotes(notes: List<BookNoteEntity>)
     @Query("DELETE FROM book_notes WHERE bookId=:id") suspend fun clearNotes(id: String)
     @Upsert suspend fun put(book: BookEntity)

@@ -82,13 +82,14 @@ class BooksScreensTest : Fingers() {
         tap("Save", .5); assertEquals("Say or write it first", st.a.note?.text)
         write(0, "I did not feel sad this time."); tap("Save"); wait { st.a.route == "book/tea" }; run(2.0); assertEquals(listOf("I did not feel sad this time."), shelf.book("tea")!!.notes.map { it.text })
         // A second one, spoken, and left before it was kept: nothing is lost.
-        tap("Add a thought", 2.0); tap("Talk. What do you feel?", 1.0); speak("the uncle was right"); run(.3); rule.runOnUiThread { shelf.hush() }; wait { shelf.hearing == null }
-        // Held in the moment the words are still on their way.
-        @Suppress("UNCHECKED_CAST") val hearing = Shelf::class.java.getDeclaredField("hearing\$delegate").apply { isAccessible = true }.get(shelf) as androidx.compose.runtime.MutableState<String?>
-        rule.runOnUiThread { hearing.value = shelf.note }; run(.9); shot("thought-2"); assertTrue(has("Writing…")); rule.runOnUiThread { hearing.value = null }; run(.3); rule.runOnUiThread { st.a.back() }; run(1.0); wait { shelf.book("tea")!!.notes.size == 2 }; run(1.5); swipe(195f, 600f, 195f, 150f); run(1.0); shot("thought-3")
+        tap("Add a thought", 2.0); tap("Talk. What do you feel?", 1.0); speak("the uncle was right"); run(.3); rule.runOnUiThread { shelf.hush(); assertEquals("Left while the words are still on their way", shelf.note, shelf.hearing); st.a.back() }; run(1.0); wait { shelf.hearing == null && shelf.book("tea")!!.notes.size == 2 }; run(1.5); swipe(195f, 600f, 195f, 150f); run(1.0); shot("thought-3")
         val two = shelf.book("tea")!!; assertEquals("the uncle was right", two.notes[1].text); assertEquals(1, two.voices(two.notes[1].part).size); assertTrue("The first words stay", two.row.felt.startsWith("I called home"))
         // Opened and left empty, it leaves nothing.
-        tap("Add a thought", 1.5); rule.runOnUiThread { st.a.back() }; run(1.5); assertEquals(2, shelf.book("tea")!!.notes.size)
+        tap("Add a thought", 1.5)
+        // Held in the moment the words are still on their way.
+        @Suppress("UNCHECKED_CAST") val hearing = Shelf::class.java.getDeclaredField("hearing\$delegate").apply { isAccessible = true }.get(shelf) as androidx.compose.runtime.MutableState<String?>
+        rule.runOnUiThread { hearing.value = shelf.note }; run(.9); shot("thought-2"); assertTrue(has("Writing…")); rule.runOnUiThread { hearing.value = null }; run(.3)
+        rule.runOnUiThread { st.a.back() }; run(1.5); assertEquals(2, shelf.book("tea")!!.notes.size)
         rule.runOnUiThread { shelf.ask("uncle was right") }; wait { shelf.shown.firstOrNull()?.id == "tea" && !shelf.looking }; rule.runOnUiThread { shelf.ask("") }
         // One can be taken out, and comes back with its voice.
         tap("Change this book", 2.0); shot("thought-4"); rule.runOnUiThread { shelf.forget(two.notes[1].part) }; run(.5); assertEquals(1, shelf.making!!.notes.size); tap("Undo", .5); assertEquals(2, shelf.making!!.notes.size)

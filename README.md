@@ -1,6 +1,6 @@
 <p align="center"><a href="https://github.com/peterish8/rosit/releases/latest"><img src="docs/art/hero.svg" width="100%" alt="Rosit, a private diary that listens. Three screens over the sea: Home, the nightly call and a finished letter."></a></p>
 
-<h3 align="center">Pick a photo. Talk about it. Keep the letter.</h3>
+<h1 align="center">Pick a photo. Talk about it. Keep the letter.</h1>
 
 <p align="center"><a href="https://github.com/peterish8/rosit/releases/latest"><b>Download for Android</b></a> &nbsp;·&nbsp; <a href="#your-privacy">Privacy</a> &nbsp;·&nbsp; <a href="CHANGELOG.md">What is new</a></p>
 
