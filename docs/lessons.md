@@ -4,6 +4,10 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-23: a tested file that was no longer the same file (2.2.1)
+
+**1. The computer restarted without warning after the signed files had been checked.** All three kept their right sizes, but none matched its checksum any more, and the end of one was only zeros. *Fix:* download them again from the build and check again. *Rule:* compare checksums right before publishing, not only once after the download.
+
 ## 2026-12-23: a test that looked too early (2.2.1)
 
 **1. The delete test failed once in a full run and passed every time after.** Its picture showed Home although the bin had been asked for. Nothing in the app leaves the bin by itself, so the likely cause is that the test looked before the screen had followed the route. *Fix:* it waits until the bin is on screen. *Rule:* a time to wait is a guess on a busy computer; wait for the screen itself.
