@@ -175,7 +175,7 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
     val tags = remember(st.s == "write", c.state.said, c.state.bucketName, k) { if (st.s != "write") emptyList() else noticed(c.state).map { measurer.measure(it.first, style(it.second * k, it.second * 1.3f * k, track = -.02f), maxLines = 1, softWrap = false, density = unit) } }
     val before = remember { doubleArrayOf(0.0) }
     if (list.isNotEmpty() || tags.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
-        m.beat; val t = m.t; val dt = (t - before[0]).toFloat().coerceIn(0f, .1f); before[0] = t; val near = if (st.still) 1f else 1 - exp(-dt * 11); val dim = if (st.still) 1f else 1 - exp(-dt * 4)
+        m.beat; val t = m.trip; val dt = (t - before[0]).toFloat().coerceIn(0f, .1f); before[0] = t; val near = if (st.still) 1f else 1 - exp(-dt * 11); val dim = if (st.still) 1f else 1 - exp(-dt * 4)
         val quiet = 1 - .24f * m["hz"].coerceIn(0f, 1f); val fell = f.fell; val low = clean[0]
         scale(density, density, Offset.Zero) {
             for ((i, w) in list.withIndex()) {
@@ -234,7 +234,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     val waiting = s.voice != null && s.said.isBlank() && s.draft.story.isNullOrBlank() && f.mute && !f.quick
     val ways = !f.quick && s.said.isNotBlank() && !s.draft.story.isNullOrBlank() && keys == 0f; val tale = st.tale
     val writing = remember { androidx.compose.ui.focus.FocusRequester() }
-    LaunchedEffect(st.s) { if (st.s == "read" && f.typing) { f.typing = false; kotlinx.coroutines.delay(450); runCatching { writing.requestFocus() } } }
+    LaunchedEffect(st.s) { if (st.s == "read" && f.typing) { f.typing = false; kotlinx.coroutines.delay((450 / st.m.pace).toLong()); runCatching { writing.requestFocus() } } }
     LaunchedEffect(st.s, s.said, s.draft.story == null) { if (st.s == "read") f.retold() }
     Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top - if (ways) 58f else 0f), on = on) {
         Write(s.draft.story.orEmpty(), { c.edit(letter = it) }, if (f.quick) "Say a few words about it" else "Dear Diary,", Modifier.fillMaxSize().focusRequester(writing).graphicsLayer { alpha = if (tale.moving) 0f else 1f }, options = sentence, enabled = !tale.moving)

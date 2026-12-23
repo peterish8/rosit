@@ -80,17 +80,17 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
         if (known != null) { busy = false; land(to, known, to != EXACT, apply); return }
         busy = true
         job = scope.launch {
-            val from = m.t
+            val from = m.trip
             val text = LetterWriters.write(said, to, online).body.trim()
             // Long enough to be seen happening, even when the phone is quick.
-            if (!m.calm) delay((900 - (m.t - from) * 1000).toLong().coerceIn(0, 900))
+            if (!m.calm) delay(((900 - (m.trip - from) * 1000) / m.pace).toLong().coerceIn(0, 900))
             busy = false; land(to, text, true, apply)
         }
     }
     private fun land(to: Int, text: String, pen: Boolean, apply: (String) -> Unit) {
         told[to] = text; showing = to; written = pen; turn(); apply(text)
     }
-    private fun turn() { val at = m.t; turned = at; moving = true; if (m.calm) moving = false else m.later(if (written) LONGEST else QUICK) { if (turned == at) moving = false } }
+    private fun turn() { val at = m.trip; turned = at; moving = true; if (m.calm) moving = false else m.later(if (written) LONGEST else QUICK) { if (turned == at) moving = false } }
     /** Puts the row away. A version that was not kept goes with it. */
     fun close() {
         open = false; val shown = preview; if (shown == null) { if (busy) { job?.cancel(); busy = false; moving = false; style = showing }; return }
@@ -110,7 +110,7 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
         drawText(old, Brush.linearGradient(0f to Color.Transparent, .5f to Color(0xFFFFE9C4), 1f to Color.Transparent, start = Offset(x - 90, 0f), end = Offset(x + 90, 70f)))
         return
     }
-    val t = (m.t - r.turned).toFloat()
+    val t = (m.trip - r.turned).toFloat()
     if (!r.written) { val u = (t / Retell.QUICK.toFloat()).coerceIn(0f, 1f); drawText(old, alpha = 1 - u); drawText(new, alpha = u); return }
     val n = min(lines, max(old.lineCount, new.lineCount)).coerceAtLeast(1); val step = min(.1f, 1.3f / n)
     for (i in 0 until n) {

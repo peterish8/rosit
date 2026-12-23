@@ -278,7 +278,7 @@ fun Modifier.spot(m: Motion, x: () -> Float, y: () -> Float, w: () -> Float, h: 
 
 @Composable fun Ripples(st: Stage) = Canvas(Modifier.fillMaxSize()) {
     val m = st.m; m.tick; val flash = m["flash"]
-    st.ripple?.let { (x, y, at) -> m.beat; if (!st.still) units { for (i in 0..1) { val u = ((m.t - at - i * .16) / 1.15).toFloat(); if (u in 0f..1f) drawCircle(Color(0xFFFFD9A0), 59 * (.3f + 2.2f * (1 - (1 - u).pow(3))), Offset(x, y), (1 - u) * (1 - u) * .8f, Stroke(2 * (.3f + 2.2f * (1 - (1 - u).pow(3))))) } } }
+    st.ripple?.let { (x, y, at) -> m.beat; if (!st.still) units { for (i in 0..1) { val u = ((m.trip - at - i * .16) / 1.15).toFloat(); if (u in 0f..1f) drawCircle(Color(0xFFFFD9A0), 59 * (.3f + 2.2f * (1 - (1 - u).pow(3))), Offset(x, y), (1 - u) * (1 - u) * .8f, Stroke(2 * (.3f + 2.2f * (1 - (1 - u).pow(3))))) } } }
     if (flash > .004f) drawRect(Color(0xFFFFF3D6), alpha = flash.coerceIn(0f, 1f))
 }
 

@@ -356,6 +356,25 @@ class MakingScreensTest : Screens() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class MotionScreensTest : Screens() {
+    /** Twice as fast is the same curve, frame for frame: overshoot, delay and what waits for it included. */
+    @Test fun fasterIsTheSameCurve() {
+        val slow = Motion(); val fast = Motion().apply { pace = FAST }; val rang = IntArray(2) { -1 }; var frame = 0; var over = 0f
+        listOf(slow, fast).forEachIndexed { i, m -> m.jump("a", 0f); m.jump("b", 0f); m.to("a", 100f, 9f, .5f); m.to("b", 1f, 8f, 1f, .3f); m.later(.32) { rang[i] = frame } }
+        repeat(240) { frame = it; slow.step(1 / 60f); fast.step(1 / 120f); assertEquals("a at $it", slow["a"], fast["a"], .001f); assertEquals("b at $it", slow["b"], fast["b"], .00001f); over = maxOf(over, fast["a"]) }
+        assertTrue("It still goes a little too far", over > 101f); assertEquals(100f, fast["a"], 0f); assertEquals(rang[0], rang[1]); assertTrue(rang[0] > 0)
+        assertEquals("Real time is not hurried", slow.t / 2, fast.t, .0001)
+    }
+    /** The switch is kept, works at once, and a letter is open in half the time. */
+    @Test fun fasterScreens() {
+        fun opening(): Int { go("home"); run(4.0); go("memory/${ids["sea"]}"); var n = 0; while (n < 600 && (n < 5 || st.sprites.first { it.key == "m:${ids["sea"]}" }.let { kotlin.math.abs(it.w.x - 390f) > 1f || kotlin.math.abs(it.y.x) > 1f })) { run(1 / 60.0); n++ }; return n }
+        try {
+            open(live = true); val slow = opening(); go("settings"); run(3.0); shot("fast-off"); tap("Faster screens", 1.0); shot("fast-on")
+            assertTrue(V2Store.now(app).fast); assertTrue(app.getSharedPreferences("rosit_v2", 0).getBoolean("fast", false)); assertEquals(FAST, st.m.pace, 0f)
+            val fast = opening(); assertTrue("$slow frames, then $fast", fast in (slow / 2 - 3)..(slow / 2 + 3)); shot("fast-letter")
+            go("settings"); run(2.0); tap("Faster screens", 1.0); assertFalse(V2Store.now(app).fast); assertEquals(1f, st.m.pace, 0f)
+        } finally { V2Store.update(app) { it.copy(fast = false) } }
+    }
+    @Test fun reducedMotionHasNothingToHurry() { open(still = true, prefs = V2Prefs(fast = true)); assertEquals(1f, st.m.pace, 0f) }
     /** All day long, one half hour never looks like the next. */
     @Test fun everyHalfHourLooksItsOwn() {
         open(); go("settings"); run(2.0); go("home"); run(3.0); var before: IntArray? = null; val same = ArrayList<String>()

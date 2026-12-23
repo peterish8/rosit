@@ -21,6 +21,7 @@ The app is one place at the hour it is now: a sky, a sun or moon, slow clouds an
 - A photo travels from the grid to the letter to the card. It is never swapped for a copy.
 - Pieces rise in and leave quickly. Anything can turn round halfway.
 - A drag follows the finger. A spring finishes it.
+- "Faster screens" plays the same curves in half the time. Anything timed with a spring uses `Motion.trip` or `ms()`, never a fixed length.
 - Reduced motion shows the final state at once and stops the reel.
 
 ## The letter

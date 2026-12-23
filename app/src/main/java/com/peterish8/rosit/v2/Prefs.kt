@@ -31,6 +31,8 @@ data class V2Prefs(
     val callPhoto: Long = 0,
     /** Who is calling. Empty is Rosit. */
     val callName: String = "",
+    /** Screens and buttons move twice as fast, along the same curves. */
+    val fast: Boolean = false,
 )
 /** The name on the call. */
 val V2Prefs.callerName get() = callName.trim().ifEmpty { "Rosit" }
@@ -52,7 +54,7 @@ object V2Store {
             val d = V2Prefs()
             V2Prefs(getInt("light", d.light), getFloat("hour", d.hour), getFloat("movement", d.movement), getInt("voice", d.voice), getBoolean("nightly", d.nightly),
                 getInt("from", d.from), getInt("until", d.until), getLong("call_at", 0), getBoolean("again", false), getInt("pin_length", 0), getBoolean("online", false), getBoolean("helpers", false),
-                getString("pins", "").orEmpty().split(',').filter(String::isNotBlank).take(MOST_PINS), getBoolean("books", false), getLong("call_photo", 0), getString("call_name", "").orEmpty())
+                getString("pins", "").orEmpty().split(',').filter(String::isNotBlank).take(MOST_PINS), getBoolean("books", false), getLong("call_photo", 0), getString("call_name", "").orEmpty(), getBoolean("fast", false))
         }).also { flow = it }
     }
 
@@ -75,7 +77,7 @@ object V2Store {
         prefs(context).edit {
             putInt("light", next.light); putFloat("hour", next.hour); putFloat("movement", next.movement); putInt("voice", next.voice)
             putBoolean("nightly", next.nightly); putInt("from", next.from); putInt("until", next.until)
-            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength); putBoolean("online", next.online); putBoolean("helpers", next.helpers); putString("pins", next.pins.joinToString(",")); putBoolean("books", next.books); putLong("call_photo", next.callPhoto); putString("call_name", next.callName)
+            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength); putBoolean("online", next.online); putBoolean("helpers", next.helpers); putString("pins", next.pins.joinToString(",")); putBoolean("books", next.books); putLong("call_photo", next.callPhoto); putString("call_name", next.callName); putBoolean("fast", next.fast)
         }
     }
 }

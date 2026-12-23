@@ -4,6 +4,11 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-23
 
+### Faster screens speeds up time, not the springs
+**Decided:** the switch in Settings runs the clock of travelling pieces at twice the speed (`Motion.pace`). Stiffness, damping, delays and overshoot stay as designed. It is off by default. The sea, the sky, the photo reel, messages and the two-second wait before a delete stay on real time.
+**Why:** the owner likes the motion but finds it slow, and asked for the same curves in half the time.
+**Changes if:** the owner wants it on for everyone, or a choice of speeds.
+
 ### An update is offered, never forced
 **Decided:** Rosit shows an update and explains it, and the phone's owner presses Download. Nothing locks an old version, and there is no "you must update" switch. 2.2.0 is only "first" because the code that picks a small file is in it: an older Rosit knows one file name, `rosit.apk`, and always gets the big one.
 **Why:** a forced update could shut someone out of their own memories because of a bad release or no internet. Every release has all three files, so nobody has to go through 2.2.0; 2.1.1 can go straight to the newest.

@@ -183,7 +183,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
 
     fun done() {
         if (c.state.finishing) return
-        val call = c.state.call; fell = m.t; tags = -1.0; st.hold = false; a.swap("write")
+        val call = c.state.call; fell = m.trip; tags = -1.0; st.hold = false; a.swap("write")
         c.doneTalking { heard ->
             val voice = c.state.voice; val id = c.state.draft.id
             if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
@@ -203,14 +203,14 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val again = if (call && heard) understand(c.state.said, LocalTime.now().toSecondOfDay() / 60) else null
         when {
             again != null -> later(again)
-            !heard -> { mute = c.state.voice != null; waiting?.cancel(); waiting = scope.launch { delay(900); if (a.route == "write") a.swap(if (call) "add" else "read") } }
-            else -> ask { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay(2100); if (a.route == "write") a.swap("add") } } else letter(2.9, .35) }
+            !heard -> { mute = c.state.voice != null; waiting?.cancel(); waiting = scope.launch { delay((900 / m.pace).toLong()); if (a.route == "write") a.swap(if (call) "add" else "read") } }
+            else -> ask { compose(); if (call) { recent(); waiting?.cancel(); waiting = scope.launch { delay((2100 / m.pace).toLong()); if (a.route == "write") a.swap("add") } } else letter(2.9, .35) }
         }
     }
     /** A diary, a text or just the facts: asked each time, because each memory is different. */
     private fun ask(then: () -> Unit) { if (a.route != "write") a.swap("write"); waiting?.cancel(); late = false; tags = -1.0; answer = then
         // The spoken words finish falling first, so nothing crosses the question.
-        m.later(max(0.0, if (fell < 0) 0.0 else fell + 1.7 - m.t)) { if (answer === then) asking = true }
+        m.later(max(0.0, if (fell < 0) 0.0 else fell + 1.7 - m.trip)) { if (answer === then) asking = true }
     }
     fun answer(style: Int) {
         val go = answer ?: return; asking = false; answer = null
@@ -234,11 +234,11 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
 
     /** Waits for the letter while what was understood drifts past, then opens it. */
     private fun letter(least: Double, rise: Double?) {
-        if (rise != null) tags = m.t + rise
+        if (rise != null) tags = m.trip + rise
         if (a.route != "write") a.swap("write")
         late = false
         waiting?.cancel(); waiting = scope.launch {
-            delay(if (st.still) 400 else (least * 1000).toLong()); late = true
+            delay(if (st.still) 400 else (least * 1000 / m.pace).toLong()); late = true
             snapshotFlow { c.state.draft.story != null || c.state.problem != null || c.state.said.isBlank() }.first { it }
             snapshotFlow { c.state.adding }.first { it == 0 }
             late = false; if (a.route == "write") a.swap("read")

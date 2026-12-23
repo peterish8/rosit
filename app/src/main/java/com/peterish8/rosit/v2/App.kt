@@ -89,7 +89,7 @@ import kotlin.math.min
  */
 @Composable fun Rosit(st: Stage, prefs: V2Prefs, settings: RositPreferences, still: Boolean, gate: Gate? = null, incoming: Intent? = null, consumed: () -> Unit = {}, quick: Boolean = false, leave: () -> Unit = {}, frames: Boolean = true, news: Updates? = null) {
     val a = st.a; val c = st.c; val m = st.m; val context = LocalContext.current; val scope = rememberCoroutineScope()
-    st.prefs = prefs.copy(movement = if (st.s == "settings") st.prefs.movement else prefs.movement); st.still = still; m.calm = still
+    st.prefs = prefs.copy(movement = if (st.s == "settings") st.prefs.movement else prefs.movement); st.still = still; m.calm = still; m.pace = if (prefs.fast && !still) FAST else 1f
     st.keypad = gate?.withPin ?: true
     val locked = gate?.locked == true
     val f = remember(st) { Flow(st, context, scope, quick, leave) }; val updates = news ?: remember { Updates(scope) }
@@ -159,7 +159,7 @@ import kotlin.math.min
         // Drawn in the units of the design. On a wide screen the stage stays a phone in the middle and only the sky widens.
         val k = min(w / 390f, h / 690f).coerceAtLeast(.1f); val foot = max(0f, WindowInsets.navigationBars.getBottom(real) / k - 24)
         st.density = k; SideEffect { st.size(h / k - foot, foot) }
-        CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still) {
+        CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still, LocalPace provides m.pace) {
             Placer(st, locked); Decode(st)
             World(st); Listening(st)
             Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st)) {

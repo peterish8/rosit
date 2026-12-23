@@ -31,7 +31,12 @@ class Motion {
     /** Only what is travelling is worked out; a still screen costs nothing. */
     private val awake = ArrayList<Spring>()
     private var jobs = listOf<Later>()
+    /** Real seconds: the sea, the sky, the reel and anything a person waits for. */
     var t = 0.0; private set
+    /** How fast things travel. Their time runs faster, so every curve keeps its exact shape and only takes less long. */
+    var pace = 1f
+    /** Seconds as the travelling pieces feel them. Whatever is timed together with a spring counts in these. */
+    var trip = 0.0; private set
     /** Reduced motion: values arrive at once. */
     var calm = false
     /** Moves only while something travels; read it wherever a spring is read. */
@@ -50,7 +55,7 @@ class Motion {
     fun to(s: Spring, goal: Float, w: Float = 8f, z: Float = 1f, delay: Float = 0f) {
         if (s.goal == goal) return
         if (calm) { set(s, goal); return }
-        if (delay > 0f) s.next = Next(goal, w, z, t + delay) else { s.next = null; s.g = goal; s.w = w; s.z = z }
+        if (delay > 0f) s.next = Next(goal, w, z, trip + delay) else { s.next = null; s.g = goal; s.w = w; s.z = z }
         wake(s)
     }
     fun jump(key: String, x: Float) = set(spring(key), x)
@@ -63,16 +68,16 @@ class Motion {
     operator fun get(key: String): Float = springs[key]?.x ?: 0f
     fun knows(key: String) = key in springs
     fun forget(key: String) { springs.remove(key) }
-    fun later(sec: Double, run: () -> Unit) { jobs = jobs + Later(t + if (calm) min(sec, .35) else sec, run) }
+    fun later(sec: Double, run: () -> Unit) { jobs = jobs + Later(trip + if (calm) min(sec, .35) else sec, run) }
     fun cancel() { jobs = emptyList() }
 
     fun step(dt: Float) {
-        val n = max(1, ceil(dt / .0045f).toInt()); val h = dt / n
+        val go = dt * pace; val n = max(1, ceil(go / .0045f).toInt()); val h = go / n
         val moved = awake.isNotEmpty()
         var i = 0
         while (i < awake.size) {
             val s = awake[i]
-            s.next?.let { if (t >= it.at) { s.g = it.g; s.w = it.w; s.z = it.z; s.next = null } }
+            s.next?.let { if (trip >= it.at) { s.g = it.g; s.w = it.w; s.z = it.z; s.next = null } }
             if (s.x != s.g || s.v != 0f) {
                 val w = s.w * 1.35f; val lead = 1 - exp(-s.w * 1.15f * h)
                 repeat(n) { s.q += (s.g - s.q) * lead; s.v += (w * w * (s.q - s.x) - 2 * s.z * w * s.v) * h; s.x += s.v * h }
@@ -80,8 +85,8 @@ class Motion {
             }
             if (s.next == null && s.x == s.g && s.v == 0f) { s.awake = false; awake[i] = awake[awake.size - 1]; awake.removeAt(awake.size - 1) } else i++
         }
-        t += dt
-        if (jobs.any { t >= it.at }) { val due = jobs.filter { t >= it.at }; jobs = jobs.filter { t < it.at }; due.forEach { it.run() }; dirty = true }
+        t += dt; trip += go
+        if (jobs.any { trip >= it.at }) { val due = jobs.filter { trip >= it.at }; jobs = jobs.filter { trip < it.at }; due.forEach { it.run() }; dirty = true }
         if (moved || dirty) { tick++; dirty = false }
         beat++
     }

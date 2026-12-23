@@ -2,6 +2,10 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
+## 2.2.3 (28)
+
+- Settings: "Faster screens", under Movement. Screens and buttons move the same way in half the time. It is off until you turn it on. The sea, the sky and photos that play by themselves keep their pace.
+
 ## 2.2.2 (27)
 
 - Books: a bin button at the top of an open book. It asks first, and the book then waits ten days. An unfinished book can go too.

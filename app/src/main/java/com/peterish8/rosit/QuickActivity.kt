@@ -52,7 +52,7 @@ class QuickActivity : FragmentActivity() {
             c.captureOnly = true
             if (state == null || c.state.empty) { c.begin(); app.reset("cam") }
             setContent {
-                Rosit(stage, V2Prefs(light = 4), settings, settings.reducedMotionOverride == true || !ValueAnimator.areAnimatorsEnabled(), quick = true, leave = { finishAndRemoveTask() })
+                Rosit(stage, V2Prefs(light = 4, fast = V2Store.now(this@QuickActivity).fast), settings, settings.reducedMotionOverride == true || !ValueAnimator.areAnimatorsEnabled(), quick = true, leave = { finishAndRemoveTask() })
             }
         }
     }

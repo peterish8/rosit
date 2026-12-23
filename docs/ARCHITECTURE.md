@@ -18,7 +18,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 
 | File in `v2/` | Holds |
 |---|---|
-| `Motion.kt` | The springs. Every moving number has a place, a speed and a goal. Reduced motion makes values arrive at once |
+| `Motion.kt` | The springs. Every moving number has a place, a speed and a goal. Reduced motion makes values arrive at once. `trip` is the clock of what travels and runs at `pace` (2 with "Faster screens"); `t` is real seconds for the sea, the sky and the reel |
 | `Stage.kt` | Where everything belongs on each screen, letter gestures, and the photo reel |
 | `World.kt`, `Skies.kt`, `SeaFilm.kt` | Sky, sun, moon, clouds and sea, following the phone's clock |
 | `Layers.kt` | Photos, sheets, the navigation pill and the one white button |
