@@ -4,6 +4,48 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-23
 
+### An update is offered, never forced
+**Decided:** Rosit shows an update and explains it, and the phone's owner presses Download. Nothing locks an old version, and there is no "you must update" switch. 2.2.0 is only "first" because the code that picks a small file is in it: an older Rosit knows one file name, `rosit.apk`, and always gets the big one.
+**Why:** a forced update could shut someone out of their own memories because of a bad release or no internet. Every release has all three files, so nobody has to go through 2.2.0; 2.1.1 can go straight to the newest.
+**Changes if:** a server change would break an old version. Then that version is told so, and its memories still open.
+
+### 2.2.1 follows 2.2.0 at once
+**Decided:** a small update came right after the big one.
+**Why:** only the update after 2.2.0 can show that a phone picks its own file. The owner wanted that proved now, not at some later release. The update page says "made for this phone" when it does.
+
+### One book holds many thoughts
+**Decided:** a kept book has a button, "Add a thought". Each thought is its own entry with its date, words and voice (`book_notes`, database version 10). It never changes the first "What it said" and "What you felt". A thought with nothing in it is not kept. One can be taken out, with Undo. Search reads all of them.
+**Why:** the owner wants to come back to the same book and add what they felt, or did not feel. A book means something else a year later, so old thoughts are not overwritten.
+**Changes if:** thoughts need photos of their own. Photos belong to the whole book now.
+
+### Rosit says what it is doing with a voice
+**Decided:** after talking about a book it says "Writing…", the pen moves a little, and a soft light passes over the words. Not "Listening back".
+**Why:** the owner read "Listening back" as if Rosit were talking back. Say what the person gets, not what the machine does.
+
+### Search by meaning is one small star
+**Decided:** in Books it is a plain star in a 34-unit circle. The place to touch is still 48.
+**Why:** a star inside a magnifying glass was too much to read at that size, and the search field below already has the glass.
+
+### The bar beside Books bounces once
+**Decided:** it follows the finger along an S-curve, goes a little too far once when let go, and settles. A test holds how far.
+**Why:** the owner asked for real weight and a bit of extra bounce. More than one swing looks loose.
+
+### Leaving never costs anything
+**Decided:** every step of making a memory has a way out, the photo question too. Its cross puts what is there in Drafts. Books do the same at the top of their shelf.
+**Why:** the owner got stuck on "Photos from today?" with no way back.
+
+### A call goes on at the ear
+**Decided:** while a microphone is open the screen does not time out. Held to the ear it goes dark through Android's proximity lock, which does not count as switching off, so Rosit does not lock or stop. Really switching the screen off still does both.
+**Why:** the call used to end by itself in the middle of a sentence.
+
+### Time is told the way people say it
+**Decided:** "3 weeks ago", "6 months ago", "100 days ago today". Round days come first on Home. Past two people it names one and counts the others; it never guesses "family" or "friends".
+**Why:** the owner wanted weeks, months and 100 days, not only years. Rosit knows names, not what people are to each other.
+
+### The README pictures are drawn from the app
+**Decided:** `docs/art/draw.py` reads the skies, icons and font from the app's code and draws the three SVG pictures. Nobody edits an SVG by hand. The memories in them are made up.
+**Why:** the owner wants them to match the app exactly. Pictures made by hand would drift from it, and screenshots could show something private.
+
 ### A release is three files, and the phone picks its own
 **Decided:** `rosit.apk` works on every phone and is in every release. Beside it are a small build for 64-bit phones and one for 32-bit phones. From 2.2.0 the app downloads the small one that fits. Code for x86 is left out of all of them.
 **Why:** the owner found 70 MB too much. 2.1.1 and older ask for `rosit.apk` by name, and it is the file to share with someone new.

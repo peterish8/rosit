@@ -323,7 +323,7 @@ private var padRight: ((String) -> Unit)? = null
     Kid(st, "update-top", 0, on = on) { Round(Icon.Back, "Back", 16f) { f.a.back() }; T("Update", 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
     Kid(st, "update-body", 1, Modifier.at(36f, 124f).box(318f, 604f + st.dy), on = on) { if (next != null) Column(Modifier.fillMaxSize()) {
         T("Rosit ${next.version} is ready", 30f, 38f, track = -.025f, most = 1.2f)
-        T(listOfNotNull("You have ${BuildConfig.VERSION_NAME}", next.sizeBytes?.let(::formatSize)).joinToString(", "), 16f, 24f, Modifier.padding(top = 4.dp), weight = 500, color = NIGHT_META, most = 1.3f)
+        T(listOfNotNull("You have ${BuildConfig.VERSION_NAME}", next.sizeBytes?.let(::formatSize), if (next.apkUrl.endsWith("/$UPGRADE_APK_NAME")) null else "made for this phone").joinToString(", "), 16f, 24f, Modifier.padding(top = 4.dp), weight = 500, color = NIGHT_META, most = 1.3f)
         Column(Modifier.padding(top = 16.dp).weight(1f).fillMaxWidth().verticalScroll(st.scroll("update")), Arrangement.spacedBy(12.dp)) {
             for (line in notesLines(next.notes).ifEmpty { listOf("Small fixes.") }) if (line.startsWith("• ")) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.padding(top = 10.dp).size(6.dp).background(Color(0xFFFFD9A0), CircleShape)); T(line.drop(2), 17f, 26f, Modifier.weight(1f), weight = 500, most = 1.6f)

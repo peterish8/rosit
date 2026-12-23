@@ -56,7 +56,7 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 ## Storage
 
-- Room, version 9: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`.
+- Room, version 10: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book.
 - Photos and voice are private files (`data/PrivateMediaStore.kt`).
 - Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.
 - `data/PreUpgradeCopy.kt` sets the 1.x database aside once, before 2.x first opens it.

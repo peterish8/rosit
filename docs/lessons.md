@@ -4,6 +4,12 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-23: a test that looked too early (2.2.1)
+
+**1. The delete test failed once in a full run and passed every time after.** Its picture showed Home although the bin had been asked for. Nothing in the app leaves the bin by itself, so the likely cause is that the test looked before the screen had followed the route. *Fix:* it waits until the bin is on screen. *Rule:* a time to wait is a guess on a busy computer; wait for the screen itself.
+
+**2. An animation on an SVG group threw away its position.** `transform` in CSS replaces the `transform` written on the element, and huge letters covered the picture. *Fix:* animate `translate` or `opacity`, and look at the picture after every change.
+
 ## 2026-12-23: a still sea, a missing photo and a call that never rang (2.2.0)
 
 **0. The nightly call never rang on Android 12 and newer.** At its time the app stopped with "CallStyle notifications must be for a foreground service or use a fullScreenIntent". Nobody saw it, and the record only said "not verified". *Fix:* a full-screen intent, an exact alarm, and a sound that goes on. *Rule:* anything that happens by itself is made to happen on a real Android at least once before it ships. "Not verified" next to a main feature is work, not a note.

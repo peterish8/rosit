@@ -1,20 +1,30 @@
-# Rosit
+<p align="center"><a href="https://github.com/peterish8/rosit/releases/latest"><img src="docs/art/hero.svg" width="100%" alt="Rosit, a private diary that listens. Three screens over the sea: Home, the nightly call and a finished letter."></a></p>
 
-**A private diary that listens.** Pick a photo, talk about it, and Rosit writes the letter.
+<h1 align="center">Pick a photo. Talk about it. Keep the letter.</h1>
+
+<p align="center"><a href="https://github.com/peterish8/rosit/releases/latest"><b>Download for Android</b></a> &nbsp;·&nbsp; <a href="#your-privacy">Privacy</a> &nbsp;·&nbsp; <a href="CHANGELOG.md">What is new</a></p>
 
 [![Android checks](https://github.com/peterish8/rosit/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/peterish8/rosit/actions/workflows/android.yml)
 [![Latest release](https://img.shields.io/github/v/release/peterish8/rosit?display_name=tag&sort=semver)](https://github.com/peterish8/rosit/releases/latest)
 
 Rosit is an Android app for photos, voice and small everyday memories. It works offline, and everything stays on your phone unless you choose to send something.
 
-## What it does
+## How it works
 
-- **Talk, and it becomes a letter.** Your words turn into a "Dear Diary" page. You can change it before you keep it.
-- **A call at night.** Choose the hours, and your phone rings once to ask about your day. It is an alarm on your phone; nobody is on the other end.
+<img src="docs/art/story.svg" width="100%" alt="Three steps: pick a photo, talk about it, and keep the letter as a diary, a text, just the facts or your own words.">
+
+- **Talk, or write.** Rosit turns it into a diary page, a text, just the facts, or leaves your exact words. Change anything before you keep it.
+- **A call at night.** Choose the hours, and your phone rings to ask about your day. Give the caller any name and photo you like. It is an alarm on your phone; nobody is on the other end.
 - **Look back.** Open days, months and buckets. Several photos in one memory play like a slow reel.
 - **Make a card.** Choose a style and share just the photo or the whole page.
 - **Quick Camera.** Take photos from Android's Quick Settings without opening your diary.
-- **A sky that follows your clock.** Dawn, noon, dusk and night, with a moving sea.
+- **Books, if you want them.** Take a photo of a book and say what it left with you. Come back any time and add another thought. Turn it on in Settings.
+
+## A sky that follows your clock
+
+<img src="docs/art/hours.svg" width="100%" alt="The same sea at dawn, noon, dusk and night.">
+
+The light changes a little every half hour, and the sea always moves. If your phone is set to less movement, it stays still.
 
 ## Your privacy
 
@@ -25,7 +35,9 @@ Rosit is an Android app for photos, voice and small everyday memories. It works 
 
 ## Get it
 
-Download `rosit.apk` from the [latest release](https://github.com/peterish8/rosit/releases/latest). It works on every phone with Android 8 or newer. Later updates are smaller, because Rosit then picks the file made for your phone. Later updates are in **Settings**. An update keeps your memories. If Play Protect offers to scan the app, let it finish.
+Download `rosit.apk` from the [latest release](https://github.com/peterish8/rosit/releases/latest). It works on every phone with Android 8 or newer.
+
+After that, updates are in **Settings**. Rosit shows what changed and downloads the smaller file made for your phone, but only when you press Download. An update keeps your memories. If Play Protect offers to scan the app, let it finish.
 
 Versions 1.1.0 to 1.3.2 used a test signature, so Android cannot update them directly. Export an encrypted backup and check it before you move to a new version.
 

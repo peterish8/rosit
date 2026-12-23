@@ -77,6 +77,24 @@ class BooksScreensTest : Fingers() {
         tap("Change this book", 2.0); shot("books-change"); tap("Take out photo 1", 1.0); assertEquals(1, shelf.making!!.photos.size); tap("Undo", 1.0); assertEquals(2, shelf.making!!.photos.size)
         write(0, "The Tea Shop, again"); tap("Save"); wait { st.a.route == "book/$id" }; run(2.0); assertEquals("The Tea Shop, again", shelf.books.single().title); assertEquals(1, shelf.books.single().voices("said").size)
     }
+    @Test fun oneBookHoldsManyThoughts() {
+        some(); open(prefs = on); go("book/tea"); run(2.5); shot("thought-0"); tap("Add a thought", 2.0); assertEquals("bookedit/tea", st.a.route); shot("thought-1")
+        tap("Save", .5); assertEquals("Say or write it first", st.a.note?.text)
+        write(0, "I did not feel sad this time."); tap("Save"); wait { st.a.route == "book/tea" }; run(2.0); assertEquals(listOf("I did not feel sad this time."), shelf.book("tea")!!.notes.map { it.text })
+        // A second one, spoken, and left before it was kept: nothing is lost.
+        tap("Add a thought", 2.0); tap("Talk. What do you feel?", 1.0); speak("the uncle was right"); run(.3); rule.runOnUiThread { shelf.hush(); assertEquals("Left while the words are still on their way", shelf.note, shelf.hearing); st.a.back() }; run(1.0); wait { shelf.hearing == null && shelf.book("tea")!!.notes.size == 2 }; run(1.5); swipe(195f, 600f, 195f, 150f); run(1.0); shot("thought-3")
+        val two = shelf.book("tea")!!; assertEquals("the uncle was right", two.notes[1].text); assertEquals(1, two.voices(two.notes[1].part).size); assertTrue("The first words stay", two.row.felt.startsWith("I called home"))
+        // Opened and left empty, it leaves nothing.
+        tap("Add a thought", 1.5)
+        // Held in the moment the words are still on their way.
+        @Suppress("UNCHECKED_CAST") val hearing = Shelf::class.java.getDeclaredField("hearing\$delegate").apply { isAccessible = true }.get(shelf) as androidx.compose.runtime.MutableState<String?>
+        rule.runOnUiThread { hearing.value = shelf.note }; run(.9); shot("thought-2"); assertTrue(has("Writing…")); rule.runOnUiThread { hearing.value = null }; run(.3)
+        rule.runOnUiThread { st.a.back() }; run(1.5); assertEquals(2, shelf.book("tea")!!.notes.size)
+        rule.runOnUiThread { shelf.ask("uncle was right") }; wait { shelf.shown.firstOrNull()?.id == "tea" && !shelf.looking }; rule.runOnUiThread { shelf.ask("") }
+        // One can be taken out, and comes back with its voice.
+        tap("Change this book", 2.0); shot("thought-4"); rule.runOnUiThread { shelf.forget(two.notes[1].part) }; run(.5); assertEquals(1, shelf.making!!.notes.size); tap("Undo", .5); assertEquals(2, shelf.making!!.notes.size)
+        tap("Save"); wait { st.a.route == "book/tea" }; run(1.0); assertEquals(two.notes.map { it.text }, shelf.book("tea")!!.notes.map { it.text }); assertEquals(1, shelf.book("tea")!!.voices(two.notes[1].part).size)
+    }
     @Test fun aPhotoStillComingInIsNotLost() {
         open(prefs = on); go("books"); run(1.0); tap("New book", 1.5); val id = st.id!!; write(1, "A thought")
         rule.runOnUiThread { shelf.add(id, listOf(Uri.fromFile(photos["chai"]!!))); st.a.back() }; run(1.0); wait { shelf.adding == 0 && shelf.book(id)?.photos?.size == 1 }; assertEquals("A thought", shelf.book(id)!!.row.said)

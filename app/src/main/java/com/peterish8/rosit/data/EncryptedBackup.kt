@@ -36,9 +36,9 @@ enum class RestoreMode { ADDITIVE, REPLACE_LIBRARY }
  */
 class EncryptedBackup(private val context: Context, private val db: RositDatabase) {
     private val media = PrivateMediaStore(context)
-    private val tables = listOf("settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets", "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items", "books", "book_files")
-    /** Written since 2.1.0. An older backup simply has none. */
-    private val added = setOf("books", "book_files")
+    private val tables = listOf("settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets", "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items", "books", "book_files", "book_notes")
+    /** Written since 2.1.0, thoughts since 2.2.1. An older backup simply has none. */
+    private val added = setOf("books", "book_files", "book_notes")
     private val deleteOrder = tables.asReversed()
     private val insertOrder = tables
 
@@ -419,7 +419,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             }
             "draft_assets" -> { remap("draftId"); remapStagingId() }
             "save_receipts" -> remap("memoryId")
-            "book_files" -> remap("bookId")
+            "book_files", "book_notes" -> remap("bookId")
             "import_items" -> { remap("batchId"); remapStagingId() }
         }
     }
