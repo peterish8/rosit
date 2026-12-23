@@ -3,6 +3,18 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.2.3 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51370006355), source `3126a2f`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.3) are those same files, version 2.2.3 (28), original production key. GitHub's checksums of the public files match:
+  - `rosit.apk`, any phone, 38.8 MB: `d672961073ab18be5af1ab6633571dd95f245efd437c8ec46b47481087cf6a5c`
+  - `rosit-arm64-v8a.apk`, 25.7 MB: `6bd7646b85c49c0efdc57e7d9a09a4ff7df3b705ad6e71d39f6d63df2c6e2c62`
+  - `rosit-armeabi-v7a.apk`, 24.1 MB: `c8be9c6118210d29bcdb5b1b3e3af7a2c06bbc02e9a4ca1acb840ebccc5d439a`
+- The full debug tests, release tests and release lint passed online on `e077be5`, the last code before the merge.
+- Signed upgrade on an Android 15 emulator, published 2.2.2 to `rosit.apk`: a memory with its photo and voice, a draft and the PIN stayed, and the lock came back when the screen went off.
+- On that phone: the widget placed with 2.2.2 changed to the night sky by itself. Its Talk button asked for the PIN, then opened "Talk or write?". Android's record showed no new use of the microphone. Dragging and touching the waves moved the voice, and Android logged one small vibration for each touch.
+- Before that, published 2.2.1 to 2.2.2 on another emulator: it installed and asked for its PIN. What is inside was not looked at.
+- Not verified: a physical phone, how the small touches feel, Faster screens by eye on a phone (tests only), the widget on other launchers or on its side, the 32-bit file on a phone, a real microphone, live words, Google sign-in, and letters written online.
+
 ## 2.2.2 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51266441553), source `2963904`: release lint, release tests and production signing passed. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.2) are those same files, version 2.2.2 (27), original production key. GitHub's checksums of the public files match:
