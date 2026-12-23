@@ -25,7 +25,7 @@ Rosit is an Android app for photos, voice and small everyday memories. It works 
 
 ## Get it
 
-Download `rosit.apk` from the [latest release](https://github.com/peterish8/rosit/releases/latest). It needs Android 8 or newer. Later updates are in **Settings**. An update keeps your memories. If Play Protect offers to scan the app, let it finish.
+Download `rosit.apk` from the [latest release](https://github.com/peterish8/rosit/releases/latest). It works on every phone with Android 8 or newer. Later updates are smaller, because Rosit then picks the file made for your phone. Later updates are in **Settings**. An update keeps your memories. If Play Protect offers to scan the app, let it finish.
 
 Versions 1.1.0 to 1.3.2 used a test signature, so Android cannot update them directly. Export an encrypted backup and check it before you move to a new version.
 

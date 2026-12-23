@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,15 +37,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -70,7 +74,7 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
 /* ---------- picking ---------- */
 @Composable fun PickPage(f: Flow) {
     val st = f.st; val on = { s: Stage -> s.s == "pick" }
-    Kid(st, "p-close", 0, on = shown("pick", "talk", "call", "write")) { Round(Icon.Close, "Close", 326f) { f.close() } }
+    Kid(st, "p-close", 0, on = shown("pick", "how", "talk", "write")) { Round(Icon.Close, "Close", 326f) { f.close() } }
     Kid(st, "p-grid", 1, Modifier.at(0f, 128f).box(390f, st.h + st.foot - 128), on = on) {
         val glass = Color.White.copy(alpha = .16f); val ask = !f.sees && !f.canSee()
         Box(Modifier.fillMaxSize().verticalScroll(st.scroll("pick"))) {
@@ -138,15 +142,23 @@ class Lens {
 }
 
 /* ---------- talking, and what becomes of it ---------- */
-private class Word(val text: String, val made: TextLayoutResult) { var x = Float.NaN; var y = 0f; var tx = 0f; var ty = 0f; var row = 0 }
+private class Word(val text: String, val made: TextLayoutResult) { var x = Float.NaN; var y = 0f; var tx = 0f; var ty = 0f; var row = 0; var lit = 1f }
 @Composable fun TalkPage(f: Flow) {
     val st = f.st; val m = st.m; val c = f.c; val on = { s: Stage -> s.s == "talk" || s.s == "call" }
-    Kid(st, "t-shade", 0, Modifier.at(0f, 260f).box(390f, 270f), on = { it.s == "talk" }) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(40, 14, 40, 0), .4f to Color(40, 14, 40, 107), 1f to Color(40, 14, 40, 0)))) }
-    Kid(st, "t-night", 0, Modifier.at(0f, 240f).box(390f, 300f), on = { it.s == "call" }) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(5, 10, 34, 0), .4f to Color(5, 10, 34, 128), 1f to Color(5, 10, 34, 0)))) }
+    Kid(st, "t-shade", 0, Modifier.at(0f, 260f).box(390f, 270f), on = { it.s == "talk" || it.s == "how" }) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(40, 14, 40, 0), .4f to Color(40, 14, 40, 107), 1f to Color(40, 14, 40, 0)))) }
+    Kid(st, "t-night", 0, Modifier.at(0f, 280f).box(390f, 300f), on = { it.s == "call" }) { Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(5, 10, 34, 0), .4f to Color(5, 10, 34, 128), 1f to Color(5, 10, 34, 0)))) }
+    // On a call the face, the name and the time stand above the words.
+    val top = if (c.state.call) 350f else 310f
+    Kid(st, "t-who", 1, Modifier.at(24f, 266f).width(342.dp), on = { it.s == "call" }) { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        T(st.prefs.callerName, 24f, 32f, track = -.02f, lines = 1, most = 1.1f)
+        val sec by remember { derivedStateOf { c.seconds.toInt() } }; val time = "${sec / 60}:${"%02d".format(sec % 60)}"
+        T(if (st.hold) "Muted at $time" else time, 17f, 24f, weight = 500, color = SOFT, lines = 1, most = 1.1f, tabular = true)
+    } }
+    Kid(st, "t-names", 3, Modifier.at(0f, 744f + st.dy).width(390.dp), on = { it.s == "call" }) { Box(Modifier.fillMaxWidth().clearAndSetSemantics { }) { for ((x, text) in listOf(53f to if (st.hold) "Unmute" else "Mute", 217f to "Hang up")) T(text, 16f, 22f, Modifier.at(x, 0f).width(120.dp), weight = 500, lines = 1, most = 1.2f, align = TextAlign.Center) } }
     val measurer = rememberTextMeasurer(256); val unit = remember { Density(1f, 1f) }; val k = min(LocalText.current, 1.3f)
-    val list = remember { ArrayList<Word>() }; val line = 30f * k; val clean = remember { intArrayOf(0) }
+    val list = remember { ArrayList<Word>() }; val line = 30f * k; val clean = remember { intArrayOf(0, 0) }
     val text = if (on(st) || st.s == "write") (c.state.said + " " + c.state.forming).trim() else ""
-    remember(text, k) {
+    remember(text, k, top) {
         val parts = if (text.isEmpty()) emptyList() else text.split(Regex("\\s+")); val gap = 4.1f * k
         for (i in parts.indices) if (list.getOrNull(i)?.text != parts[i]) { val w = Word(parts[i], measurer.measure(parts[i], style(22f * k, line, track = -.015f), maxLines = 1, softWrap = false, density = unit)); if (i < list.size) { w.x = list[i].x; w.y = list[i].y; list[i] = w } else list += w }
         while (list.size > parts.size) { m.forget("word${list.size - 1}"); list.removeAt(list.size - 1) }
@@ -157,19 +169,21 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
             var x = 195 - wide / 2; for (i in from until to) { list[i].tx = x; list[i].row = row; x += list[i].made.size.width + gap }
             from = to; row++
         }
-        val rows = row; for (w in list) w.ty = 310f + line * (w.row - max(0, rows - 5)); clean[0] = max(0, rows - 5); rows
+        val rows = row; for (w in list) w.ty = top + line * (w.row - max(0, rows - 5)); clean[0] = max(0, rows - 5); clean[1] = rows; rows
     }
     LaunchedEffect(list.size, text) { list.indices.filter { !m.knows("word$it") }.forEachIndexed { n, i -> m.jump("word$i", 0f); m.to("word$i", 1f, 9f, 1f, min(.9f, .05f * n)) } }
     val tags = remember(st.s == "write", c.state.said, c.state.bucketName, k) { if (st.s != "write") emptyList() else noticed(c.state).map { measurer.measure(it.first, style(it.second * k, it.second * 1.3f * k, track = -.02f), maxLines = 1, softWrap = false, density = unit) } }
     val before = remember { doubleArrayOf(0.0) }
     if (list.isNotEmpty() || tags.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
-        m.beat; val t = m.t; val dt = (t - before[0]).toFloat().coerceIn(0f, .1f); before[0] = t; val near = if (st.still) 1f else 1 - exp(-dt * 11)
+        m.beat; val t = m.t; val dt = (t - before[0]).toFloat().coerceIn(0f, .1f); before[0] = t; val near = if (st.still) 1f else 1 - exp(-dt * 11); val dim = if (st.still) 1f else 1 - exp(-dt * 4)
         val quiet = 1 - .24f * m["hz"].coerceIn(0f, 1f); val fell = f.fell; val low = clean[0]
         scale(density, density, Offset.Zero) {
             for ((i, w) in list.withIndex()) {
                 if (w.x.isNaN()) { w.x = w.tx; w.y = w.ty } else { w.x += (w.tx - w.x) * near; w.y += (w.ty - w.y) * near }
+                // The last two lines are what is being said now. The older ones step back, and all of it is there again at the end.
+                val old = clean[1] - 1 - w.row; w.lit += ((if (!on(st) || old < 2) 1f else if (old == 2) .42f else .24f) - w.lit) * dim
                 if (w.row < low - 1) continue
-                val inn = m["word$i"]; var a = inn * quiet * ((w.y - 310 + line * .6f) / (line * .6f)).coerceIn(0f, 1f); var y = w.y + (1 - inn) * 10; var s = 1f
+                val inn = m["word$i"]; var a = inn * w.lit * quiet * ((w.y - top + line * .6f) / (line * .6f)).coerceIn(0f, 1f); var y = w.y + (1 - inn) * 10; var s = 1f
                 if (fell >= 0) { val u = ((t - fell - .1 - ((i * 53) % 640) / 900.0) / 1.05).toFloat().coerceIn(0f, 1f); val e = u * u * u; a *= 1 - max(0f, (u - .7f) / .3f); y += e * (250 - (i % 9) * 6); s = 1 - .55f * e; if (st.still) a = 0f }
                 if (a > .01f) translate(w.x, y) { scale(s, s, Offset(w.made.size.width / 2f, line / 2)) { drawText(w.made, alpha = a.coerceIn(0f, 1f)) } }
             }
@@ -180,14 +194,15 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
             }
         }
     }
-    Kid(st, "t-first", 2, Modifier.at(28f, 310f).width(334.dp), on = { on(it) && (it.c.state.said + it.c.state.forming).isBlank() && (it.c.state.recording || it.c.state.finishing) }) { T(if (st.hold) "Take your time." else "Go on, I’m listening.", 22f, 30f, Modifier.fillMaxWidth(), color = DIM, track = -.015f, align = TextAlign.Center) }
+    Kid(st, "t-first", 2, Modifier.at(28f, top).width(334.dp), on = { on(it) && (it.c.state.said + it.c.state.forming).isBlank() && (it.c.state.recording || it.c.state.finishing) }) { T(if (st.hold) "Take your time." else "Go on, I’m listening.", 22f, 30f, Modifier.fillMaxWidth(), color = DIM, track = -.015f, align = TextAlign.Center) }
+    Kid(st, "t-how", 2, Modifier.at(28f, 318f).width(334.dp), on = { it.s == "how" }) { T("Talk or write?", 27f, 36f, Modifier.fillMaxWidth(), track = -.02f, align = TextAlign.Center, most = 1.2f) }
     Kid(st, "t-type", 3, on = on) { Round(Icon.Pen, "Write it instead", 16f) { f.type() } }
-    Kid(st, "t-stop", 1, Modifier.at(28f, 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
+    Kid(st, "t-stop", 1, Modifier.at(28f, if (c.state.call) 500f + .6f * st.dy else 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
     Kid(st, "w-slow", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && it.c.state.slow }) { Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
         T("This one is taking longer. It carries on by itself, and the letter will wait in Drafts.", 22f, 31f, track = -.015f, align = TextAlign.Center); Pill("Leave it to finish") { f.close() } } }
     Kid(st, "w-how", 3, Modifier.at(24f, 250f + min(0f, st.dy)).width(342.dp), on = { it.s == "write" && f.asking }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         T("How should I write it?", 27f, 36f, Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, track = -.02f, lines = 2, most = 1.15f)
-        STYLES.forEachIndexed { i, (name, sample) -> Tap("$name. $sample", { f.answer(i) }, Modifier.fillMaxWidth().heightIn(min = 76.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .13f), align = Alignment.CenterStart) {
+        (STYLES + ("My exact words" to c.state.said)).forEachIndexed { i, (name, sample) -> Tap("$name. $sample", { f.answer(i) }, Modifier.fillMaxWidth().heightIn(min = 76.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .13f), align = Alignment.CenterStart) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) { T(name, 20f, 27f, lines = 1, most = 1.2f); T(sample, 15f, 21f, color = SOFT, lines = 2, most = 1.25f) } } }
     } }
     Kid(st, "w-wait", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && !it.c.state.slow && f.late }) { T("Writing it down…", 22f, 31f, Modifier.fillMaxWidth(), color = DIM, align = TextAlign.Center) }
@@ -217,7 +232,15 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     if (!f.quick) Kid(st, "r-title", 4, Modifier.at(36f, 304f).width(318.dp), on = on) { Write(s.draft.title.orEmpty(), { c.edit(title = it.replace("\n", " ").take(120)) }, "Give it a name", Modifier.fillMaxWidth(), fits(s.draft.title), 42f, 600, single = true, track = -.02f, options = sentence) }
     val top = if (f.quick) 304f else 356f
     val waiting = s.voice != null && s.said.isBlank() && s.draft.story.isNullOrBlank() && f.mute && !f.quick
-    Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top), on = on) { Write(s.draft.story.orEmpty(), { c.edit(letter = it) }, if (f.quick) "Say a few words about it" else "Dear Diary,", Modifier.fillMaxSize(), options = sentence) }
+    val ways = !f.quick && s.said.isNotBlank() && !s.draft.story.isNullOrBlank() && keys == 0f; val tale = st.tale
+    val writing = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(st.s) { if (st.s == "read" && f.typing) { f.typing = false; kotlinx.coroutines.delay(450); runCatching { writing.requestFocus() } } }
+    LaunchedEffect(st.s, s.said, s.draft.story == null) { if (st.s == "read") f.retold() }
+    Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top - if (ways) 58f else 0f), on = on) {
+        Write(s.draft.story.orEmpty(), { c.edit(letter = it) }, if (f.quick) "Say a few words about it" else "Dear Diary,", Modifier.fillMaxSize().focusRequester(writing).graphicsLayer { alpha = if (tale.moving) 0f else 1f }, options = sentence, enabled = !tale.moving)
+        RetellOver(st, s.draft.story.orEmpty(), 318, 20f, 30f)
+    }
+    Kid(st, "r-ways", 6, Modifier.at(36f, low + 356 - 50).width(318.dp), on = { on(it) && ways }) { Styles(tale) { f.tell(it) } }
     Kid(st, "r-voice", 5, Modifier.at(36f, 408f).width(318.dp), on = { on(it) && waiting && keys == 0f }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val file = remember(s.voice) { s.voice?.let(c::file) }; val signed = remember(st.s) { SharedAccount(context).currentUser != null }
@@ -290,6 +313,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
 /* ---------- the nightly call ---------- */
 @Composable fun AddPage(f: Flow) {
     val st = f.st; val on = { s: Stage -> s.s == "add" }; val glass = Color.White.copy(alpha = .14f); val has = st.chosen.isNotEmpty() || st.offered != null
+    Kid(st, "a-close", 0, on = on) { Round(Icon.Close, "Leave it in Drafts", 326f) { f.close() } }
     Kid(st, "a-title", 1, Modifier.at(24f, 92f).width(342.dp), on = on) { T("Photos from today?", 35f, 44f, track = -.025f, most = 1.05f) }
     Kid(st, "a-sub", 2, Modifier.at(24f, 142f).width(342.dp), on = on) { T(if (st.offered != null) "Rosit found one. None is fine too." else "None is fine too.", 17f, 26f, weight = 400, color = SOFT, most = 1.25f) }
     Kid(st, "a-found", 3, on = on) {
@@ -316,7 +340,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     Kid(st, "n-note", 5, Modifier.at(24f, 676f + st.dy).width(342.dp), on = { on(it) && prefs.nightly && NightCall.blocked(context) != null }) { T(NightCall.blocked(context).orEmpty(), 16f, 23f, weight = 500, color = Color(0xFFFFD9A0), most = 1.2f) }
 
     Kid(st, "g-title", 1, Modifier.at(24f, 112f).width(342.dp), on = { it.s == "ring" }) { T("How was today?", 38f, 46f, Modifier.fillMaxWidth(), track = -.025f, align = TextAlign.Center, most = 1.05f) }
-    Kid(st, "g-sub", 3, Modifier.at(24f, 164f).width(342.dp), on = { it.s == "ring" }) { T("Your nightly call", 18f, 26f, Modifier.fillMaxWidth(), weight = 400, color = Color.White.copy(alpha = .84f), align = TextAlign.Center) }
+    Kid(st, "g-sub", 3, Modifier.at(24f, 164f).width(342.dp), on = { it.s == "ring" }) { T(if (st.prefs.callName.isBlank()) "Your nightly call" else "${st.prefs.callerName} is calling", 18f, 26f, Modifier.fillMaxWidth(), lines = 1, weight = 400, color = Color.White.copy(alpha = .84f), align = TextAlign.Center) }
     Kid(st, "g-later", 6, Modifier.at(0f, 766f + st.dy).width(390.dp), on = { it.s == "ring" }) { Pill("In ten minutes", Modifier.align(Alignment.Center), size = 18f) { f.later(Again(LocalTime.now().toSecondOfDay() / 60 + 10)) } }
     Kid(st, "g-skip", 0, on = { it.s == "ring" }) { Round(Icon.Close, "Not tonight", 326f) { NightCall.answered(context); a.back() } }
 

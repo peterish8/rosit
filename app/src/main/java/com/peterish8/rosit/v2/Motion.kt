@@ -57,6 +57,8 @@ class Motion {
     fun set(s: Spring, x: Float) { s.x = x; s.q = x; s.g = x; s.v = 0f; s.next = null; dirty = true }
     /** Moves the frame of reference without stopping the spring. */
     fun shift(s: Spring, by: Float) { s.x += by; s.q += by; wake(s) }
+    /** Let go of by a finger: straight on to [goal] with the speed [v] it had, so it always goes a little too far before it settles. */
+    fun fling(key: String, goal: Float, w: Float, z: Float, v: Float) { to(key, goal, w, z); if (!calm) spring(key).let { it.q = goal; it.v = v; wake(it) } }
     fun kick(key: String, by: Float) { val s = spring(key); s.v += by; wake(s) }
     operator fun get(key: String): Float = springs[key]?.x ?: 0f
     fun knows(key: String) = key in springs

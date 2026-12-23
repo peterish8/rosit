@@ -249,7 +249,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             if (state.draft.id != id) return@launch
             val written = repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft
             state = if (written?.story != null) state.copy(slow = false, draft = state.draft.copy(title = written.title, story = written.story))
-            else plainLetter(state.said, 0).let { state.copy(slow = false, problem = job?.message, draft = state.draft.copy(title = it.title.ifBlank { null }, story = it.body.ifBlank { null })) }
+            else plainLetter(state.said, job?.voice ?: 0).let { state.copy(slow = false, problem = job?.message, draft = state.draft.copy(title = it.title.ifBlank { null }, story = it.body.ifBlank { null })) }
         }
         viewModelScope.launch { writing?.join(); if (state.draft.id == id && !state.saving && !state.kept) { store(); suggest() } }
     }

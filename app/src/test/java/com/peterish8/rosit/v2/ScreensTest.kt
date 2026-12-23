@@ -1,10 +1,13 @@
 package com.peterish8.rosit.v2
 
+import androidx.compose.runtime.collectAsState
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -21,6 +24,7 @@ import com.peterish8.rosit.data.RositPreferences
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -48,7 +52,7 @@ abstract class Screens {
     protected val ids = HashMap<String, String>()
     protected val photos = HashMap<String, File>()
     protected var gate: Gate? = null
-    private val out = File(System.getProperty("rosit.shots") ?: "build/shots").apply { mkdirs() }
+    protected val out = File(System.getProperty("rosit.shots") ?: "build/shots").apply { mkdirs() }
 
     private class Tale(val key: String, val title: String, val back: Long, val time: String, val bucket: String, val letter: String)
     private val tales = listOf(
@@ -87,12 +91,12 @@ abstract class Screens {
         }
     }
 
-    protected fun open(hour: Float = 18.1f, still: Boolean = false, prefs: V2Prefs = V2Prefs(nightly = true), settings: RositPreferences = RositPreferences(), lock: Boolean = false) {
+    protected fun open(hour: Float = 18.1f, still: Boolean = false, prefs: V2Prefs = V2Prefs(nightly = true), settings: RositPreferences = RositPreferences(), lock: Boolean = false, live: Boolean = false, news: Updates? = null) {
         if (lock) gate = Gate(true, true, {}, {}, {})
         val a = AppModel(app, SavedStateHandle()); val c = CreateModel(app, SavedStateHandle())
         st = Stage(a, c).apply { clock = { hour } }
         rule.mainClock.autoAdvance = false
-        rule.setContent { Rosit(st, prefs, settings, still, gate, frames = false) }
+        rule.setContent { Rosit(st, if (live) V2Store.watch(app).collectAsState().value else prefs, settings, still, gate, frames = false, news = news) }
         if (!lock) wait { a.library.memories.isNotEmpty() }
         run(3.0)
     }
@@ -212,7 +216,7 @@ class MakingScreensTest : Screens() {
     @Test fun making() {
         open()
         tap("New memory"); roll(); run(3.0); tap("Photo 6", 3.0); shot("pick-00")
-        tap("Photo 7", .5); tap("Talk about these 2", 2.0)
+        tap("Photo 7", .5); tap("Done, 2 photos", 2.0); assertEquals("how", st.a.route); shot("how-00"); tap("Talk", 2.0); assertEquals("talk", st.a.route)
         say(said.split(' ').take(17).joinToString(" ")); run(1.0); shot("talk-00")
         tap("Pause and think", 2.0); shot("talk-01"); tap("Resume talking", 1.0)
         say(said); run(2.0)
@@ -220,6 +224,11 @@ class MakingScreensTest : Screens() {
         style(0, "write-ask"); run(.8); shot("write-00"); run(1.0); shot("write-01")
         wait { st.a.route == "read" }; run(3.0); shot("read-00")
         assertTrue(st.c.state.draft.story!!.startsWith("Dear Diary, the auto uncle"))
+        // Every way of telling it, and back, before anything is kept.
+        val diary = st.c.state.draft.story!!; tap("My words", .15); run(1.0); assertEquals(said, st.c.state.draft.story); shot("read-exact")
+        tap("Facts", .5); shot("read-telling"); wait { !st.tale.busy }; run(.7); shot("read-turning"); run(2.0); shot("read-facts"); assertFalse(st.c.state.draft.story!!.startsWith("Dear Diary")); assertEquals(said, st.c.state.said)
+        rule.runOnUiThread { st.c.edit(letter = "By hand.") }; tap("Diary", 3.0); assertEquals(diary, st.c.state.draft.story)
+        tap("Facts", 3.0); assertEquals("What was changed by hand is still there", "By hand.", st.c.state.draft.story); tap("Diary", 3.0)
         go("file"); wait { st.s == "file" }; run(3.0); shot("file-00")
         tap("On the way"); wait { st.a.route == "read" && st.c.state.bucketName == "On the way" }
         run(2.0)
@@ -227,13 +236,73 @@ class MakingScreensTest : Screens() {
         assertEquals(1, st.a.library.memories.count { it.photos.size == 2 && it.voice != null })
         assertTrue(st.a.library.drafts.isEmpty())
     }
+    /** Nobody has to talk: the same photo can be written about, and the microphone is never opened. */
+    @Test fun writing() {
+        open(); tap("New memory"); roll(); run(2.0); tap("Photo 6", 1.0); tap("Done", 2.0); shot("how-one"); tap("Write", 2.5)
+        assertEquals("read", st.a.route); assertFalse(st.c.state.recording); assertEquals(null, st.c.state.voice); shot("read-write")
+        rule.runOnUiThread { st.c.edit(letter = "We only went for tea.") }; run(1.0); assertTrue("Nothing was said, so there is nothing to tell another way", rule.onAllNodes(hasText("My words")).fetchSemanticsNodes().isEmpty())
+        tap("Keep it"); wait { st.a.library.memories.any { it.letter == "We only went for tea." } }
+    }
+    /** Three dots beside the voice of a kept memory. It only shows the other way until it is kept, and it can come back. */
+    @Test fun tellingAKeptMemoryAgain() {
+        open(); val mine = "I wrote this one myself."
+        val id = runBlocking { val media = PrivateMediaStore(app); RositData.repository(app).save(MemoryDraft(title = "The long way", story = mine, transcript = said, eventDate = System.currentTimeMillis(), media = listOf(media.stage(app.contentResolver, Uri.fromFile(photos["auto"]!!), "image/jpeg"), media.stage(app.contentResolver, Uri.fromFile(File(app.cacheDir, "voice.wav")), "audio/wav")))).memoryId }
+        wait { st.mem(id) != null }; go("memory/$id"); run(3.0); shot("tell-0"); fun letter() = st.mem(id)!!.letter
+        tap("Tell it another way", .25); shot("tell-1-sliding"); run(1.5); shot("tell-2-open")
+        tap("Diary", .6); shot("tell-3-writing"); wait { !st.tale.busy }; run(.75); shot("tell-4-turning"); run(2.5); shot("tell-5-diary")
+        assertTrue(st.tale.preview!!.startsWith("Dear Diary")); assertEquals("Only shown so far", mine, letter())
+        tap("My words", 1.0); assertEquals(said, st.tale.preview); tap("Close, and leave it as it was", 1.5); assertEquals(null, st.tale.preview); assertEquals(mine, letter()); shot("tell-6-closed")
+        tap("Tell it another way", 1.0); tap("Text"); wait { !st.tale.busy }; run(2.5); val text = st.tale.preview!!; tap("Keep it this way"); wait { letter() == text }; run(1.0); shot("tell-7-kept")
+        assertEquals("What was said never changes", said, st.mem(id)!!.record.transcript); assertEquals("The long way", st.mem(id)!!.title)
+        tap("Undo"); wait { letter() == mine }; run(1.0); assertFalse(st.tale.open)
+        go("memory/${ids["sea"]}"); run(2.0); assertTrue("Nothing was said here, so no dots", rule.onAllNodes(hasContentDescription("Tell it another way")).fetchSemanticsNodes().isEmpty())
+    }
     @Test fun calling() {
         open()
         tap("Nightly call", 1.0); tap("Ring me now", 1.0); tap("Answer", 2.0); shot("call-00")
         say("it was fine we had chai near the station and then it rained"); run(2.0); shot("call-01")
-        tap("Hang up", 1.0); style(0); wait { st.a.route == "add" }; roll(); rule.runOnUiThread { st.offered = "auto" }; run(3.0); shot("add-00")
+        tap("Hang up", 1.0); style(0); wait { st.a.route == "add" }; run(1.0); assertTrue("There is a way out", rule.onAllNodes(hasContentDescription("Leave it in Drafts")).fetchSemanticsNodes().isNotEmpty()); roll(); rule.runOnUiThread { st.offered = "auto" }; run(3.0); shot("add-00")
         tap("The latest photo", 1.0); tap("Add this photo"); wait { st.a.route == "read" }; run(2.0); shot("read-call")
         tap("Leave it in Drafts"); wait { st.a.library.drafts.size == 1 }; run(2.0); shot("home-draft")
+    }
+    /** Held to the ear, nothing may end a call by itself: the screen stays on while Rosit listens, and goes dark against a cheek. */
+    @Test fun callAtTheEar() {
+        val near = android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.os.PowerManager::class.java)).setIsWakeLockLevelSupported(near, true)
+        fun face(name: String) { val b = android.graphics.BitmapFactory.decodeFile(File(out, "$name.png").path); val c = b.getPixel(b.width / 2, (st.m["moon"] * b.width / 390).toInt()); assertTrue("The chosen photo is the caller, not ${Integer.toHexString(c)}: ${st.caller} ${st.m["face"]}", android.graphics.Color.green(c) > android.graphics.Color.red(c) + 15); assertTrue("And the moon shows through it", android.graphics.Color.red(c) > 100) }
+        fun ear() = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()?.isHeld == true
+        fun awake(v: android.view.View = rule.activity.window.decorView): Boolean = v.keepScreenOn || v is android.view.ViewGroup && (0 until v.childCount).any { awake(v.getChildAt(it)) }
+        assertTrue(runBlocking { CallPhoto.choose(app, Uri.fromFile(photos["candles"]!!)) }); val chosen = V2Store.now(app)
+        try {
+            assertFalse("A file that is no photo changes nothing", runBlocking { CallPhoto.choose(app, Uri.fromFile(File(app.cacheDir, "voice.wav"))) }); assertEquals(chosen.callPhoto, V2Store.now(app).callPhoto)
+            open(prefs = chosen.copy(nightly = true)); assertEquals("Rosit", st.prefs.callerName); assertFalse(awake()); assertFalse(ear())
+            tap("Nightly call", 1.0); tap("Ring me now"); wait { st.caller != null }; run(3.0); shot("ring-photo"); face("ring-photo")
+            val late = st.caller; rule.runOnUiThread { st.caller = null }; run(.5); rule.runOnUiThread { st.caller = late }; run(.5); shot("ring-photo"); face("ring-photo"); assertFalse(ear())
+            tap("Answer", .35); shot("answer-moving"); run(2.5); assertTrue(awake()); assertTrue(ear())
+            say("it was fine we had chai near the station and then it rained"); run(2.0); shot("call-photo"); face("call-photo"); say("it was fine we had chai near the station and then it rained so we waited under the old clock and Meera counted every train that went by until the lights came on"); run(2.0); shot("call-lines")
+            tap("Mute", 1.5); assertTrue(st.c.state.held); assertFalse("Nothing to hear, so the screen may rest", awake()); assertTrue(ear()); shot("call-muted")
+            tap("Unmute", 1.0); assertFalse(st.c.state.held); assertTrue(awake())
+            tap("Hang up", .4); shot("call-ending"); wait { !st.c.state.recording }; run(.2); assertFalse(awake()); assertFalse(ear())
+        } finally { CallPhoto.use(app, 0) }
+    }
+    /** The caller can have any name. Without one it is Rosit. */
+    @Test fun aNewRositHasThePage() {
+        val news = Updates(kotlinx.coroutines.MainScope()); val notes = "## New\n\n" + (1..14).joinToString("\n") { "- Change number $it, said in one plain sentence that needs two lines." }
+        open(news = news); go("settings"); run(2.0); rule.runOnUiThread { news.offer = com.peterish8.rosit.features.updates.Upgrade("9.0.0", 900, "https://example.invalid/rosit.apk", null, 26_000_000, null, notes) }; run(.3)
+        tap("Updates", .25); shot("update-0"); run(1.5); assertEquals("update", st.a.route); shot("update-1")
+        assertTrue("Every change is there", rule.onAllNodes(hasText("Change number 14,", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        // Without its checksum nothing is fetched, and the page says so.
+        tap("Download", .5); wait { news.line != null }; run(.3); shot("update-2"); assertFalse(news.busy)
+    }
+    @Test fun nameOnTheCall() {
+        try {
+            V2Store.update(app) { it.copy(nightly = true) }; open(live = true); go("settings"); run(2.0); shot("set-0"); tap("Privacy", .16); shot("set-1"); run(1.0); shot("set-2"); assertTrue(rule.onAllNodes(hasText("Allow screenshots")).fetchSemanticsNodes().isNotEmpty())
+            tap("Nightly call", 1.0); assertTrue("Only one part is open", rule.onAllNodes(hasText("Allow screenshots")).fetchSemanticsNodes().isEmpty()); shot("set-3"); tap("Name on the call", 1.0); shot("name-00"); val field = rule.onNode(hasSetTextAction())
+            field.performTextReplacement("Amma and the whole family at home"); run(.5); assertEquals("Amma and the whole famil", V2Store.now(app).callName)
+            field.performTextReplacement("Amma"); run(.5); shot("name-01"); go("nightly"); run(1.0); tap("Ring me now", 2.0); assertTrue(rule.onAllNodes(hasText("Amma is calling")).fetchSemanticsNodes().isNotEmpty()); shot("name-ring")
+            tap("Answer", 2.5); assertTrue(rule.onAllNodes(hasText("Amma")).fetchSemanticsNodes().isNotEmpty()); shot("name-call"); tap("Hang up", 1.0)
+            V2Store.update(app) { it.copy(callName = "  ") }; assertEquals("Rosit", V2Store.now(app).callerName)
+        } finally { V2Store.update(app) { it.copy(callName = "", nightly = false, callAt = 0) } }
     }
     /** The first call on a new phone: no speech pack yet, so the call itself has to get it and write the words. */
     @Test fun callWithoutTheSpeechPack() {
@@ -274,7 +343,7 @@ class MakingScreensTest : Screens() {
         try {
             open(); tap("New memory", 1.0); tap("Take an instant", 2.5)
             repeat(3) { n -> tap("Take photo", 1.5); wait { st.c.state.photos.size == n + 1 }; assertEquals("cam", st.a.route); assertEquals(n + 1, st.chosen.size) }
-            shot("cam-3"); tap("Done, 3 photos", 2.0); assertEquals("talk", st.a.route); shot("talk-3")
+            shot("cam-3"); tap("Done, 3 photos", 2.0); assertEquals("how", st.a.route); tap("Talk", 2.0); assertEquals("talk", st.a.route); shot("talk-3")
             say(said); run(1.0); tap("Done talking", 1.5); style(2); wait { st.a.route == "read" }; run(2.0)
             assertEquals(3, st.c.state.photos.size); val draft = st.c.state.draft
             assertFalse("Just the facts has no Dear Diary", draft.story!!.startsWith("Dear Diary")); assertFalse(draft.title, echoes(draft.title!!, draft.story!!))
@@ -286,6 +355,17 @@ class MakingScreensTest : Screens() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-mdpi")
 class MotionScreensTest : Screens() {
+    /** All day long, one half hour never looks like the next. */
+    @Test fun everyHalfHourLooksItsOwn() {
+        open(); go("settings"); run(2.0); go("home"); run(3.0); var before: IntArray? = null; val same = ArrayList<String>()
+        for (half in 0 until 48) {
+            st.clock = { half / 2f }; run(4.0); shot("day-%02d".format(half)); val b = android.graphics.BitmapFactory.decodeFile(File(out, "day-%02d.png".format(half)).path)
+            val now = IntArray(3); var n = 0; for (y in 120 until b.height * 40 / 100 step 24) for (x in 8 until b.width step 24) { val c = b.getPixel(x, y); now[0] += android.graphics.Color.red(c); now[1] += android.graphics.Color.green(c); now[2] += android.graphics.Color.blue(c); n++ }
+            for (i in 0..2) now[i] = now[i] * 10 / n
+            before?.let { old -> if ((0..2).sumOf { kotlin.math.abs(now[it] - old[it]) } < 20) same += "$half: ${old.toList()} ${now.toList()}" }; before = now
+        }
+        assertTrue("$same", same.isEmpty())
+    }
     private fun film(name: String) { for (i in 0..5) { run(.1); shot("$name-0$i") } }
     @Test fun looking() {
         open(); go("memory/${ids["sea"]}"); film("m-open"); run(2.0); rule.runOnUiThread { st.a.back() }; film("m-close"); run(2.0)
@@ -330,6 +410,17 @@ class GuardScreensTest : Screens() {
         digits("2580"); run(1.0); assertEquals(false, st.a.settings!!.screenshotsAllowed)
         go("home"); run(1.0); answer = null; go("screenshots"); run(2.0); phone(""); assertEquals(false, st.a.settings!!.screenshotsAllowed)
         digits("2580"); tap("Done", 1.0); digits("2580"); wait { st.a.settings?.screenshotsAllowed == true }
+    }
+    /** Android 12 and newer refuse a call that can not fill the screen, and the app stops. This phone in the test does not, so the rule is checked here. */
+    @Test fun theNightlyCallRingsAsACall() {
+        val shade = app.getSystemService(android.app.NotificationManager::class.java); org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        try {
+            V2Store.update(app) { it.copy(nightly = true) }; NightCall.ringNow(app)
+            val note = shade.activeNotifications.single().notification; assertNotNull("It fills the screen", note.fullScreenIntent); assertTrue("It goes on ringing", note.flags and android.app.Notification.FLAG_INSISTENT != 0)
+            val asked = app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions!!.toList()
+            assertTrue(android.Manifest.permission.USE_FULL_SCREEN_INTENT in asked); assertTrue(android.Manifest.permission.USE_EXACT_ALARM in asked)
+            val old = NightCall.open(app, "ring").putExtra("rang", 1_000L); assertTrue(NightCall.over(old, 1_000L + 6 * 60_000)); assertFalse(NightCall.over(old, 60_000)); assertFalse(NightCall.over(NightCall.open(app, "ring")))
+        } finally { shade.cancelAll(); V2Store.update(app) { it.copy(nightly = false, callAt = 0) } }
     }
     @Test fun onlyRositsOwnCallCanStartListening() {
         assertEquals(false, NightCall.placed(app, NightCall.open(app)))

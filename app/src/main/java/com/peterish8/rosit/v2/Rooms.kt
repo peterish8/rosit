@@ -1,8 +1,18 @@
 package com.peterish8.rosit.v2
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,6 +35,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -192,6 +203,8 @@ private var padRight: ((String) -> Unit)? = null
 /* ---------- settings ---------- */
 @Composable fun SettingsPage(f: Flow, prefs: V2Prefs, updates: Updates, lock: () -> Unit) {
     val st = f.st; val a = f.a; val m = st.m; val context = LocalContext.current; val on = { s: Stage -> s.s == "settings" }; val settings = a.settings ?: return
+    // Which part is open. It stays open for a page behind it, and is closed again after leaving Settings.
+    var open by remember { mutableStateOf<String?>(null) }; LaunchedEffect(st.s) { if (st.s == "home") open = null }
     Kid(st, "x-top", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() }; T("Settings", 24f, 48f, Modifier.at(80f, 50f), track = -.02f, most = 1.1f)
         val seen = settings.appLockEnabled; if (seen) Round(Icon.Lock, "Lock now", 326f, onClick = lock) }
     Kid(st, "x-sky", 1, Modifier.at(30f, 100f), on = on) {
@@ -232,49 +245,111 @@ private var padRight: ((String) -> Unit)? = null
             drawCircle(Color.Black.copy(alpha = .25f), 15 * grow * d, Offset(x * d, 25.5f * d)); drawCircle(Color.White, 14 * grow * d, Offset(x * d, 24 * d))
         }
         Box(Modifier.height(8.dp))
-        UpdateCard(updates)
-        Entry("Nightly call", NightCall.nextText(prefs)) { a.go("nightly") }
-        Entry("Open Rosit with", when { !settings.appLockEnabled -> "No lock"; settings.useRositPin -> "Your PIN"; else -> "Phone lock" }) { a.go("opening") }
-        Entry("How letters are written") { a.go("words") }
-        Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
-        Entry("Backup and restore", LibraryFolderBackup.short(context)) { a.go("backup") }
-        Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
-        Entry("Books", switch = prefs.books) { V2Store.update(context) { it.copy(books = !it.books) }; if (!prefs.books) a.say("Swipe the bar at the bottom to the left to find Books") else st.reveal = false }
-        Entry("Search by meaning", com.peterish8.rosit.features.meaning.Meaning.on(context).tier?.title ?: "Off") { a.go("meaning") }
-        Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
-        Entry("Allow screenshots", switch = settings.screenshotsAllowed) { a.go("screenshots") }
+        @Composable fun Part(name: String, inside: String, body: @Composable () -> Unit) = Group(name, inside, open == name, { open = if (open == name) null else name }, body)
+        Part("Nightly call", "Time, photo and name") {
+            Entry("Time", NightCall.nextText(prefs)) { a.go("nightly") }
+            val calls = rememberCoroutineScope(); val face = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) calls.launch { a.say(if (CallPhoto.choose(context, uri)) "This photo is on your calls now" else "That photo could not be opened") } }
+            Entry("Photo on the call", if (prefs.callPhoto == 0L) "The moon" else "Yours") { face.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            if (prefs.callPhoto != 0L) Entry("Bring back the moon on calls", arrow = false) { CallPhoto.use(context, 0) }
+            // The name opens right here, and is kept with every letter typed.
+            var naming by remember(st.s) { mutableStateOf(false) }; val pen = remember { androidx.compose.ui.focus.FocusRequester() }; val room = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }; val thick = androidx.compose.ui.platform.LocalDensity.current.density
+            Column(Modifier.bringIntoViewRequester(room)) {
+                Entry("Name on the call", prefs.callerName, arrow = !naming) { naming = !naming }
+                if (naming) {
+                    val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+                    Box(Modifier.padding(bottom = 10.dp).fillMaxWidth().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 20.dp, vertical = 13.dp)) {
+                        Write(prefs.callName, { new -> V2Store.update(context) { it.copy(callName = new.replace("\n", " ").take(24)) } }, "Rosit", Modifier.fillMaxWidth().focusRequester(pen), 18f, 26f, single = true,
+                            options = KeyboardOptions(KeyboardCapitalization.Words), actions = KeyboardActions(onDone = { keys?.hide(); naming = false }))
+                    }
+                    LaunchedEffect(Unit) { delay(120); runCatching { pen.requestFocus() }; delay(350); room.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 480 * thick)) }
+                }
+            }
+        }
+        Part("Privacy", "Lock, screenshots and camera") {
+            Entry("Open Rosit with", when { !settings.appLockEnabled -> "No lock"; settings.useRositPin -> "Your PIN"; else -> "Phone lock" }) { a.go("opening") }
+            Entry("Allow screenshots", switch = settings.screenshotsAllowed) { a.go("screenshots") }
+            Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
+        }
+        Part("Letters and books", "Writing, search and Books") {
+            Entry("How letters are written") { a.go("words") }
+            Entry("Search by meaning", com.peterish8.rosit.features.meaning.Meaning.on(context).tier?.title ?: "Off") { a.go("meaning") }
+            Entry("Books", switch = prefs.books) { V2Store.update(context) { it.copy(books = !it.books) }; if (!prefs.books) a.say("Swipe the bar at the bottom to the left to find Books") else st.reveal = false }
+        }
+        Part("Drafts and backup", "Unfinished, saved and deleted") {
+            Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
+            Entry("Backup and restore", LibraryFolderBackup.short(context)) { a.go("backup") }
+            Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
+        }
+        // One tap looks for a new Rosit. If there is one, this part grows into a page of its own.
+        val next = updates.offer; LaunchedEffect(next) { if (next != null && open == "Updates" && st.s == "settings") { a.go("update"); open = null } }
+        Group("Updates", next?.let { "Rosit ${it.version} is ready" } ?: "This is Rosit ${BuildConfig.VERSION_NAME}", open == "Updates", {
+            if (next != null) a.go("update") else if (open == "Updates") open = null else { open = "Updates"; if (!updates.busy) updates.press(context) }
+        }) { UpdateCard(updates) }
         // The only way to what is shared. It says nothing about what is behind it.
         Box(Modifier.padding(top = 20.dp).fillMaxWidth()) { Tap("Private", { a.go("shared") }, Modifier.align(Alignment.Center).size(48.dp), give = false) { Glyph(Icon.Lock, 14f, Color(0x66C9BCC7)) } }
         Box(Modifier.height((40 + st.foot).dp))
     } }
 }
 
-/** The whole update lives here: which Rosit this is, what is new, and the one button that moves it along. */
+/** One part of Settings. A tap makes it larger right where it is, with its choices inside; another tap puts them away. */
+@Composable private fun Group(name: String, inside: String, open: Boolean, toggle: () -> Unit, body: @Composable () -> Unit) {
+    val calm = LocalCalm.current; val see = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val turn by animateFloatAsState(if (open) 90f else 0f, if (calm) snap() else spring(.7f, 320f), label = "group")
+    LaunchedEffect(open) { if (open) { delay(if (calm) 30 else 320); see.bringIntoView() } }
+    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().bringIntoViewRequester(see).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = .09f))) {
+        Tap(null, toggle, Modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { stateDescription = if (open) "Open" else "Closed" }, RoundedCornerShape(24.dp), give = false) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { T(name, 19f, 26f, track = -.01f, most = 1.5f); T(inside, 15f, 21f, weight = 500, color = Color(0xFFC9BCC7), most = 1.4f) }
+                Glyph(Icon.Next, 20f, Color(0xFFC9BCC7), Modifier.graphicsLayer { rotationZ = turn })
+            }
+        }
+        AnimatedVisibility(open, enter = if (calm) EnterTransition.None else expandVertically(spring(.86f, 300f), Alignment.Top) + fadeIn(tween(260, 90)), exit = if (calm) ExitTransition.None else shrinkVertically(spring(1f, 380f), Alignment.Top) + fadeOut(tween(130))) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) { body() } }
+    }
+}
+
+/** Looking for a new Rosit, and what came of it. */
 @Composable private fun UpdateCard(updates: Updates) {
     val context = LocalContext.current
-    Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().background(Color.White.copy(alpha = .09f), RoundedCornerShape(24.dp)).padding(18.dp)) {
-        T(updates.offer?.let { "Rosit ${it.version} is ready" } ?: "This is Rosit ${BuildConfig.VERSION_NAME}", 20f, 28f, track = -.01f, most = 1.4f)
+    Column(Modifier.padding(bottom = 12.dp).fillMaxWidth()) {
         updates.line?.let { T(it, 16f, 24f, Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = Color(0xFFC9BCC7), most = 1.5f) }
-        if (updates.busy && updates.percent >= 0) Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = .2f), RoundedCornerShape(3.dp))) { Box(Modifier.fillMaxWidth(updates.percent / 100f).height(6.dp).background(Color.White, RoundedCornerShape(3.dp))) }
         Pill(updates.button, Modifier.padding(top = 14.dp).fillMaxWidth(), fill = Color.White.copy(alpha = .16f), enabled = !updates.busy) { updates.press(context) }
     }
 }
 
+/** A new Rosit has the whole page: everything that changed, and one big button. */
+@Composable fun UpdatePage(f: Flow, updates: Updates) {
+    val st = f.st; val next = updates.offer; val on = { s: Stage -> s.s == "update" }
+    LaunchedEffect(st.s, next) { if (st.s == "update" && next == null) f.a.back() }
+    Kid(st, "update-top", 0, on = on) { Round(Icon.Back, "Back", 16f) { f.a.back() }; T("Update", 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
+    Kid(st, "update-body", 1, Modifier.at(36f, 124f).box(318f, 604f + st.dy), on = on) { if (next != null) Column(Modifier.fillMaxSize()) {
+        T("Rosit ${next.version} is ready", 30f, 38f, track = -.025f, most = 1.2f)
+        T(listOfNotNull("You have ${BuildConfig.VERSION_NAME}", next.sizeBytes?.let(::formatSize)).joinToString(", "), 16f, 24f, Modifier.padding(top = 4.dp), weight = 500, color = NIGHT_META, most = 1.3f)
+        Column(Modifier.padding(top = 16.dp).weight(1f).fillMaxWidth().verticalScroll(st.scroll("update")), Arrangement.spacedBy(12.dp)) {
+            for (line in notesLines(next.notes).ifEmpty { listOf("Small fixes.") }) if (line.startsWith("• ")) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.padding(top = 10.dp).size(6.dp).background(Color(0xFFFFD9A0), CircleShape)); T(line.drop(2), 17f, 26f, Modifier.weight(1f), weight = 500, most = 1.6f)
+            } else T(line, 17f, 26f, Modifier.padding(top = 4.dp), color = NIGHT_META, most = 1.6f)
+            Box(Modifier.height(12.dp))
+        }
+        updates.line?.let { T(it, 16f, 24f, Modifier.padding(top = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, weight = 500, color = Color(0xFFFFD9A0), most = 1.4f) }
+        if (updates.percent >= 0) Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = .2f), RoundedCornerShape(3.dp))) { Box(Modifier.fillMaxWidth(updates.percent / 100f).height(6.dp).background(Color.White, RoundedCornerShape(3.dp))) }
+    } }
+}
+
 /** Finds, downloads, checks and opens the next Rosit. It keeps going while other screens are open. */
 @Stable class Updates(private val scope: CoroutineScope) {
-    var offer by mutableStateOf<Upgrade?>(null); private set
+    var offer by mutableStateOf<Upgrade?>(null)
     var line by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var percent by mutableIntStateOf(-1); private set
     private var ready by mutableStateOf(false)
-    val button get() = when { busy && percent >= 0 -> "Downloading, $percent%"; busy -> "Looking"; ready -> "Install it"; offer != null -> "Download it"; else -> "Check for updates" }
+    val button get() = when { busy && percent >= 0 -> "Downloading, $percent%"; busy -> "Looking"; ready -> "Install it"; offer != null -> "Download"; else -> "Check for updates" }
     private fun work(failed: String, run: suspend () -> Unit) { if (busy) return; busy = true; percent = -1; scope.launch { try { run() } catch (e: CancellationException) { throw e } catch (e: UpgradeProblem) { ready = false; line = e.message } catch (_: Exception) { ready = false; line = failed } finally { busy = false; percent = -1 } } }
     fun press(context: Context) {
         val app = context.applicationContext; val code = BuildConfig.VERSION_CODE.toLong(); val file = upgradeFile(app); val next = offer
         if (next == null) { line = null; work("GitHub could not be reached. Check your connection, then try again.") {
             val found = withContext(Dispatchers.IO) { fetchUpgrade().getOrThrow() }
             if (!isNewer(found, code, BuildConfig.VERSION_NAME)) line = "You have the newest Rosit." else if (BuildConfig.DEBUG) line = "${found.version} is out. This is a test copy, so it stays as it is."
-            else { offer = found; line = listOfNotNull(found.sizeBytes?.let(::formatSize), notesLines(found.notes).take(4).joinToString("\n").ifBlank { null }).joinToString("\n") }
+            else offer = found
         }; return }
         work("The update could not be checked, so nothing was installed. Try again.") {
             if (!ready) { if (next.checksumUrl == null) throw UpgradeProblem.ChecksumUnavailable; percent = 0; withContext(Dispatchers.IO) { download(next, file) { p -> withContext(Dispatchers.Main) { percent = p } } } }

@@ -84,7 +84,7 @@ const val MANY = "many"
 /** How long a photo stays before the next one fades in, and how long the reel waits after a touch. */
 internal const val STAY = 5.5f
 internal const val REST = 15.0
-private val CREATE = setOf("pick", "cam", "talk", "write", "read", "file", "add", "call")
+private val CREATE = setOf("pick", "cam", "how", "talk", "write", "read", "file", "add", "call")
 private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
 
 /**
@@ -198,6 +198,26 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     fun mem(id: String?): Mem? = if (id == null) null else lib.memories.firstOrNull { it.id == id } ?: lib.trash.firstOrNull { it.id == id }
     val open: Mem? get() = mem(last)
     fun pinned() = pins.mapNotNull { id -> lib.memories.firstOrNull { it.id == id } }
+    /** The memory someone swiped to in the sentence of Home. Without one it is the memory of today. */
+    var say by mutableStateOf<String?>(null)
+    /** What the sentence of Home is about. The time in it is worked out here, so it is right every day and nothing is written again. */
+    fun saying(): Look? = say?.let { id -> lib.memories.firstOrNull { it.id == id } }?.takeIf { it.id != lib.look?.memory?.id }?.let { Look(it, agoText(it.day, LocalDate.now()), false) } ?: lib.look
+    /** Its photo in the sentence. A memory that also has a place below or among the pins gets a second, small one. */
+    private fun sayKey(m: Mem) = if (m.id != lib.look?.memory?.id && (m.id in pins || lately().any { it.id == m.id })) "say:${m.id}" else m.key()
+    private var saidAt = -1.0
+    fun sayDrag(by: Float) { if (m.t - saidAt > .3) m.jump("dx", (m["dx"] + by * if (lib.memories.size > 1) .8f else .18f).coerceIn(-150f, 150f)) }
+    fun sayEnd(speed: Float) { if (m.t - saidAt <= .3) return; val at = m["dx"]; if (abs(at) > 40 || abs(speed) > 500 && at * speed > 0) sayNext(if (at < 0) 1 else -1) else m.to("dx", 0f, 10f, .5f) }
+    /** The sentence goes the way it was pushed and the next one comes in from the other side, a little too far, and settles. 1 is on to an older memory. */
+    fun sayNext(by: Int) {
+        val all = lib.memories; if (all.size < 2 && lib.look != null || all.isEmpty() || m.t - saidAt <= .3) return
+        saidAt = m.t; m.to("dx", -130f * by, 17f)
+        m.later(.13) { if (s == "home" && lib.memories.isNotEmpty()) {
+            val now = lib.memories; val at = now.indexOfFirst { it.id == saying()?.memory?.id }
+            saying()?.memory?.let { old -> sprites.firstOrNull { it.key == sayKey(old) }?.let { m.set(it.o, 0f) } }
+            pill = null; say = now[if (at < 0) (if (by > 0) 0 else now.size - 1) else (at + by).mod(now.size)].id
+            m.jump("dx", 110f * by); m.to("dx", 0f, 9f, .5f)
+        } }
+    }
     /** The newest memories that are not already higher up on Home. */
     fun lately() = lib.memories.filter { it.id != lib.look?.memory?.id && it.id !in pins }.take(max(1, ((h - 94 - 502) / 68).toInt()))
     /** Where the sentence of Home begins: pinned memories sit above it. */
@@ -260,15 +280,15 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, reveal, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
-    init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk")) m.jump(k, 0f) }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk", "face", "cut", "tl")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
         names.forEach { n -> NAME.forEach { m.forget(it + n.key) } }; names.clear()
         kids.values.forEach { m.set(it.u, 0f); it.shown = false }; leaving.clear()
         roll = emptyList(); chosen = emptyList(); s = ""; dawn = false; pin = 0; glideTo = null
-        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn").forEach { m.jump(it, 0f) }
+        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
     }
 
     /** Only what is near the screen of a long list is held. */
@@ -303,10 +323,10 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         when (s) {
             "home" -> {
                 val top = pinned()
-                lib.look?.memory?.let { if (it.photos.isNotEmpty() || true) put(it, (pill ?: return@let).let { p -> p.copy(y = p.y + sayTop(), r = 18f, z = 6) }) }
+                saying()?.memory?.let { val at = (pill ?: return@let).let { p -> p.copy(y = p.y + sayTop(), r = 18f, z = 6) }; val k = sayKey(it); if (k == it.key()) put(it, at) else { out[k] = at; sprite(k).let { p -> p.model = it.photos.firstOrNull(); p.tint = it.tint } } }
                 top.forEachIndexed { n, e -> val at = Pose(pinAt(n), 102f, 52f, 52f, 18f, z = 6, d = .03f * n)
                     // The memory Home is talking about already has its photo in the sentence, so its pin is a second, small one.
-                    if (e.id == lib.look?.memory?.id) { val k = "pin:${e.id}"; out[k] = at; sprite(k).let { it.model = e.photos.firstOrNull(); it.tint = e.tint } } else put(e, at) }
+                    if (e.key() in out) { val k = "pin:${e.id}"; out[k] = at; sprite(k).let { it.model = e.photos.firstOrNull(); it.tint = e.tint } } else put(e, at) }
                 lately().forEachIndexed { n, e -> put(e, Pose(24f, 502f + 68 * n, 52f, 60f, 16f, d = .05f * n)) }
             }
             "all" -> wall().forEachIndexed { j, p -> if (near(p[1])) put(lib.memories[j], Pose(p[0], p[1], p[2], p[3], 26f, z = 5, d = min(.24f, .025f * j), list = "all")) }
@@ -351,7 +371,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
                 all.take(4).forEachIndexed { q, e ->
                     val side = if (alone) -.5f else if (q % 2 == 1) 1f else -1f; val n = min(q, 3)
                     when (s) {
-                        "talk" -> { val w = if (alone) 156f else 142f; val h = if (alone) 192f else 178f; put(e, Pose(195 + (if (alone) 0f else side * 62) - w / 2, 92f + n * 7, w, h, 28f, a = side * 5, z = 8 - n, d = .06f * n)) }
+                        "how", "talk" -> { val w = if (alone) 156f else 142f; val h = if (alone) 192f else 178f; put(e, Pose(195 + (if (alone) 0f else side * 62) - w / 2, 92f + n * 7, w, h, 28f, a = side * 5, z = 8 - n, d = .06f * n)) }
                         "write" -> put(e, Pose(175f, 586f, 40f, 50f, 20f, 0f, side * 16, 5, d = .25f + .14f * n, pace = 3.6f))
                         "read", "file" -> put(e, Pose(40 + n * min(112f, 186f / max(1, min(4, all.size) - 1)), 128f + (n % 2) * 6, 124f, 154f, 24f, a = side * 4, z = 9 - n, d = .12f + .08f * n))
                     }
@@ -401,7 +421,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val low = Sheet(16f, 880f + d, 358f, 214f, 32f, 0f)
         return when (s) {
             "lock" -> if (dawn) base.copy(light = now(470f, 0f), wy = -170f) else base.copy(light = now(662f - pin * 20, 0f), wy = -220f, cta = if (keypad) base.cta else wide)
-            "home" -> base.copy(light = now(500f, 52f), sheet = Sheet(0f, 440f, 390f, 460f + d, 36f, 1f), nav = 1f, cta = plus, player = if (pinned().isEmpty()) 340f else 376f, plays = if (lib.look?.memory?.voice != null) 1f else 0f)
+            "home" -> base.copy(light = now(500f, 52f), sheet = Sheet(0f, 440f, 390f, 460f + d, 36f, 1f), nav = 1f, cta = plus, player = if (pinned().isEmpty()) 340f else 376f, plays = if (saying()?.memory?.voice != null) 1f else 0f)
             "all" -> base.copy(light = now(500f, 52f), wy = 160f, scrim = .3f, sheet = Sheet(0f, 900f + d, 390f, 460f + d, 36f, 1f), nav = 1f, cta = plus)
             "letter" -> base.copy(sheet = Sheet(0f, 404f + ly, 390f, 500f + d - ly, 36f, 1f), color = Color(e?.tint ?: DEFAULT_TINT), player = 748f + d, plays = if (e?.voice != null) 1f else 0f, wy = -70f, light = if (night(e)) Light(dusk = 0f, night = 1f, sun = 524f) else Light(sun = 524f))
             "days" -> base.copy(wy = 112f, light = nightSky, sheet = Sheet(16f, 496f + d, 358f, 214f, 32f, if (day != null && YearMonth.from(day) == month) 1f else 0f), color = Color(4, 7, 26), nav = 1f, act = 1f, cta = plus, ring = if (adding == null && day != null && YearMonth.from(day) == month) 1f else 0f)
@@ -410,7 +430,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             "month" -> base.copy(wy = 240f, light = nightSky.copy(sun = 700f), day = 1f, sheet = low, color = Color(4, 7, 26), nav = 1f, act = 1f, cta = plus)
             "pick" -> base.copy(light = if (c.state.call) calls.copy(moon = 594f) else now(590f, 0f), cta = wide.copy(o = if (chosen.isNotEmpty() || c.state.call) 1f else .45f))
             "cam" -> base.copy(light = now(620f, 0f), wy = 40f, scrim = 1f, cta = Cta(157f, 656f + d, 76f, 76f, 38f, 1f))
-            "talk", "call" -> base.copy(light = if (c.state.call) calls.copy(moon = 546f) else now(516f, 0f, true), cta = if (hold) Cta(204f, 744f + d, 162f, 64f, 32f, 1f) else Cta(100f, 744f + d, 266f, 64f, 32f, 1f))
+            "call" -> base.copy(light = calls.copy(moon = 190f), cta = Cta(239f, 660f + d, 76f, 76f, 38f, 1f))
+            "how", "talk" -> base.copy(light = now(516f, 0f, true), cta = if (hold || s == "how") Cta(204f, 744f + d, 162f, 64f, 32f, 1f) else Cta(100f, 744f + d, 266f, 64f, 32f, 1f))
             "calltime" -> base.copy(wy = 40f, light = calls.copy(sun = 760f, moon = 628f), cta = wide)
             "share" -> { val q = card(); base.copy(light = now(600f, 40f), wy = -140f, scrim = .42f, sheet = Sheet(q.x, q.y, q.w, q.h, q.r, q.o), color = q.color, cta = if (sent || solo) Cta(163f, 744f + d, 64f, 64f, 32f, if (sent) 1f else 0f) else wide) }
             "settings" -> base.copy(light = now(606f, 122f), wy = -260f, sheet = Sheet(0f, 424f, 390f, 460f + d, 36f, 1f))
@@ -420,6 +441,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             "books" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = plus)
             "book" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET)
             "bookedit" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = wide)
+            "update" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = wide)
             "file" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = if (also) wide else Cta(195f, 860f + d, 2f, 2f, 1f, 0f))
             "bucketnew" -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 704f + d), color = NIGHT_SHEET, cta = wide)
             "write" -> base.copy(light = nightSky.copy(sun = 716f), cta = Cta(175f, 640f, 40f, 6f, 3f, 0f))
@@ -429,6 +451,10 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
             else -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 760f + d), color = NIGHT_SHEET)
         }
     }
+    /** Telling the same words another way. */
+    val tale = Retell(m)
+    /** The photo that takes the moon's place on a call, if one was chosen. */
+    var caller by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     /** The lock asks for the Rosit PIN, not for a finger or the phone's own code. */
     var keypad by mutableStateOf(true)
 
@@ -447,6 +473,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         m.to("dusk", l.dusk, slow); m.to("night", l.night, slow); m.to("dawn", l.dawn, slow); m.to("noon", l.noon, slow); m.to("day", q.day, slow); m.to("gold", q.gold, slow)
         m.to("glow", l.glow, slow); m.to("after", l.after, slow); m.to("scrim", q.scrim, 8f)
         m.to("lowt", if (s == "lock" || s == "privacy") 1f else if (set) .62f else 0f, 4f); m.to("mr", if (s == "ring") 1f else 0f, 6f)
+        m.to("face", if (s == "ring" || s == "call") 1f else 0f, 8f); m.to("cut", if (s == "call") 1f else 0f, 8f)
         val sharing = s == "share"; val plan = if (sharing) card() else null
         m.to("csky", if (plan?.sky == 1) 1f else 0f, 8f); m.to("cnight", if (plan?.sky == 2) 1f else 0f, 8f)
         if (plan != null) {
@@ -462,12 +489,13 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         m.to("sc0", q.color.red, 7f); m.to("sc1", q.color.green, 7f); m.to("sc2", q.color.blue, 7f)
         val b = q.cta
         m.to("bx", b.x, 8.6f, .86f); m.to("by", b.y, 8.6f, .86f); m.to("bw", b.w, 8.6f, .86f); m.to("bh", b.h, 8.6f, .86f); m.to("br", b.r, 8.6f, .86f); m.to("bo", b.o, if (b.o > 0) 11f else 22f, .86f)
-        m.to("nav", q.nav, 9f, 1f, if (q.nav > 0 && m["nav"] < .5f) .12f else 0f); m.to("act", q.act, 9f, .9f); m.to("bk", if (reveal && prefs.books && q.nav > 0) 1f else 0f, 9f, .86f)
+        m.to("nav", q.nav, 9f, 1f, if (q.nav > 0 && m["nav"] < .5f) .12f else 0f); m.to("act", q.act, 9f, .9f); (reveal && prefs.books && q.nav > 0).let { m.to("bk", if (it) 1f else 0f, 8f, .46f) }
         m.to("pl", q.player, 8.6f); m.to("po", q.plays, 9f, 1f, if (q.plays > 0 && m["po"] < .5f) .18f else 0f)
         m.to("ring", q.ring, if (q.ring > 0) 10f else 24f)
         day?.takeIf { YearMonth.from(it) == month }?.let { val (x, y) = cell(it); m.to("rx", x, 11f, .85f); m.to("ry", y, 11f, .85f) }
         m.to("seg", if (s == "buckets") 1f else 0f, 11f, .9f)
-        m.to("ho", if (s == "talk" || s == "call") 1f else 0f, if (s == "talk" || s == "call") 7f else 16f); m.to("hz", if (hold && (s == "talk" || s == "call")) 1f else 0f, 8f, .82f)
+        val low = s == "how" || s == "talk" || s == "call"; m.to("tl", if (tale.open && s == "letter") 1f else 0f, 7f)
+        m.to("ho", if (low) 1f else 0f, if (low) 7f else 16f); m.to("hz", if (s == "how" || hold && low) 1f else 0f, 8f, .82f)
         adding?.let { if (s == "days") core = cell(it) }
         m.to("ad", if (s == "days" && adding != null) 1f else 0f, if (adding != null) 4.6f else 6f)
         if (s != "letter") { m.to("vw", 0f, 6.5f); m.to("sc", 0f, 6.5f) }
@@ -570,9 +598,10 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     /* ---------- a finger on Home, and on the card of a day ---------- */
     /** Home's panel follows the finger down; the wall of memories follows it at half the pace, back to Home. */
     fun nudgeY(p: Sprite) = if (s == "home") { if ((p.pose?.y ?: 0f) > 480f) m["hd"] else 0f } else if (s == "all" && p.list == "all") m["hd"] * .5f else 0f
-    fun nudgeX(key: String) = if (s == "days" && key == today?.key()) m["dx"] else 0f
+    private fun onMove(key: String) = m["dx"] != 0f && (s == "days" && key == today?.key() || s == "home" && saying()?.memory?.let { sayKey(it) } == key)
+    fun nudgeX(key: String) = if (onMove(key)) m["dx"] else 0f
     /** The memory of a day under a finger fades as it goes, photo, name and words together. */
-    fun passing(key: String) = if (s == "days" && m["dx"] != 0f && key == today?.key()) (1 - abs(m["dx"]) / 130f).coerceIn(0f, 1f) else 1f
+    fun passing(key: String) = if (onMove(key)) (1 - abs(m["dx"]) / 130f).coerceIn(0f, 1f) else 1f
     val canPull get() = s == "home" && lib.memories.isNotEmpty() || s == "all" && offset("all") <= 0f
     fun pull(by: Float) { m.jump("hd", (m["hd"] + by).coerceIn(0f, 420f)) }
     /** Let go: far enough or fast enough goes there, anything else springs back. [speed] is units a second. */
@@ -655,8 +684,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
 
     companion object {
         private val SPRITE = listOf("px_", "py_", "pw_", "ph_", "pr_", "pa_", "po_", "pf_"); private val NAME = listOf("tx_", "ty_", "ts_", "to_")
-        private val CLOCKED = setOf("lock", "home", "pick", "cam", "talk", "share", "settings", "privacy")
-        private const val WALL = 206f
+        private val CLOCKED = setOf("lock", "home", "pick", "cam", "how", "talk", "share", "settings", "privacy")
+        private const val WALL = 126f
         private val BRICKS = floatArrayOf(224f, 178f, 206f, 258f, 190f)
         private val TILES = arrayOf(floatArrayOf(20f, 262f, 206f, 276f), floatArrayOf(236f, 262f, 134f, 184f), floatArrayOf(236f, 456f, 134f, 184f), floatArrayOf(20f, 548f, 206f, 178f))
     }

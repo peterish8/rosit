@@ -2,6 +2,21 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
+## 2.2.0 (25)
+
+- The nightly call now rings. On Android 12 and newer it never did. It comes on the minute, keeps ringing, and wakes a locked phone.
+- The nightly call no longer stops while the phone is at your ear. The screen goes dark against your face, and your cheek cannot press anything.
+- It looks like a real call: Mute, a red button to hang up, and your last words as you speak. In Settings you can give the caller any name, and a photo that blends into the moon.
+- One tap on Updates looks for a new Rosit. If there is one, it opens as a full page with everything that changed and a big Download button.
+- Settings is five parts. Tap one and it opens where it is.
+- "Photos from today?" has a close button. What you said waits in Drafts.
+- After a photo, Rosit asks whether you want to talk or write.
+- Keep your exact words, or have them as a diary, a text or just the facts. On a memory you kept, tap the three dots beside the voice to see it another way before you decide.
+- Home: swipe the sentence left or right to go through every memory. It now says things like "100 days ago today" and "6 months ago today".
+- The sea moves at every hour, its light looks more real, and the colours change every half hour.
+- Books: search by meaning has its own button at the top, and the Books button has a livelier swing.
+- A smaller app. From the next update on, Rosit downloads only the file made for your phone.
+
 ## 2.1.1 (24)
 
 - A clean-up inside the app. Nothing looks or moves differently, and nothing saved changes.

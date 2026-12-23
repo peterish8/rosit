@@ -25,6 +25,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `Kit.kt`, `Icons.kt` | Text, taps, `Kid` (a piece that enters and leaves) and icons |
 | `Looking.kt` | Home, Look back, buckets, months, and the letter with its photo view |
 | `Making.kt` | Picking photos, camera, talking, reading and keeping |
+| `Retell.kt` | Telling the same words another way: the choice, the preview and the way the words change |
 | `LetterPanel.kt` | The three-dot menu of a memory, its calendar and slider, and the P.S. |
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
 | `Flow.kt` | What each button does, and where it goes next |
@@ -32,7 +33,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `AppModel.kt` | The route stack, library and settings |
 | `CreateModel.kt` | The memory being made. It is in a draft on disk from the first photo or word |
 
-Routes are strings such as `home`, `all` (every memory), `days`, `bucketnew`, `bucketedit/<id>`, `join/<id>`, `file/many` (the memories chosen together), `memory/<id>`, `settings`, `opening`, `books`, `book/<id>`, `bookedit/<id>`, `meaning`. `AppModel.go`, `back`, `tab` and `reset` change them. `Stage` turns the route into the screen name `st.s`; a memory's screen is `letter`.
+Routes are strings such as `home`, `all` (every memory), `days`, `bucketnew`, `bucketedit/<id>`, `join/<id>`, `file/many` (the memories chosen together), `memory/<id>`, `settings`, `update` (a new Rosit and everything that changed), `opening`, `books`, `book/<id>`, `bookedit/<id>`, `meaning`. `AppModel.go`, `back`, `tab` and `reset` change them. `Stage` turns the route into the screen name `st.s`; a memory's screen is `letter`.
 
 Read springs and `tick` inside drawing or layout, not in composition, or every frame composes the whole screen again.
 
@@ -94,7 +95,7 @@ Debug builds use the development Convex and media Worker. Release builds get pro
 
 ## Updates
 
-`features/updates/AppUpdates.kt` asks GitHub for the latest release when the owner taps. It checks the checksum, package and signer, then opens Android's installer. The release must carry `rosit.apk` and `rosit.apk.sha256`, and its title must contain the version code, such as `rosit 2.0.1 (21)`.
+`features/updates/AppUpdates.kt` asks GitHub for the latest release when the owner taps. It checks the checksum, package and signer, then opens Android's installer. It takes `rosit-<processor>.apk` for the first processor the phone names, if that file and its `.sha256` are there, else `rosit.apk`, which works on every phone. The release must carry all three, and its title must contain the version code, such as `rosit 2.0.1 (21)`.
 
 ## Tests
 

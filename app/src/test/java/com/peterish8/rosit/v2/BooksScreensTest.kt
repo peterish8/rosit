@@ -54,14 +54,14 @@ class BooksScreensTest : Fingers() {
 
     @Test fun theBarStepsAside() {
         some(); open(prefs = on); assertFalse(has("Books")); shot("books-0-home")
-        rule.onRoot(); swipe(250f, 784f, 180f, 784f, up = false); shot("books-1-drag"); lift(); run(1.0); assertTrue(st.reveal); assertEquals(1f, nav(), .02f); shot("books-2-open"); assertEquals("home", st.a.route)
-        swipe(170f, 784f, 250f, 784f); run(1.0); assertFalse("And back again", st.reveal); assertFalse(has("Books"))
+        rule.onRoot(); swipe(250f, 784f, 180f, 784f, up = false); shot("books-1-drag"); lift(); var top = 0f; repeat(60) { run(1 / 60.0); top = maxOf(top, nav()) }; assertTrue("A small bounce: $top", top in 1.1f..1.35f); run(1.0); assertTrue(st.reveal); assertEquals(1f, nav(), .02f); shot("books-2-open"); assertEquals("home", st.a.route)
+        swipe(170f, 784f, 250f, 784f, up = false); lift(); var low = 1f; repeat(60) { run(1 / 60.0); low = minOf(low, nav()) }; assertTrue("And one on the way back: $low", low in -.35f..-.08f); run(1.0); assertEquals(0f, nav(), .02f); assertFalse("And back again", st.reveal); assertFalse(has("Books"))
         val action = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("can open Books") { n -> n.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == "Open Books" } == true }).fetchSemanticsNodes()
         assertTrue("A screen reader can do it too", action.isNotEmpty())
         swipe(250f, 784f, 150f, 784f); run(1.0); tap("Books", 2.5); assertEquals("books", st.a.route); shot("books-3-shelf")
         go("home"); run(2.0); assertTrue("No book on Home or in search", st.a.library.memories.none { "Sea Letters" in it.title })
     }
-    @Test fun offMeansNothingIsThere() { open(); swipe(250f, 784f, 150f, 784f); run(1.0); assertFalse(st.reveal); assertEquals(0f, nav(), .001f); assertFalse(has("Books")); go("settings"); run(2.5); shot("books-settings"); assertTrue(has("Books")) }
+    @Test fun offMeansNothingIsThere() { open(); swipe(250f, 784f, 150f, 784f); run(1.0); assertFalse(st.reveal); assertEquals(0f, nav(), .001f); assertFalse(has("Books")); go("settings"); run(2.5); tap("Letters and books", 1.0); shot("books-settings"); assertTrue(has("Books")) }
 
     @Test fun makingOne() {
         open(prefs = on); go("books"); run(2.5); shot("books-empty")

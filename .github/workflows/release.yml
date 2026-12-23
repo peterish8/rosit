@@ -128,6 +128,7 @@ jobs:
             bash ./gradlew --no-daemon $tasks \
               -PappVersionName='${{ steps.version.outputs.version }}' \
               -PappVersionCode='${{ steps.version.outputs.code }}' \
+              -PperPhone=true \
               -PreleaseStoreFile="$RUNNER_TEMP/rosit-release.p12"
           done
 
@@ -139,33 +140,41 @@ jobs:
           EXPECTED_CODE: ${{ steps.version.outputs.code }}
         run: |
           mkdir -p "$RUNNER_TEMP/rosit-release"
-          apk=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*unsigned*' -print -quit)
-          test -n "$apk" || { echo '::error::Gradle did not produce a signed APK'; exit 1; }
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
           if [[ ! -x "$build_tools/apksigner" ]]; then
             sdkmanager 'build-tools;36.0.0'
           fi
-          signing=$("$build_tools/apksigner" verify --print-certs-pem "$apk")
-          [[ "$(grep -c '^-----BEGIN CERTIFICATE-----' <<< "$signing")" == 1 ]] || { echo '::error::Expected one APK signing certificate'; exit 1; }
-          signer=$(openssl x509 -outform DER <<< "$signing" | sha256sum | cut -d' ' -f1)
-          if [[ "${signer,,}" != "${EXPECTED_SIGNER,,}" ]]; then
-            echo "::error::APK signer $signer differs from the configured production certificate"
-            exit 1
-          fi
-          if grep -Fq 'CN=Android Debug' <<< "$signing"; then
-            echo '::error::An Android debug key cannot sign a production release'
-            exit 1
-          fi
-          manifest=$("$build_tools/aapt" dump badging "$apk")
-          package_line=$(sed -n '/^package: /p' <<< "$manifest")
-          [[ "$package_line" == *"name='com.peterish8.rosit'"* && "$package_line" == *"versionCode='$EXPECTED_CODE'"* && "$package_line" == *"versionName='$EXPECTED_VERSION'"* ]] || { echo "::error::Unexpected APK manifest: $package_line"; exit 1; }
-          if grep -q '^application-debuggable' <<< "$manifest"; then
-            echo '::error::The production APK is debuggable'
-            exit 1
-          fi
-          cp "$apk" "$RUNNER_TEMP/rosit-release/rosit.apk"
+          # Every release has one build for any phone, to share and for 2.1.1 and older, which know only rosit.apk,
+          # and one small build for each kind of phone. From 2.2.0 the app takes the small one by itself.
+          for pair in universal:rosit.apk arm64-v8a:rosit-arm64-v8a.apk armeabi-v7a:rosit-armeabi-v7a.apk; do
+            kind=${pair%%:*}; name=${pair#*:}
+            apk="app/build/outputs/apk/release/app-$kind-release.apk"
+            test -f "$apk" || { echo "::error::Gradle did not produce a signed APK for $kind"; exit 1; }
+            wanted=$([[ "$kind" == universal ]] && echo 'arm64-v8a armeabi-v7a' || echo "$kind")
+            found=$(unzip -Z1 "$apk" 'lib/*' | cut -d/ -f2 | sort -u | xargs)
+            [[ "$found" == "$wanted" ]] || { echo "::error::$name holds code for: $found"; exit 1; }
+            signing=$("$build_tools/apksigner" verify --print-certs-pem "$apk")
+            [[ "$(grep -c '^-----BEGIN CERTIFICATE-----' <<< "$signing")" == 1 ]] || { echo '::error::Expected one APK signing certificate'; exit 1; }
+            signer=$(openssl x509 -outform DER <<< "$signing" | sha256sum | cut -d' ' -f1)
+            if [[ "${signer,,}" != "${EXPECTED_SIGNER,,}" ]]; then
+              echo "::error::APK signer $signer differs from the configured production certificate"
+              exit 1
+            fi
+            if grep -Fq 'CN=Android Debug' <<< "$signing"; then
+              echo '::error::An Android debug key cannot sign a production release'
+              exit 1
+            fi
+            manifest=$("$build_tools/aapt" dump badging "$apk")
+            package_line=$(sed -n '/^package: /p' <<< "$manifest")
+            [[ "$package_line" == *"name='com.peterish8.rosit'"* && "$package_line" == *"versionCode='$EXPECTED_CODE'"* && "$package_line" == *"versionName='$EXPECTED_VERSION'"* ]] || { echo "::error::Unexpected APK manifest: $package_line"; exit 1; }
+            if grep -q '^application-debuggable' <<< "$manifest"; then
+              echo '::error::The production APK is debuggable'
+              exit 1
+            fi
+            cp "$apk" "$RUNNER_TEMP/rosit-release/$name"
+          done
           cd "$RUNNER_TEMP/rosit-release"
-          sha256sum rosit.apk > rosit.apk.sha256
+          for file in *.apk; do sha256sum "$file" > "$file.sha256"; done
           echo "directory=$RUNNER_TEMP/rosit-release" >> "$GITHUB_OUTPUT"
 
       - name: Upload production candidate
@@ -191,8 +200,7 @@ jobs:
           grep -Eiq '^x-rosit-error: authentication_required[[:space:]]*$' <<< "$worker_headers"
 
           gh release create '${{ steps.version.outputs.tag }}' \
-            '${{ steps.assets.outputs.directory }}/rosit.apk#rosit.apk' \
-            '${{ steps.assets.outputs.directory }}/rosit.apk.sha256#rosit.apk.sha256' \
+            '${{ steps.assets.outputs.directory }}'/* \
             --title 'rosit ${{ steps.version.outputs.version }} (${{ steps.version.outputs.code }})' \
             --target "${{ github.sha }}" \
             --notes $'See CHANGELOG.md for what changed and docs/release/VERIFICATION.md for what was tested.\n\nSource: https://github.com/${{ github.repository }}/commit/${{ github.sha }}'

@@ -31,7 +31,6 @@ import kotlin.math.roundToInt
 /** The newest published build, as its GitHub release describes it. */
 const val RELEASE_API = "https://api.github.com/repos/peterish8/rosit/releases/latest"
 const val UPGRADE_APK_NAME = "rosit.apk"
-const val UPGRADE_CHECKSUM_NAME = "rosit.apk.sha256"
 const val UPGRADE_FOLDER = "updates"
 
 private const val TIMEOUT_MS = 15_000
@@ -130,8 +129,11 @@ fun notesLines(body: String?): List<String> {
         .toList()
 }
 
-/** Pure: the release's newest build, or null when its JSON names no rosit APK. */
-fun parseUpgrade(json: String?): Upgrade? {
+/**
+ * Pure: the release's newest build, or null when its JSON names no rosit APK. [kinds] are the processors this
+ * phone runs, best first: the small build made for the first of them that has one, else the one build for every phone.
+ */
+fun parseUpgrade(json: String?, kinds: List<String> = emptyList()): Upgrade? {
     if (json.isNullOrBlank()) return null
     val release = try {
         JSONObject(json)
@@ -139,15 +141,11 @@ fun parseUpgrade(json: String?): Upgrade? {
         return null
     }
     val assets = release.optJSONArray("assets") ?: return null
-    var apk: JSONObject? = null
-    var checksum: JSONObject? = null
-    for (index in 0 until assets.length()) {
-        val asset = assets.optJSONObject(index) ?: continue
-        when (asset.optString("name").lowercase(Locale.US)) {
-            UPGRADE_APK_NAME -> apk = asset
-            UPGRADE_CHECKSUM_NAME -> checksum = asset
-        }
-    }
+    val files = (0 until assets.length()).mapNotNull(assets::optJSONObject).associateBy { it.optString("name").lowercase(Locale.US) }
+    // A small build counts only with its checksum beside it.
+    val own = kinds.map { "rosit-${it.lowercase(Locale.US)}.apk" }.firstOrNull { it in files && "$it.sha256" in files } ?: UPGRADE_APK_NAME
+    val apk = files[own]
+    val checksum = files["$own.sha256"]
     val apkUrl = apk?.optString("browser_download_url")?.takeIf { it.startsWith("https://") } ?: return null
     val tag = release.optString("tag_name")
     val name = release.optString("name")
@@ -211,7 +209,7 @@ fun fetchUpgrade(): Result<Upgrade> {
         when (val code = connection.responseCode) {
             200 -> {
                 val text = connection.inputStream.bufferedReader().use { it.readText() }
-                parseUpgrade(text)?.let { Result.success(it) } ?: Result.failure(UpgradeProblem.Unreadable)
+                parseUpgrade(text, Build.SUPPORTED_ABIS.toList())?.let { Result.success(it) } ?: Result.failure(UpgradeProblem.Unreadable)
             }
             403, 429 -> Result.failure(UpgradeProblem.Busy)
             404 -> Result.failure(UpgradeProblem.NoRelease)

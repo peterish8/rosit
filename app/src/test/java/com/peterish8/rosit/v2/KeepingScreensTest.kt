@@ -64,7 +64,7 @@ class DayScreensTest : Fingers() {
         assertEquals(day, st.day); shot("day-empty")
         tap("Add a memory to ${day.format(day("d MMMM"))}", 1.0); assertEquals("pick", st.a.route); assertEquals(day, dayOf(st.c.state.draft.eventDate))
         rule.runOnUiThread { st.roll = listOf("sea", "chai").map { Shot(it, Uri.fromFile(photos[it]!!)) } }; run(2.0); shot("day-pick")
-        tap("Photo 1", .5); tap("Talk about this one", .5); wait { st.c.state.photos.size == 1 }
+        tap("Photo 1", .5); tap("Done", 1.0); tap("Talk", .5); wait { st.c.state.photos.size == 1 }
         assertEquals("The chosen day wins over the photo", day, dayOf(st.c.state.draft.eventDate))
         val draft = st.c.state.draft.id
         rule.runOnUiThread { st.c.edit(title = "On a chosen day", letter = "Dear Diary, this one belongs here."); st.a.swap("read") }; run(2.0)
@@ -76,7 +76,7 @@ class DayScreensTest : Fingers() {
     }
     @Test fun withoutAChosenDayThePhotoStillDecides() {
         ExifInterface(photos["sea"]!!.path).apply { setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2019:03:04 10:00:00"); saveAttributes() }
-        open(); tap("New memory", 1.0); rule.runOnUiThread { st.roll = listOf(Shot("sea", Uri.fromFile(photos["sea"]!!))) }; run(1.0); tap("Photo 1", .5); tap("Talk about this one", .5); wait { st.c.state.photos.size == 1 }
+        open(); tap("New memory", 1.0); rule.runOnUiThread { st.roll = listOf(Shot("sea", Uri.fromFile(photos["sea"]!!))) }; run(1.0); tap("Photo 1", .5); tap("Done", 1.0); tap("Talk", .5); wait { st.c.state.photos.size == 1 }
         assertEquals(LocalDate.of(2019, 3, 4), dayOf(st.c.state.draft.eventDate))
     }
     /** Held, a date takes the whole month in and opens into one box. Back lets every day out again. */
@@ -225,6 +225,17 @@ class HomeWallTest : Fingers() {
     @Test fun many() {
         val day = LocalDate.now().minusDays(40); repeat(150) { add("Memory number $it", day.minusDays(it.toLong()), if (it % 3 == 0) null else listOf("sea", "chai", "rain")[it % 3]) }
         open(); go("all"); wait { st.s == "all" }; run(3.0); assertTrue("held ${st.sprites.size}", st.sprites.size < 60); rule.runOnUiThread { st.scroll("all").dispatchRawDelta(9999f) }; run(2.0); assertTrue(st.sprites.size < 60); shot("wall-many")
+    }
+    /** The sentence of Home, swiped: every memory in turn, with its own voice bar, and the rows below stay where they are. */
+    @Test fun theSentenceGoesThroughEveryMemory() {
+        open(); val all = st.a.library.memories; val first = st.saying()!!.memory; val rows = st.lately(); shot("say-0")
+        swipe(300f, 200f, 200f, 200f, up = false); shot("say-1-drag"); lift(); run(.25); shot("say-2-in"); run(2.0); shot("say-3")
+        assertEquals(all[(all.indexOf(first) + 1) % all.size].id, st.saying()!!.memory.id); assertEquals(rows.map { it.id }, st.lately().map { it.id }); assertEquals("home", st.a.route); assertEquals(0f, st.m["dx"], .01f)
+        swipe(200f, 200f, 300f, 200f); run(2.0); assertEquals("And back", first.id, st.saying()!!.memory.id)
+        val seen = HashSet<String>(); repeat(all.size) { n -> rule.runOnUiThread { st.sayNext(1) }; run(1.5); val now = st.saying()!!.memory; seen += now.id; assertEquals("A bar only with a voice: ${now.title}", if (now.voice != null) 1f else 0f, st.m["po"], .02f); if (n < 4) shot("say-all-$n") }
+        assertEquals("Every one of them", all.map { it.id }.toSet(), seen)
+        swipe(200f, 200f, 235f, 200f); run(1.0); assertEquals("home", st.a.route); assertEquals("A little goes back", first.id, st.saying()!!.memory.id)
+        rule.runOnUiThread { st.sayNext(1) }; run(1.5); val now = st.saying()!!.memory; tap("${st.saying()!!.since}. ${now.title}", 2.0); assertEquals("memory/${now.id}", st.a.route); shot("say-open"); rule.runOnUiThread { st.a.back() }; run(2.0); assertEquals(now.id, st.saying()!!.memory.id)
     }
     @Test fun still() { open(still = true); swipe(195f, 250f, 195f, 480f); run(.1); assertEquals("all", st.a.route); shot("wall-still"); assertNotNull(st.wall().firstOrNull()); go("home"); run(.2); go("days"); run(.2); val (x, y) = st.cell(st.month.atDay(10)); hold(x, y); shot("box-still") }
 }

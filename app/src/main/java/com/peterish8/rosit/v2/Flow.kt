@@ -63,11 +63,12 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             st.view -> st.look(false)
             st.sure -> st.sure = false
             st.menu -> st.menu = false
+            st.s == "letter" && st.tale.open -> st.tale.close()
             st.adding != null -> st.adding = null
             st.selecting && st.s == "bucket" -> { st.selecting = false; st.select = emptySet() }
             st.s == "letter" && st.read > 1f && st.open?.photos?.isNotEmpty() == true -> st.glide(0f)
             st.s == "ring" -> { NightCall.hush(context); a.back() }
-            st.s == "cam" && !quick -> a.back()
+            st.s == "cam" && !quick || st.s == "how" -> a.back()
             st.s == "cam" && c.state.photos.isNotEmpty() -> a.swap("read")
             st.s == "pick" && "read" in a.stack.dropLast(1) -> a.back()
             st.s in MAKING -> close()
@@ -151,7 +152,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun pickDone() {
         if (st.chosen.isEmpty() && !c.state.call) return
         hand()
-        when { "read" in a.stack.dropLast(1) -> a.back(); c.state.call -> letter(2.9, .35); else -> talk() }
+        when { "read" in a.stack.dropLast(1) -> a.back(); c.state.call -> letter(2.9, .35); else -> a.go("how") }
     }
     fun camera() { if (allowed(context, Manifest.permission.CAMERA)) a.go("cam") else askCamera() }
     fun shot(file: File) {
@@ -164,7 +165,8 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         "read" in a.stack -> { while (a.route != "read" && a.back()) Unit }
         quick -> a.swap("read")
         c.state.call -> a.reset("add")
-        else -> talk()
+        // Talk or write? Nobody has to speak to keep a day.
+        else -> a.go("how")
     }
 
     /* ---------- talking ---------- */
@@ -174,7 +176,9 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val to = if (c.state.call) "call" else "talk"; if (a.route == "pick" || a.route == "cam") a.go(to) else a.swap(to)
     }
     /** No microphone, or simply not in the mood: the same page, to be written by hand. */
-    fun type() { waiting?.cancel(); hand(); mute = false; if (c.state.recording) c.doneTalking { a.swap("read") } else if (a.route == "pick") a.go("read") else a.swap("read") }
+    fun type() { waiting?.cancel(); hand(); mute = false; typing = a.route == "how"; if (c.state.recording) c.doneTalking { a.swap("read") } else if (a.route == "pick") a.go("read") else a.swap("read") }
+    /** Chosen to write: the page opens with the keyboard ready. */
+    var typing = false
     fun pause() { st.hold = !st.hold; c.hold(st.hold) }
 
     fun done() {
@@ -210,8 +214,20 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
     fun answer(style: Int) {
         val go = answer ?: return; asking = false; answer = null
-        V2Store.update(context) { it.copy(voice = style) }; go()
+        V2Store.update(context) { it.copy(voice = style) }; told = style; go()
     }
+    /** How the letter now being made was asked for. */
+    private var told = MINE
+    private fun online(said: String) = if (V2Store.now(context).online && said.length <= 3000 && SharedAccount(context).currentUser != null) CloudLetter(context, java.util.UUID.randomUUID().toString()) else null
+    /** The letter on the page, before it is kept. */
+    fun retold() { val s = c.state; val story = s.draft.story; if (s.said.isNotBlank() && story != null) st.tale.begin("${s.draft.id} ${s.said.hashCode()}", s.said, story, told.also { told = MINE }) }
+    /** Tells it another way: on the page being made it is typed in, on a kept memory it is only shown until it is kept. */
+    fun tell(style: Int) {
+        if (st.s == "read") { val id = c.state.draft.id; retold(); st.tale.tell(style, c.state.said, c.state.draft.story.orEmpty(), scope, online(c.state.said)) { if (c.state.draft.id == id && !c.state.saving && !c.state.kept) c.edit(letter = it) } }
+        else st.open?.let { e -> tellAgain(); val said = e.record.transcript.orEmpty(); st.tale.tell(style, said, st.tale.preview ?: e.letter, scope, online(said)) { st.tale.preview = it } }
+    }
+    fun tellAgain() { st.open?.let { st.tale.begin("m:${it.id} ${it.letter.hashCode()}", it.record.transcript.orEmpty(), it.letter) } }
+    fun keepTold() { val e = st.open ?: return; val text = st.tale.preview ?: return; a.retell(e, text) { st.tale.open = false } }
     /** There are words, but nobody was asked yet how to write them. */
     private fun unasked() = c.state.said.isNotBlank() && c.state.draft.story == null && c.state.draft.title == null && !c.writes
     private fun compose() { c.write(V2Store.now(context).voice, V2Store.now(context).online && c.state.said.length <= 3000 && SharedAccount(context).currentUser != null) }
@@ -308,5 +324,5 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         } }
     }
 
-    companion object { val MAKING = setOf("pick", "cam", "talk", "call", "write", "read", "add") }
+    companion object { val MAKING = setOf("pick", "cam", "how", "talk", "call", "write", "read", "add") }
 }
