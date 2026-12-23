@@ -10,7 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.peterish8.rosit.data.BookEntity
 import com.peterish8.rosit.data.BookFileEntity
+import com.peterish8.rosit.data.BookNoteEntity
 import com.peterish8.rosit.data.BookStore
+import com.peterish8.rosit.data.BookStore.Companion.FELT
 import com.peterish8.rosit.data.BookStore.Companion.PHOTO
 import com.peterish8.rosit.data.BookStore.Companion.SAID
 import com.peterish8.rosit.data.LibraryFolderBackup
@@ -34,16 +36,24 @@ import java.util.UUID
 const val BOOK_PHOTOS = 7
 
 /** One book, ready to draw. */
-data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList(), val at: Map<String, File> = emptyMap()) {
+data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList(), val at: Map<String, File> = emptyMap(), val notes: List<BookNoteEntity> = emptyList()) {
     val id get() = row.id
     val title get() = row.title.ifBlank { plainTitle(row.felt.ifBlank { row.said }).ifBlank { "A book" } }
     val photos get() = files.filter { it.part == PHOTO }
+    fun words(part: String) = when (part) { SAID -> row.said; FELT -> row.felt; else -> notes.firstOrNull { it.part == part }?.text.orEmpty() }
+    fun with(part: String, text: String) = when {
+        part == SAID -> copy(row = row.copy(said = text)); part == FELT -> copy(row = row.copy(felt = text))
+        notes.any { it.part == part } -> copy(notes = notes.map { if (it.part == part) it.copy(text = text) else it })
+        else -> copy(notes = notes + BookNoteEntity(id, part, text, System.currentTimeMillis()))
+    }
+    /** A thought with nothing in it is not kept. */
+    val told get() = notes.filter { n -> n.text.isNotBlank() || files.any { it.part == n.part } }
     fun voices(part: String) = files.filter { it.part == part }.mapNotNull { at[it.relativePath] }
     fun file(f: BookFileEntity) = at[f.relativePath]
     /** The photo keeps its name on every screen, so it travels. */
     fun key(f: BookFileEntity) = "k:$id:${f.sha256}"
-    val empty get() = files.isEmpty() && row.title.isBlank() && row.said.isBlank() && row.felt.isBlank()
-    fun entry() = Entry(id, row.title, listOf(row.said, row.felt))
+    val empty get() = files.isEmpty() && row.title.isBlank() && row.said.isBlank() && row.felt.isBlank() && told.isEmpty()
+    fun entry() = Entry(id, row.title, listOf(row.said, row.felt) + notes.map { it.text })
 }
 
 /** Everything about books: what is there, what is being made, and finding one again. It shares nothing with ordinary memories but the phone. */
@@ -56,7 +66,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     /** The photo that is large on an open book. */
     var face by mutableIntStateOf(0)
     fun book(id: String?) = books.firstOrNull { it.id == id } ?: unfinished.firstOrNull { it.id == id }
-    private fun ready(row: BookEntity, files: List<BookFileEntity>) = Book(row, files, files.associate { it.relativePath to store.media.file(it.relativePath) })
+    private fun ready(row: BookEntity, files: List<BookFileEntity>, notes: List<BookNoteEntity>) = Book(row, files, files.associate { it.relativePath to store.media.file(it.relativePath) }, notes)
 
     private val reading = Mutex()
     suspend fun load() = reading.withLock {
@@ -65,7 +75,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
             val since = V2Store.binSince(app); var all = store.all()
             val over = all.filter { (row, _) -> row.trashedAt?.let { daysLeft(it, since) == 0 } == true }
             over.forEach { store.delete(it.first.id) }; all = all - over.toSet()
-            val (gone, here) = all.map { ready(it.first, it.second) }.partition { it.row.trashedAt != null }
+            val (gone, here) = all.map { ready(it.first, it.second, it.third) }.partition { it.row.trashedAt != null }
             books = here.filter { it.row.kept }; unfinished = here.filter { !it.row.kept }; binned = gone; loaded = true; look()
         } catch (e: CancellationException) { throw e } catch (_: Exception) { say("Your books could not be opened just now. Nothing was changed.", null, null) }
     }
@@ -87,12 +97,22 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     private var saving: Job? = null
     private val disk = Mutex()
 
+    /** The new thought being added to a book that is already here. */
+    var note by mutableStateOf<String?>(null); private set
+    fun think(id: String) { val b = book(id) ?: return; val part = "note-${UUID.randomUUID()}"; note = part; making = b.with(part, "") }
+    /** Takes one thought out, with its voice. */
+    fun forget(part: String) {
+        val b = making ?: return; val old = b.notes.firstOrNull { it.part == part } ?: return; val voices = b.files.filter { it.part == part }
+        set(true) { it.copy(notes = it.notes - old, files = it.files - voices.toSet()) }
+        say("Thought taken out", "Undo") { val back = { now: Book -> if (now.notes.any { it.part == part }) now else now.copy(notes = (now.notes + old).sortedBy { it.createdAt }, files = now.files + voices, at = now.at + b.at) }
+            if (making?.id == b.id) set(true, b.id, back) else scope.launch { book(b.id)?.let { keepSafe(back(it)); load() } } }
+    }
+
     fun begin(): String = UUID.randomUUID().toString().also { id -> val now = System.currentTimeMillis(); making = Book(BookEntity(id, createdAt = now, updatedAt = now)) }
     fun edit(id: String) { if (making?.id == id) return; making = book(id) ?: System.currentTimeMillis().let { now -> Book(BookEntity(id, createdAt = now, updatedAt = now)) } }
     fun title(text: String) = set { it.copy(row = it.row.copy(title = text)) }
     fun answer(part: String, text: String) = set { it.with(part, text) }
-    fun words(part: String) = making?.row?.let { if (part == SAID) it.said else it.felt }.orEmpty()
-    private fun Book.with(part: String, text: String) = copy(row = if (part == SAID) row.copy(said = text) else row.copy(felt = text))
+    fun words(part: String) = making?.words(part).orEmpty()
     private fun set(now: Boolean = false, id: String? = making?.id, change: (Book) -> Book) {
         val b = making?.takeIf { it.id == id } ?: return
         val next = change(b).let { it.copy(row = it.row.copy(updatedAt = System.currentTimeMillis())) }; making = next
@@ -100,11 +120,11 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     }
     /** From the first word or photo on it is on disk, finished or not. */
     private suspend fun keepSafe(b: Book): Boolean = disk.withLock {
-        try { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { if (b.empty) store.delete(b.id) else store.save(b.row, b.files) }; true } catch (e: Exception) { say(plainProblem(e), null, null); false }
+        try { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { if (b.empty) store.delete(b.id) else store.save(b.row, b.files, b.told) }; true } catch (e: Exception) { say(plainProblem(e), null, null); false }
     }
     /** Leaving the page. What is not finished waits at the top of the shelf. */
-    fun leave() { val b = making ?: return; val talks = talking != null; hush(); saving?.cancel(); making = null
-        scope.launch { val asked = !b.row.kept && !b.empty; if (keepSafe(b)) { load(); if (b.row.kept) LibraryFolderBackup.schedule(app); if (asked || talks) say("It waits with your books until you finish it", null, null) } } }
+    fun leave() { val b = making ?: return; val talks = talking != null; hush(); saving?.cancel(); making = null; note = null
+        scope.launch { val asked = !b.row.kept && !b.empty; if (keepSafe(b)) { load(); if (b.row.kept) LibraryFolderBackup.schedule(app); if (b.row.kept && talks) say("Kept with this book", null, null) else if (asked) say("It waits with your books until you finish it", null, null) } } }
 
     fun add(id: String, uris: List<Uri>, mine: File? = null) {
         if (uris.isEmpty()) return
@@ -149,7 +169,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
                 try {
                     val kept = store.take(Uri.fromFile(sound), "audio/wav", b.id, part, 0)
                     var text = heard.trim(); val more = if (text.isEmpty() || v.cut) Hearing.phone.words(sound).orEmpty() else ""; if (more.isNotBlank()) text = more.trim()
-                    fun put(x: Book) = x.copy(files = x.files + kept.copy(position = (x.files.filter { it.part == part }.maxOfOrNull { it.position } ?: -1) + 1), at = x.at + (kept.relativePath to store.media.file(kept.relativePath))).let { if (text.isEmpty()) it else it.with(part, join(start, text)) }
+                    fun put(x: Book) = x.copy(files = x.files + kept.copy(position = (x.files.filter { it.part == part }.maxOfOrNull { it.position } ?: -1) + 1), at = x.at + (kept.relativePath to store.media.file(kept.relativePath))).let { it.with(part, if (text.isEmpty()) it.words(part) else join(start, text)) }
                     // The page may have been left while the phone was still listening.
                     if (making?.id == b.id) set(true, b.id, ::put) else { load(); (book(b.id) ?: b).let { keepSafe(put(it)) }; load() }
                     sound.delete()
@@ -161,9 +181,9 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     /** A recording that was cut off by a crash still finds its book. */
     private suspend fun recover() { for (f in folder().listFiles().orEmpty()) runCatching {
         val (id, part) = f.name.split('.'); if (f.length() <= WavFile.HEADER) { f.delete(); return@runCatching }
-        WavFile(f).close(); val now = System.currentTimeMillis(); val (row, files) = store.all().firstOrNull { it.first.id == id } ?: (BookEntity(id, createdAt = now, updatedAt = now) to emptyList())
+        WavFile(f).close(); val now = System.currentTimeMillis(); val (row, files, notes) = store.all().firstOrNull { it.first.id == id } ?: Triple(BookEntity(id, createdAt = now, updatedAt = now), emptyList(), emptyList())
         val kept = store.take(Uri.fromFile(f), "audio/wav", id, part, (files.filter { it.part == part }.maxOfOrNull { it.position } ?: -1) + 1)
-        if (files.none { it.part == part && it.sha256 == kept.sha256 }) store.save(row, files + kept); f.delete()
+        if (files.none { it.part == part && it.sha256 == kept.sha256 }) Book(row, files + kept, notes = notes).let { store.save(row, it.files, it.with(part, it.words(part)).notes) }; f.delete()
     } }
 
     fun keep(done: () -> Unit) {
@@ -172,13 +192,14 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
             talking != null || hearing != null -> { say("Finish talking first", null, null); return }
             adding > 0 -> { say("Still adding a photo", null, null); return }
             b.photos.isEmpty() -> { say("Add a photo of the book first", null, null); return }
-            b.row.said.isBlank() && b.row.felt.isBlank() && b.files.none { it.part != PHOTO } -> { say("Say or write a little about it first", null, null); return }
+            note != null && b.told.none { it.part == note } -> { say("Say or write it first", null, null); return }
+            b.row.said.isBlank() && b.row.felt.isBlank() && b.files.none { it.part != PHOTO } && b.told.isEmpty() -> { say("Say or write a little about it first", null, null); return }
         }
         saving?.cancel(); val fresh = !b.row.kept
         scope.launch {
             val row = b.row.copy(title = b.row.title.trim(), said = b.row.said.trim(), felt = b.row.felt.trim(), kept = true, updatedAt = System.currentTimeMillis())
-            if (!keepSafe(b.copy(row = row))) return@launch
-            making = null; load(); LibraryFolderBackup.schedule(app); done(); say(if (fresh) "Kept with your books" else "Saved", null, null)
+            if (!keepSafe(b.copy(row = row, notes = b.notes.map { it.copy(text = it.text.trim()) }))) return@launch
+            making = null; note = null; load(); LibraryFolderBackup.schedule(app); done(); say(if (fresh) "Kept with your books" else "Saved", null, null)
         }
     }
     fun trash(b: Book) = change("It could not be moved. It is still here.") { store.save(b.row.copy(trashedAt = System.currentTimeMillis()), b.files); say("Moved to the bin", "Undo") { restore(b) } }

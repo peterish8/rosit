@@ -5,6 +5,9 @@ Notable changes to Rosit are recorded here. The app reads release notes from Git
 ## 2.2.1 (26)
 
 - The first update where a phone on 2.2.0 downloads only the build made for it: about 26 MB on most phones, not 39.
+- Books: add more thoughts to a book you already kept, as often as you like. Each has its own date, words and voice, and search finds them.
+- Books: after you talk, it says "Writing…" with a soft light over the words.
+- Books: a smaller, simpler button for search by meaning.
 - The update page says when the download is made for your phone.
 
 ## 2.2.0 (25)

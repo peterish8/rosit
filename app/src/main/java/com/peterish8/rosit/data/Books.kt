@@ -35,6 +35,11 @@ data class BookEntity(
     foreignKeys = [ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"], onDelete = ForeignKey.CASCADE)])
 data class BookFileEntity(val bookId: String, val part: String, val position: Int, val relativePath: String, val mimeType: String, val byteCount: Long, val sha256: String)
 
+/** One more thought about a book, on the day it came. A voice belongs to it when its [part] is the same. */
+@Entity(tableName = "book_notes", primaryKeys = ["bookId", "part"],
+    foreignKeys = [ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"], onDelete = ForeignKey.CASCADE)])
+data class BookNoteEntity(val bookId: String, val part: String, val text: String, val createdAt: Long)
+
 /** What a search model made of one text. It can always be made again, so it is not in a backup. */
 @Entity(tableName = "meaning", primaryKeys = ["kind", "owner", "model"])
 class MeaningEntity(val kind: String, val owner: String, val model: String, val stamp: String, val data: ByteArray)
@@ -45,11 +50,14 @@ interface BookDao {
     @Query("SELECT * FROM books ORDER BY createdAt DESC") suspend fun books(): List<BookEntity>
     @Query("SELECT * FROM book_files ORDER BY position") suspend fun files(): List<BookFileEntity>
     @Query("SELECT * FROM book_files WHERE bookId=:id") suspend fun filesOf(id: String): List<BookFileEntity>
+    @Query("SELECT * FROM book_notes ORDER BY createdAt") suspend fun notes(): List<BookNoteEntity>
+    @Insert suspend fun putNotes(notes: List<BookNoteEntity>)
+    @Query("DELETE FROM book_notes WHERE bookId=:id") suspend fun clearNotes(id: String)
     @Upsert suspend fun put(book: BookEntity)
     @Insert suspend fun putFiles(files: List<BookFileEntity>)
     @Query("DELETE FROM book_files WHERE bookId=:id") suspend fun clearFiles(id: String)
     @Query("DELETE FROM books WHERE id=:id") suspend fun delete(id: String)
-    @Transaction suspend fun save(book: BookEntity, files: List<BookFileEntity>) { put(book); clearFiles(book.id); putFiles(files) }
+    @Transaction suspend fun save(book: BookEntity, files: List<BookFileEntity>, notes: List<BookNoteEntity>?) { put(book); clearFiles(book.id); putFiles(files); if (notes != null) { clearNotes(book.id); putNotes(notes) } }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeaning(row: MeaningEntity)
     @Query("SELECT owner, stamp FROM meaning WHERE kind=:kind AND model=:model") suspend fun stamps(kind: String, model: String): List<MeaningStamp>
@@ -63,13 +71,14 @@ class BookStore(private val context: Context, private val db: RositDatabase) {
     private val dao = db.bookDao()
     val media = PrivateMediaStore(context)
 
-    suspend fun all(): List<Pair<BookEntity, List<BookFileEntity>>> = withContext(Dispatchers.IO) {
-        db.withTransaction { val files = dao.files().groupBy { it.bookId }; dao.books().map { it to files[it.id].orEmpty() } }
+    suspend fun all(): List<Triple<BookEntity, List<BookFileEntity>, List<BookNoteEntity>>> = withContext(Dispatchers.IO) {
+        db.withTransaction { val files = dao.files().groupBy { it.bookId }; val notes = dao.notes().groupBy { it.bookId }; dao.books().map { Triple(it, files[it.id].orEmpty(), notes[it.id].orEmpty()) } }
     }
-    suspend fun save(book: BookEntity, files: List<BookFileEntity>) = withContext(Dispatchers.IO) {
+    /** Without [notes] the thoughts already there stay as they are. */
+    suspend fun save(book: BookEntity, files: List<BookFileEntity>, notes: List<BookNoteEntity>? = null) = withContext(Dispatchers.IO) {
         // What is taken out now starts its day of waiting now, however old it is, so Undo always finds it.
         dao.filesOf(book.id).filter { old -> files.none { it.relativePath == old.relativePath } }.forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }
-        dao.save(book, files)
+        dao.save(book, files, notes)
     }
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.filesOf(id).forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }; dao.delete(id); dao.forget("book", id); tidy() }
 

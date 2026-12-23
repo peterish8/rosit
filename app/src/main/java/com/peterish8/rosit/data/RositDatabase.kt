@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class, BookEntity::class, BookFileEntity::class, MeaningEntity::class], version = 9, exportSchema = true)
+@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class, BookEntity::class, BookFileEntity::class, BookNoteEntity::class, MeaningEntity::class], version = 10, exportSchema = true)
 abstract class RositDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun settingsDao(): SettingsDao
@@ -81,6 +81,10 @@ abstract class RositDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS book_files (bookId TEXT NOT NULL, part TEXT NOT NULL, position INTEGER NOT NULL, relativePath TEXT NOT NULL, mimeType TEXT NOT NULL, byteCount INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(bookId, part, position), FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
                 db.execSQL("CREATE TABLE IF NOT EXISTS meaning (kind TEXT NOT NULL, owner TEXT NOT NULL, model TEXT NOT NULL, stamp TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(kind, owner, model))")
             }
+        }
+        /** More thoughts about one book. Only adds a table. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("CREATE TABLE IF NOT EXISTS book_notes (bookId TEXT NOT NULL, part TEXT NOT NULL, text TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(bookId, part), FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
         }
     }
 }

@@ -165,7 +165,7 @@ class BucketScreensTest : Fingers() {
         rule.onNode(hasContentDescription("Yes, delete. Wait two seconds")).assertIsNotEnabled(); assertEquals(0, st.a.library.trash.size)
         run(2.2); shot("sure-ready"); tap("Keep it", .5); assertEquals("memory/$id", st.a.route); assertEquals(0, st.a.library.trash.size)
         tap("More", 1.5); tap("Delete", 2.6); tap("Yes, delete"); wait { st.a.library.trash.size == 1 }; assertEquals("home", st.a.route)
-        go("bin"); run(2.5); shot("bin-days"); assertTrue(rule.onAllNodes(hasText("Put back. 10 days left", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        go("bin"); wait { st.s == "bin" }; run(2.5); shot("bin-days"); assertTrue("on ${st.a.route}, shows ${st.s}, ${st.a.library.trash.size} binned", rule.onAllNodes(hasText("Put back. 10 days left", substring = true)).fetchSemanticsNodes().isNotEmpty())
         // Eleven days on, it is gone, and everything else is still here.
         val kept = st.a.library.memories.size; val long = System.currentTimeMillis() - 11L * 86_400_000
         app.getSharedPreferences("rosit_v2", 0).edit().putLong("bin_since", long).commit()
