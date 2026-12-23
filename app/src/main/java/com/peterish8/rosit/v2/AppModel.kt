@@ -1,7 +1,6 @@
 package com.peterish8.rosit.v2
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,8 +20,6 @@ import com.peterish8.rosit.data.RositPreferenceStore
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.data.ShareImportCoordinator
 import com.peterish8.rosit.features.keepsakes.KeepsakeRules
-import com.peterish8.rosit.features.keepsakes.KeepsakeStore
-import com.peterish8.rosit.features.keepsakes.exclusionsFor
 import kotlin.math.atan2
 import kotlin.math.cos
 import android.net.Uri
@@ -149,11 +146,11 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
 
     /** What to bring back today. People, days and memories the owner hid stay hidden. */
     private suspend fun look(records: List<MemoryRecord>, all: List<Mem>, zone: ZoneId): Look? {
-        val data = runCatching { KeepsakeStore(getApplication<Application>()).load() }.getOrNull() ?: return null
+        val hidden = runCatching { KeepsakeRules.hidden(getApplication(), db) }.getOrNull() ?: return null
         val today = LocalDate.now(zone)
-        val open = KeepsakeRules.eligible(records, exclusionsFor(getApplication(), data), zone)
+        val open = KeepsakeRules.eligible(records, hidden, zone)
         val byId = all.associateBy { it.id }
-        KeepsakeRules.onThisDay(open, today, data.hiddenDays, zone).mapNotNull { byId[it.id] }.maxByOrNull { it.photos.size }?.let {
+        KeepsakeRules.onThisDay(open, today, hidden.days, zone).mapNotNull { byId[it.id] }.maxByOrNull { it.photos.size }?.let {
             val years = ChronoUnit.YEARS.between(it.day, today).toInt()
             return Look(it, if (years <= 1) "A year ago today" else "$years years ago today", true)
         }

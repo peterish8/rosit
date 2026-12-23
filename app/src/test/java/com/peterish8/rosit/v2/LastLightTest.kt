@@ -1,7 +1,5 @@
 package com.peterish8.rosit.v2
 
-import androidx.room.testing.MigrationTestHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import com.peterish8.rosit.data.*
 import org.junit.*

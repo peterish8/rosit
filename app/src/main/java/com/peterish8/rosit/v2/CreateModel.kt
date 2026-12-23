@@ -260,10 +260,6 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         return true
     }
 
-    fun prepareWords() {
-        if(state.draft.story.isNullOrBlank() || state.said.isNotBlank()) return
-        set(now=true) { it.copy(said=it.draft.story.orEmpty(), draft=it.draft.copy(story=null)) }
-    }
     fun edit(title: String = state.draft.title.orEmpty(), letter: String = state.draft.story.orEmpty()) = set { it.copy(draft = it.draft.copy(title = title.ifEmpty { null }, story = letter.ifEmpty { null })) }
 
     /* ---------- where it goes ---------- */

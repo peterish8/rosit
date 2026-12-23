@@ -50,7 +50,6 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             draft.media.forEachIndexed { index, media -> dao.insertDraftAsset(DraftAssetEntity(draft.id, media.stagingId, media.mimeType, media.byteCount, media.sha256, index)) }
         }
     }
-    suspend fun recoveredDrafts(): List<DraftEntity> = withContext(Dispatchers.IO) { dao.drafts() }
     suspend fun recoveredDraftsWithMedia(): List<RecoveredDraft> = withContext(Dispatchers.IO) {
         dao.drafts().map { entity ->
             val staged = dao.draftAssets(entity.id).map { StagedMedia(it.stagingId, it.mimeType, it.byteCount, it.sha256) }
@@ -58,20 +57,11 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged))
         }
     }
-    suspend fun stagedMediaFile(stagingId: String): java.io.File? = withContext(Dispatchers.IO) {
-        files.stagedFile(stagingId).takeIf { it.isFile }
-    }
     suspend fun deleteDraft(id: String) = withContext(Dispatchers.IO) { dao.deleteDraft(id) }
     suspend fun memory(id: String): MemoryRecord? = withContext(Dispatchers.IO) { dao.memory(id)?.toRecord(dao) }
     suspend fun timeline(): List<MemoryRecord> = withContext(Dispatchers.IO) { dao.liveMemories().map { it.toRecord(dao) } }
-    suspend fun timelineBetween(startInclusive: Long, endExclusive: Long): List<MemoryRecord> = withContext(Dispatchers.IO) {
-        require(endExclusive > startInclusive)
-        dao.memoriesBetween(startInclusive, endExclusive).map { it.toRecord(dao) }
-    }
-    suspend fun favorites(): List<MemoryRecord> = withContext(Dispatchers.IO) { dao.favorites().map { it.toRecord(dao) } }
     suspend fun trash(): List<MemoryRecord> = withContext(Dispatchers.IO) { dao.trashedMemories().map { it.toRecord(dao) } }
     suspend fun search(query: String): List<MemoryRecord> = withContext(Dispatchers.IO) { if (query.isBlank()) emptyList() else dao.search(query.trim()).map { it.toRecord(dao) } }
-    suspend fun setFavorite(id: String, value: Boolean) = withContext(Dispatchers.IO) { dao.setFavorite(id, value, System.currentTimeMillis()) }
     suspend fun moveToTrash(id: String) = withContext(Dispatchers.IO) { dao.moveToTrash(id, System.currentTimeMillis()) }
     suspend fun restore(id: String) = withContext(Dispatchers.IO) { dao.restore(id, System.currentTimeMillis()) }
     suspend fun removeFromBucket(memoryId: String, bucketId: String) = withContext(Dispatchers.IO) { dao.removeFromBucket(memoryId, bucketId) }
@@ -115,30 +105,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         db.withTransaction { dao.buckets().firstOrNull { it.name.equals(clean, true) } ?: BucketEntity(name = clean, color = color).also { check(dao.insertBucket(it) != -1L) } }
     }
     suspend fun buckets(): List<BucketEntity> = withContext(Dispatchers.IO) { dao.buckets() }
-    suspend fun bucketCount(bucketId: String): Int = withContext(Dispatchers.IO) { dao.bucketCount(bucketId) }
-    suspend fun updateBucket(bucketId: String, name: String, color: Int, coverAssetId: String?, pinned: Boolean) = withContext(Dispatchers.IO) {
-        val clean = name.trim(); require(clean.isNotEmpty())
-        require(coverAssetId == null || dao.asset(coverAssetId) != null) { "Bucket cover asset not found" }
-        dao.updateBucket(bucketId, clean, color, coverAssetId, pinned, System.currentTimeMillis())
-    }
     suspend fun deleteBucket(bucketId: String) = withContext(Dispatchers.IO) { dao.deleteBucket(bucketId) }
-    suspend fun memoriesInBucket(bucketId: String): List<MemoryRecord> = withContext(Dispatchers.IO) { dao.memoriesInBucket(bucketId).map { it.toRecord(dao) } }
-    suspend fun addToBucket(memoryId: String, bucketId: String) = withContext(Dispatchers.IO) {
-        require(dao.memoryEntity(memoryId) != null && dao.buckets().any { it.id == bucketId }) { "Memory or bucket not found" }
-        dao.linkBucket(MemoryBucketEntity(memoryId, bucketId))
-    }
-    /** Hold-to-sort: all changes land together or not at all, so success can be confirmed honestly. */
-    suspend fun fileInBuckets(memoryIds: Collection<String>, add: Set<String>, remove: Set<String> = emptySet()) = withContext(Dispatchers.IO) {
-        db.withTransaction {
-            val known = dao.buckets().map { it.id }.toSet()
-            require(known.containsAll(add)) { "Bucket not found" }
-            memoryIds.forEach { memoryId ->
-                require(dao.memoryEntity(memoryId) != null) { "Memory not found" }
-                add.forEach { dao.linkBucket(MemoryBucketEntity(memoryId, it)) }
-                remove.forEach { dao.removeFromBucket(memoryId, it) }
-            }
-        }
-    }
     /** Files each memory in exactly the buckets given, all together or not at all. Gives back where they were, so it can be undone. */
     suspend fun setBuckets(where: Map<String, Set<String>>): Map<String, Set<String>> = withContext(Dispatchers.IO) {
         db.withTransaction { place(where) }
@@ -212,25 +179,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             (draft.tagIds - existingTags).forEach { dao.linkTag(MemoryTagEntity(draft.id, it)) }
         }
     }
-    suspend fun assetFile(assetId: String): java.io.File? = withContext(Dispatchers.IO) { dao.asset(assetId)?.let { files.file(it.relativePath).takeIf { file -> file.isFile } } }
-    suspend fun persistFirstSaveReceipt(receipt: SaveReceipt, preferences: RositPreferenceStore) = withContext(Dispatchers.IO) {
-        val canonical = dao.receiptForMemory(receipt.memoryId) ?: error("The save receipt is not in the local library")
-        preferences.markFirstReceipt(SaveReceipt(canonical.memoryId, canonical.savedAt))
-    }
-    suspend fun recoverFirstSaveReceipt(preferences: RositPreferenceStore): SaveReceipt? = withContext(Dispatchers.IO) {
-        val stored = preferences.current().firstSaveReceiptId
-        if (stored != null) dao.receiptForMemory(stored)?.let { SaveReceipt(it.memoryId, it.savedAt) }
-        else dao.firstReceipt()?.let { SaveReceipt(it.memoryId, it.savedAt).also { receipt -> preferences.markFirstReceipt(receipt) } }
-    }
-    suspend fun saveFirstMemory(draft: MemoryDraft, preferences: RositPreferenceStore): SaveReceipt {
-        val receipt = save(draft)
-        persistFirstSaveReceipt(receipt, preferences)
-        return receipt
-    }
     suspend fun createPerson(name: String): PersonEntity = withContext(Dispatchers.IO) { val n = name.trim(); require(n.isNotEmpty()); dao.insertPerson(PersonEntity(name = n)); dao.people().first { it.name.equals(n, true) } }
-    suspend fun createTag(name: String): TagEntity = withContext(Dispatchers.IO) { val n = name.trim(); require(n.isNotEmpty()); dao.insertTag(TagEntity(name = n)); dao.tags().first { it.name.equals(n, true) } }
-    suspend fun people(): List<PersonEntity> = withContext(Dispatchers.IO) { dao.people() }
-    suspend fun tags(): List<TagEntity> = withContext(Dispatchers.IO) { dao.tags() }
 
     private suspend fun MemoryWithAssets.toRecord(dao: MemoryDao): MemoryRecord = MemoryRecord(memory.id, memory.title, memory.body, memory.eventDate, memory.createdAt, memory.updatedAt, memory.favorite, memory.trashedAt, dao.orderedAssets(memory.id).map { AssetRecord(it.id, it.mimeType, it.byteCount, it.sha256) }, dao.bucketLinks(memory.id).map { it.bucketId }, dao.peopleFor(memory.id), dao.tagsFor(memory.id), memory.story, memory.transcript)
 }

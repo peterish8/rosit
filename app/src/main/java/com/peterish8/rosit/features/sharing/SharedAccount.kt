@@ -52,8 +52,6 @@ class SharedAccount(context: Context) {
     fun idToken(expectedUid: String): String = store.validToken(expectedUid)
         ?: throw SharedRequestException("authentication")
 
-    fun clearSession() = store.clear()
-
     suspend fun signOut(context: Context) {
         store.clear()
         CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())

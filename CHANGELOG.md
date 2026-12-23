@@ -2,6 +2,12 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
+## 2.1.1 (24)
+
+- A clean-up inside the app. Nothing looks or moves differently, and nothing saved changes.
+- Took out about 2,400 lines of 1.x code that no screen used any more: postcards, stickers, monthly recaps and the old reminders. Anything saved there stays in the library and in backups.
+- Three unused fonts went with them. The licences of the font and icons Rosit does use now ship inside the app.
+
 ## 2.1.0 (23)
 
 - Books, if you want them: turn them on in Settings, then swipe the bar at the bottom to the left. Take a photo of a book and say or write what it said and what you felt. Books stay apart from your memories, and are in your backup too.

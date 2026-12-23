@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.peterish8.rosit.data.PinResult
 import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.RositPinStore
 import com.peterish8.rosit.data.RositPreferences
@@ -72,7 +71,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.max

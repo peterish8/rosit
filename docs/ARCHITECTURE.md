@@ -81,7 +81,7 @@ Books and memories are read and searched under separate names, so neither can ap
 | App icon, shared photos, `rosit://` links | `MainActivity.kt` | Holds the lock. Links wait until it opens |
 | Quick Camera tile | `QuickActivity.kt`, `QuickCameraTile.kt` | New photos only. The tile's old component name is kept for pinned tiles |
 | Nightly call | `v2/NightCall.kt` | Only a call Rosit placed may start listening |
-| Widget and reminders | `features/keepsakes/KeepsakeReminders.kt` | |
+| Home-screen widget | `features/keepsakes/KeepsakeWidget.kt` | From 1.x. Opens the calendar and reads nothing |
 
 ## Shared buckets
 
