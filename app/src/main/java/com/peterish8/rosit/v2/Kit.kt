@@ -85,7 +85,7 @@ val DIM = Color.White.copy(alpha = .72f)
 val SOFT = Color.White.copy(alpha = .86f)
 val META = Color(0xFFA89BA6)
 val NIGHT_META = Color(0xFFB9C5EE)
-private val EASE = CubicBezierEasing(.45f, 0f, .15f, 1f)
+internal val EASE = CubicBezierEasing(.45f, 0f, .15f, 1f)
 
 fun style(size: Float, line: Float, weight: Int = 600, color: Color = Color.White, track: Float = 0f, align: TextAlign = TextAlign.Unspecified, tabular: Boolean = false) = TextStyle(
     color = color, fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(weight), fontFamily = hanken, letterSpacing = track.em, textAlign = align,

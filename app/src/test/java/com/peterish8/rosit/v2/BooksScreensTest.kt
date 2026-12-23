@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import com.peterish8.rosit.data.BookEntity
 import com.peterish8.rosit.data.BookStore
@@ -92,7 +93,7 @@ class BooksScreensTest : Fingers() {
         rule.runOnUiThread { st.a.back() }; run(1.5); assertEquals(2, shelf.book("tea")!!.notes.size)
         rule.runOnUiThread { shelf.ask("uncle was right") }; wait { shelf.shown.firstOrNull()?.id == "tea" && !shelf.looking }; rule.runOnUiThread { shelf.ask("") }
         // One can be taken out, and comes back with its voice.
-        tap("Change this book", 2.0); shot("thought-4"); rule.runOnUiThread { shelf.forget(two.notes[1].part) }; run(.5); assertEquals(1, shelf.making!!.notes.size); tap("Undo", .5); assertEquals(2, shelf.making!!.notes.size)
+        tap("Change this book", 2.0); shot("thought-4"); rule.runOnUiThread { shelf.remove("tea", two.notes[1].part) }; run(.5); assertEquals(1, shelf.making!!.notes.size); tap("Undo", .5); assertEquals(2, shelf.making!!.notes.size)
         tap("Save"); wait { st.a.route == "book/tea" }; run(1.0); assertEquals(two.notes.map { it.text }, shelf.book("tea")!!.notes.map { it.text }); assertEquals(1, shelf.book("tea")!!.voices(two.notes[1].part).size)
     }
     @Test fun aPhotoStillComingInIsNotLost() {
@@ -107,9 +108,30 @@ class BooksScreensTest : Fingers() {
         // Empty ones leave nothing behind.
         tap("New book", 1.5); rule.runOnUiThread { st.a.back() }; run(1.0); assertEquals(1, shelf.unfinished.size)
     }
+    private fun surely(count: Int) { wait { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Yes, delete")).fetchSemanticsNodes().any { SemanticsProperties.Disabled !in it.config } }; tap("Yes, delete"); wait { shelf.books.size + shelf.unfinished.size == count }; run(1.5) }
     @Test fun deletingWaitsAndCanBeUndone() {
-        some(); open(prefs = on); go("book/tea"); run(2.0); tap("Delete this book", 1.0); shot("books-delete"); assertFalse(shelf.books.isEmpty()); wait { has("Yes, delete it") && rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Yes, delete it")).fetchSemanticsNodes().any { SemanticsProperties.Disabled !in it.config } }
-        tap("Yes, delete it"); wait { shelf.books.size == 3 }; run(1.0); assertEquals("tea", shelf.binned.single().id); tap("Undo"); wait { shelf.books.size == 4 }; assertTrue(shelf.binned.isEmpty())
+        some(); open(prefs = on); go("book/tea"); run(2.0); tap("Delete this book", 1.0); shot("books-delete"); assertTrue(has("Delete this book?")); assertEquals(4, shelf.books.size); tap("Keep it", 1.0); assertFalse(st.sure); assertEquals("book/tea", st.a.route)
+        tap("Delete this book", .5); surely(3); assertEquals("books", st.a.route); assertEquals("tea", shelf.binned.single().id); tap("Undo"); wait { shelf.books.size == 4 }; assertTrue(shelf.binned.isEmpty())
+        // Also from the page that changes it, and it does not come back by itself.
+        go("bookedit/sea"); run(2.0); rule.runOnUiThread { st.sure = true }; run(.5); surely(3); assertEquals("books", st.a.route); run(1.0); assertEquals("sea", shelf.binned.single().id); shot("books-bin")
+        tap("Delete Sea Letters for good. It asks once more", .5); assertEquals(1, shelf.binned.size); shot("books-bin-asks"); tap("Delete Sea Letters for good"); wait { shelf.binned.isEmpty() }; assertEquals(3, shelf.books.size)
+        // One that was never finished can go too.
+        tap("New book", 1.5); val id = st.id!!; write(1, "Half a thought"); run(1.0); tap("Delete this book", .5); surely(3); assertEquals(id, shelf.binned.single().id); assertTrue(shelf.unfinished.isEmpty())
+    }
+    @Test fun everyPartCanBeChangedAndDeleted() {
+        some(); open(prefs = on); go("book/sea"); run(2.0)
+        tap("Add a thought", 1.5); tap("Talk. What do you feel?", 1.0); speak("it was the harbour"); run(.3); tap("Done talking", .3); wait { shelf.hearing == null }; run(.3); tap("Save"); wait { st.a.route == "book/sea" }; run(2.0)
+        val part = shelf.book("sea")!!.notes.single().part; val day = shelf.book("sea")!!.notes.single().createdAt; fun dots(n: Int) { swipe(195f, if (n == 2) 640f else 240f, 195f, if (n == 2) 240f else 640f); run(1.0); rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Change or delete.", substring = true))[n].performClick(); run(1.0) }
+        shot("part-0"); dots(1); shot("part-1"); tap("Change", 2.0); shot("part-2"); assertEquals("felt", shelf.note); assertEquals("Only that part", 1, rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        write(0, "Not lonely any more."); tap("Save"); wait { st.a.route == "book/sea" }; run(2.0); assertEquals("Not lonely any more.", shelf.book("sea")!!.row.felt); assertEquals("A sailor writes every week to somebody who never answers.", shelf.book("sea")!!.row.said)
+        dots(2); tap("Change", 2.0); write(0, "It was the harbour, mostly."); tap("Save"); wait { st.a.route == "book/sea" }; run(2.0); shelf.book("sea")!!.notes.single().let { assertEquals("It was the harbour, mostly.", it.text); assertEquals("It keeps its day", day, it.createdAt) }
+        // Only the recording, and back.
+        dots(2); swipe(195f, 600f, 195f, 200f); run(1.0); shot("part-3"); tap("Delete this recording"); wait { shelf.book("sea")!!.voices(part).isEmpty() }; assertEquals(1, shelf.book("sea")!!.notes.size); run(.5); tap("Undo"); wait { shelf.book("sea")!!.voices(part).size == 1 }; run(1.0)
+        // The whole thought, and back with its voice.
+        tap("Delete"); wait { shelf.book("sea")!!.notes.isEmpty() }; assertTrue(shelf.book("sea")!!.voices(part).isEmpty()); run(.5); shot("part-4"); tap("Undo"); wait { shelf.book("sea")!!.notes.size == 1 }; assertEquals("It was the harbour, mostly.", shelf.book("sea")!!.notes.single().text); assertTrue(shelf.book("sea")!!.voices(part).single().exists()); run(1.0)
+        // The two first answers go the same way.
+        dots(0); tap("Delete"); wait { shelf.book("sea")!!.row.said.isEmpty() }; run(.5); tap("Undo"); wait { shelf.book("sea")!!.row.said.startsWith("A sailor") }
+        tap("Change this book", 2.0); swipe(195f, 700f, 195f, 200f); run(1.0); shot("part-5"); assertTrue(has("Delete this recording"))
     }
     @Test fun aLongShelfKeepsItsCovers() {
         repeat(30) { put("n$it", "Book number $it", "It said $it", "It felt $it", listOf("sea", "chai", "rain", "tree")[it % 4]) }; open(prefs = on); go("books"); run(2.5); shot("books-many-0")

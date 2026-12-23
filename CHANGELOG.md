@@ -2,6 +2,12 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
+## 2.2.2 (27)
+
+- Books: a bin button at the top of an open book. It asks first, and the book then waits ten days. An unfinished book can go too.
+- Books: three dots beside each part and each thought open Change and Delete. Change opens only that part. Delete has Undo.
+- Books: one recording can be deleted on its own, and a book in the bin can be deleted for good.
+
 ## 2.2.1 (26)
 
 - The first update where a phone on 2.2.0 downloads only the build made for it: about 26 MB on most phones, not 39.

@@ -5,6 +5,13 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -60,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.peterish8.rosit.data.BookFileEntity
 import com.peterish8.rosit.data.BookStore.Companion.FELT
 import com.peterish8.rosit.data.BookStore.Companion.SAID
 import com.peterish8.rosit.features.meaning.Meaning
@@ -113,6 +121,7 @@ internal fun pulled(from: Float, way: Float): Float {
 @Composable fun BookPages(f: Flow, save: (() -> Unit) -> Unit) {
     val st = f.st; val a = f.a; val k = a.shelf; val context = LocalContext.current; val sense = Sense.of(context)
     val top = 206f; val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
+    var erase by remember(st.s) { mutableStateOf<String?>(null) }
     Kid(st, "shelf-top", 0, on = { it.s == "books" }) { Round(Icon.Back, "Back", 16f) { a.back() }; T("Books", 24f, 48f, Modifier.at(80f, 50f).width(230.dp), track = -.02f, lines = 1, most = 1.1f) }
     Kid(st, "shelf-meaning", 0, on = { it.s == "books" && k.books.isNotEmpty() }) { // Small to look at, still 48 to touch.
         Tap("Search by meaning, ${Meaning.on(context).tier?.title ?: "off"}", { a.go("meaning") }, Modifier.at(330f, 50f).box(48f, 48f)) { Box(Modifier.size(34.dp).background(Color.White.copy(alpha = .13f), CircleShape), Alignment.Center) { Glyph(Icon.Meaning, 17f) } } }
@@ -130,35 +139,39 @@ internal fun pulled(from: Float, way: Float): Float {
                     Column(Modifier.padding(top = 142.dp).fillMaxWidth()) { T(b.title, 15f, 19f, lines = 2, most = 1.15f); if (!b.row.kept) T("Not finished", 14f, 18f, weight = 500, color = Color(0xFFFFC98A), lines = 1, most = 1.1f) } } }
             }
             if (k.query.isBlank()) Column(Modifier.padding(horizontal = 36.dp)) {
-                k.binned.forEach { b -> Entry("Put back ${b.title}", daysLeft(b.row.trashedAt ?: 0, V2Store.binSince(context)).let { if (it == 1) "1 day left" else "$it days left" }, arrow = false) { k.restore(b) } }
+                k.binned.forEach { b -> val asks = erase == b.id; Row(verticalAlignment = Alignment.CenterVertically) {
+                    Entry(if (asks) "Gone for good?" else "Put back ${b.title}", if (asks) "Keep it" else daysLeft(b.row.trashedAt ?: 0, V2Store.binSince(context)).let { if (it == 1) "1 day left" else "$it days left" }, Modifier.weight(1f), arrow = false) { if (asks) erase = null else k.restore(b) }
+                    if (asks) Tap("Delete ${b.title} for good", { erase = null; k.erase(b) }, Modifier.padding(start = 10.dp).height(48.dp), RoundedCornerShape(24.dp), Color.White) { T("Delete", 16f, 22f, Modifier.padding(horizontal = 16.dp), color = NIGHT_INK, lines = 1, most = 1.1f) }
+                    else Tap("Delete ${b.title} for good. It asks once more", { erase = b.id }, Modifier.size(48.dp)) { Glyph(Icon.Trash, 20f, NIGHT_META) } } }
             }
             Box(Modifier.height((130 + st.foot).dp))
         }
     }
 
     /* one book */
-    val b = held(st.s == "book", k.book(st.id)); var sure by remember(st.s, st.id) { mutableStateOf(false) }; var able by remember { mutableStateOf(false) }
-    LaunchedEffect(sure) { able = false; if (sure) { delay(2000); able = true } }
-    // The answer opens below the button, which may be the last thing on the screen.
-    LaunchedEffect(sure) { if (sure) { androidx.compose.runtime.withFrameNanos { }; st.scroll("book").let { if (st.still) it.scrollTo(it.maxValue) else it.animateScrollTo(it.maxValue) } } }
+    val b = held(st.s == "book", k.book(st.id)); var more by remember(st.s, st.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(st.s, b == null, k.loaded) { if (st.s == "book" && k.loaded && k.book(st.id) == null) a.reset("books") }
     val tape = remember { Tape { a.say("This recording could not be played") } }; var heard by remember { mutableStateOf<File?>(null) }
     DisposableEffect(Unit) { onDispose { tape.stop() } }; LaunchedEffect(st.s) { tape.stop(); heard = null }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tape.pause(); k.hush() }
-    @Composable fun Voice(file: File, n: Int) { val on = tape.playing && heard == file
-        Tap(if (on) "Stop" else "Hear your voice", { if (heard != file) { tape.load(file); heard = file }; tape.toggle() }, Modifier.padding(top = 10.dp).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 14.dp, end = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(if (on) Icon.Pause else Icon.Play, 20f); val s = remember(file) { ((file.length() - WavFile.HEADER) / WavFile.BYTES_PER_SECOND).toInt() }; T((if (n > 0) "And more, " else "Your voice, ") + "${s / 60}:${"%02d".format(s % 60)}", 16f, 22f, lines = 1, tabular = true, most = 1.2f) } } }
-    Kid(st, "b-top", 0, on = { it.s == "book" }) { Round(Icon.Back, "Back", 16f) { a.back() }; Round(Icon.Pen, "Change this book", 326f) { b?.let { a.go("bookedit/${it.id}") } } }
+    fun quiet() { tape.stop(); heard = null }
+    @Composable fun Voice(id: String, file: BookFileEntity, sound: File, n: Int, gone: Boolean) = Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { val on = tape.playing && heard == sound
+        Tap(if (on) "Stop" else "Hear your voice", { if (heard != sound) { tape.load(sound); heard = sound }; tape.toggle() }, Modifier.height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f), enabled = k.talking == null) { Row(Modifier.padding(start = 14.dp, end = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(if (on) Icon.Pause else Icon.Play, 20f); val s = remember(sound) { ((sound.length() - WavFile.HEADER) / WavFile.BYTES_PER_SECOND).toInt() }; T((if (n > 0) "And more, " else "Your voice, ") + "${s / 60}:${"%02d".format(s % 60)}", 16f, 22f, lines = 1, tabular = true, most = 1.2f) } }
+        if (gone) Tap("Delete this recording", { quiet(); k.remove(id, file.part, file) }, Modifier.size(48.dp), enabled = k.talking == null) { Glyph(Icon.Trash, 19f, RED_INK) } }
+    Kid(st, "b-top", 0, on = { it.s == "book" }) { Round(Icon.Back, "Back", 16f) { a.back() }; Round(Icon.Trash, "Delete this book", 268f) { st.sure = true }; Round(Icon.Pen, "Change this book", 326f) { b?.let { a.go("bookedit/${it.id}") } } }
     Kid(st, "b-body", 1, Modifier.at(0f, 116f).box(390f, st.h - 228), on = { it.s == "book" }) { if (b != null) Box(Modifier.fillMaxSize().verticalScroll(st.scroll("book"))) {
         b.photos.forEachIndexed { i, _ -> val p = st.bookPose(i, b.photos.size); if (i != k.face) Tap("Photo ${i + 1} of ${b.photos.size}", { k.face = i }, Modifier.at(p.x, p.y - 116).box(p.w, p.h), RoundedCornerShape(p.r.dp)) { } }
         Column(Modifier.padding(start = 36.dp, end = 36.dp, top = 284.dp)) {
             T(b.title, fits(b.title), 40f, track = -.02f, most = 1.3f)
             T(dated(b.row.createdAt), 16f, 22f, Modifier.padding(top = 4.dp), weight = 500, color = NIGHT_META, most = 1.4f)
-            for ((part, name, text) in listOf(Triple(SAID, "What it said", b.row.said), Triple(FELT, "What you felt", b.row.felt)) + b.notes.map { Triple(it.part, dated(it.createdAt), it.text) }) { val voices = b.voices(part); if (text.isNotBlank() || voices.isNotEmpty()) {
-                T(name, 16f, 22f, Modifier.padding(top = 26.dp), color = NIGHT_META, most = 1.4f)
-                if (text.isNotBlank()) T(text, 20f, 31f, Modifier.padding(top = 6.dp), weight = 500, most = 1.8f)
-                voices.forEachIndexed { n, file -> Voice(file, n) } } }
-            Tap(if (!sure) "Delete this book" else if (able) "Yes, delete it" else "Yes, delete it. Wait two seconds", { if (!sure) sure = true else { k.trash(b); a.back() } }, Modifier.padding(top = 34.dp).heightIn(min = 48.dp), RoundedCornerShape(24.dp), enabled = !sure || able) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Glyph(Icon.Trash, 20f, RED_INK); T(if (sure) "Yes, delete it" else "Delete", 17f, 24f, Modifier.graphicsLayer { alpha = if (sure && !able) .45f else 1f }, color = RED_INK, lines = 1, most = 1.3f) } }
-            if (sure) Tap(null, { sure = false }, Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp)) { T("Keep it", 17f, 24f, lines = 1, most = 1.3f) }
+            for ((part, name, text) in listOf(Triple(SAID, "What it said", b.row.said), Triple(FELT, "What you felt", b.row.felt)) + b.notes.map { Triple(it.part, dated(it.createdAt), it.text) }) androidx.compose.runtime.key(part) { val voices = b.files.filter { it.part == part }; val wide = more == part; if (text.isNotBlank() || voices.isNotEmpty()) {
+                Row(Modifier.padding(top = 13.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { T(name, 16f, 22f, Modifier.weight(1f), color = NIGHT_META, most = 1.4f)
+                    Tap(if (wide) "Close" else "Change or delete. $name", { more = if (wide) null else part }, Modifier.size(48.dp)) { Glyph(if (wide) Icon.Close else Icon.More, 20f, NIGHT_META) } }
+                AnimatedVisibility(wide, enter = if (st.still) EnterTransition.None else fadeIn(tween(260, 80)) + expandVertically(tween(320, easing = EASE)), exit = if (st.still) ExitTransition.None else fadeOut(tween(120)) + shrinkVertically(tween(280, easing = EASE))) { Row(Modifier.padding(top = 2.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
+                    Pill("Change", size = 16f, fill = Color.White.copy(alpha = .14f)) { k.revise(b.id, part); a.go("bookedit/${b.id}") }
+                    Tap(null, { quiet(); more = null; k.remove(b.id, part) }, Modifier.heightIn(min = 48.dp), RoundedCornerShape(28.dp), Color.White.copy(alpha = .14f)) { T("Delete", 16f, 24f, Modifier.padding(horizontal = 22.dp, vertical = 10.dp), color = RED_INK) } } }
+                if (text.isNotBlank()) T(text, 20f, 31f, weight = 500, most = 1.8f)
+                voices.forEachIndexed { n, v -> b.file(v)?.let { Voice(b.id, v, it, n, wide) } } } }
             Box(Modifier.height(30.dp))
         }
     } }
@@ -171,27 +184,27 @@ internal fun pulled(from: Float, way: Float): Float {
     fun camera() { val file = File(context.cacheDir, "camera/${System.currentTimeMillis()}.jpg"); file.parentFile?.run { mkdirs(); listFiles()?.forEach { it.delete() } }; shot = file.path; into = st.id
         runCatching { take.launch(FileProvider.getUriForFile(context, "${context.packageName}.keepsakes.files", file)) }.onFailure { a.say("No camera app could be opened. Choose a photo instead.") } }
     val see = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) camera() else a.say("The camera is off for Rosit. Choose a photo instead.") }
-    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) k.talk(asked) else a.say("The microphone is off for Rosit. You can write instead.") }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { quiet(); k.talk(asked) } else a.say("The microphone is off for Rosit. You can write instead.") }
     fun done() = k.keep { if (a.route.startsWith("bookedit")) a.back() }
     if (st.s == "bookedit") save { done() }
     val w = held(st.s == "bookedit", k.making)
-    Kid(st, "w-top", 0, on = { it.s == "bookedit" }) { Round(Icon.Back, "Back", 16f) { a.back() }; T(if (k.note != null) "A new thought" else if (w?.row?.kept == true) "Change this book" else "A book you read", 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
+    Kid(st, "w-top", 0, on = { it.s == "bookedit" }) { Round(Icon.Back, "Back", 16f) { a.back() }; T(if (held(st.s == "bookedit", k.note) != null) (if (k.fresh) "A new thought" else "Change this") else if (w?.row?.kept == true) "Change this book" else "A book you read", 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
     Kid(st, "w-body", 1, Modifier.at(0f, 126f).box(390f, max(120f, st.h + st.foot - 126 - keys - if (keys > 0) 0f else 112f + st.foot)), on = { it.s == "bookedit" && w != null }) { if (w != null) Box(Modifier.fillMaxSize().verticalScroll(st.scroll("bookedit"))) {
         w.photos.forEachIndexed { i, p -> val at = st.makePose(i); Tap("Take out photo ${i + 1}", { k.drop(p) }, Modifier.at(at.x, at.y - 126).box(at.w, at.h), RoundedCornerShape(18.dp), align = Alignment.TopEnd) { Box(Modifier.padding(5.dp).size(22.dp).background(Color(6, 9, 28, 190), CircleShape), Alignment.Center) { Glyph(Icon.Close, 12f) } } }
         val rows = (w.photos.size + 3) / 4
         Column(Modifier.padding(start = 36.dp, end = 36.dp, top = (20 + rows * MAKE_ROW).dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { val room = w.photos.size < BOOK_PHOTOS
+            val one = held(st.s == "bookedit", k.note)
+            if (one == null || k.fresh) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { val room = w.photos.size < BOOK_PHOTOS
                 Pill("Take a photo", size = 16f, fill = Color.White.copy(alpha = .14f), enabled = room) { into = st.id; if (allowed(context, Manifest.permission.CAMERA)) camera() else see.launch(Manifest.permission.CAMERA) }
                 Pill("From your phone", size = 16f, fill = Color.White.copy(alpha = .14f), enabled = room) { into = st.id; pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
             val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
-            val new = held(st.s == "bookedit", k.note)
-            if (new != null) T(w.title, 27f, 36f, Modifier.padding(top = 20.dp), track = -.02f, lines = 2, most = 1.3f) else Write(w.row.title, { k.title(it.replace("\n", " ").take(120)) }, "Its name", Modifier.padding(top = 20.dp).fillMaxWidth(), 27f, 36f, 600, single = true, track = -.02f, options = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-            for ((part, question) in if (new != null) listOf(new to "What do you feel?") else listOf(SAID to "What did it say?", FELT to "What did you feel?") + w.notes.map { it.part to dated(it.createdAt) }) {
+            if (one != null) T(w.title, 27f, 36f, Modifier.padding(top = 20.dp), track = -.02f, lines = 2, most = 1.3f) else Write(w.row.title, { k.title(it.replace("\n", " ").take(120)) }, "Its name", Modifier.padding(top = 20.dp).fillMaxWidth(), 27f, 36f, 600, single = true, track = -.02f, options = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+            for ((part, question) in (listOf(SAID to "What did it say?", FELT to "What did you feel?") + w.notes.map { it.part to if (it.part == one && k.fresh) "What do you feel?" else dated(it.createdAt) }).filter { one == null || it.first == one }) {
                 val on = k.talking == part; val wait = k.hearing == part
                 Row(Modifier.padding(top = 18.dp).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     T(question, 18f, 26f, Modifier.weight(1f), color = NIGHT_META, most = 1.3f)
-                    if (new == null && part != SAID && part != FELT) Tap("Take out the thought of $question", { k.forget(part) }, Modifier.size(48.dp), enabled = !on && !wait) { Glyph(Icon.Trash, 19f, NIGHT_META) }
-                    Tap(if (on) "Done talking" else "Talk. $question", { if (on) k.hush() else { asked = part; if (allowed(context, Manifest.permission.RECORD_AUDIO)) k.talk(part) else mic.launch(Manifest.permission.RECORD_AUDIO) } }, Modifier.height(48.dp), RoundedCornerShape(24.dp), if (on) Color.White else Color.White.copy(alpha = .14f), enabled = !wait && (on || k.talking == null && k.hearing == null)) {
+                    if (one == null && part != SAID && part != FELT) Tap("Delete the thought of $question", { quiet(); k.remove(w.id, part) }, Modifier.size(48.dp), enabled = !on && !wait) { Glyph(Icon.Trash, 19f, NIGHT_META) }
+                    Tap(if (on) "Done talking" else "Talk. $question", { if (on) k.hush() else { asked = part; if (allowed(context, Manifest.permission.RECORD_AUDIO)) { quiet(); k.talk(part) } else mic.launch(Manifest.permission.RECORD_AUDIO) } }, Modifier.height(48.dp), RoundedCornerShape(24.dp), if (on) Color.White else Color.White.copy(alpha = .14f), enabled = !wait && (on || k.talking == null && k.hearing == null)) {
                         Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { val ink = if (on) NIGHT_INK else if (wait) WAITING else if (k.talking != null || k.hearing != null) DIM else Color.White; val loud by animateFloatAsState(if (on) k.level else 0f, tween(90), label = "loud")
                             Box(Modifier.graphicsLayer { scaleX = 1 + .3f * loud.coerceIn(0f, 1f); scaleY = scaleX }) { Glyph(if (wait) Icon.Pen else Icon.Mic, 20f, ink, Modifier.graphicsLayer { if (wait && !st.still) { st.m.beat; rotationZ = 7 * wave(st.m.t, 6.0); translationX = 1.5f * density * wave(st.m.t, 3.0) } }) }; val sec by remember { derivedStateOf { k.seconds.toInt() } }
                             T(if (on) "Done ${sec / 60}:${"%02d".format(sec % 60)}" else if (wait) "Writing…" else "Talk", 16f, 22f, Modifier.passing(st, wait).semantics { if (wait) liveRegion = LiveRegionMode.Polite }, color = ink, lines = 1, tabular = true, most = 1.15f) } }
@@ -199,7 +212,9 @@ internal fun pulled(from: Float, way: Float): Float {
                 val text = k.words(part)
                 if (on || wait) T(listOf(text, k.forming.takeIf { on }.orEmpty()).filter(String::isNotBlank).joinToString(" ").ifBlank { if (wait) "Your voice is safe. The words come next." else "Just talk. The words appear here." }, 20f, 30f, Modifier.padding(top = 4.dp).passing(st, wait).fillMaxWidth().heightIn(min = 60.dp), weight = 500, color = if (wait) WAITING else if (text.isBlank() && k.forming.isBlank()) DIM else Color.White, most = 1.6f)
                 else Write(text, { k.answer(part, it) }, if (part == SAID) "The story, or the one idea that stayed" else if (part == FELT) "Laughed, cried, called someone" else "What stayed, what changed, what you did not feel", Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 60.dp), options = sentence)
+                w.files.filter { it.part == part }.forEachIndexed { n, v -> w.file(v)?.let { Voice(w.id, v, it, n, !on && !wait) } }
             }
+            if (one == null && !w.empty) Tap("Delete this book", { st.sure = true }, Modifier.padding(top = 30.dp).heightIn(min = 48.dp), RoundedCornerShape(24.dp)) { Row(Modifier.padding(end = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Glyph(Icon.Trash, 20f, RED_INK); T("Delete this book", 17f, 24f, color = RED_INK, most = 1.3f) } }
             Box(Modifier.height(30.dp))
         }
     } }
