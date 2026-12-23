@@ -5,6 +5,9 @@ Notable changes to Rosit are recorded here. The app reads release notes from Git
 ## 2.2.3 (28)
 
 - Settings: "Faster screens", under Movement. Screens and buttons move the same way in half the time. It is off until you turn it on. The sea, the sky and photos that play by themselves keep their pace.
+- Your voice: drag along the waves, or touch them, to hear any moment. The part before it lights up. It works on Home and on a memory.
+- Small touches: a soft tick when a photo lands, a memory is pinned or a letter is kept. The switch is in Settings.
+- The home-screen widget now shows Rosit's sky at this hour, with a Talk button. It opens behind your lock and never shows a memory. A widget you already placed changes by itself.
 
 ## 2.2.2 (27)
 

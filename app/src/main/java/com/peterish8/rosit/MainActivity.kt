@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.peterish8.rosit.features.keepsakes.KeepsakeWidgetProvider
 import com.peterish8.rosit.v2.AppModel
 import com.peterish8.rosit.v2.CreateModel
 import com.peterish8.rosit.v2.Gate
@@ -83,5 +84,6 @@ class MainActivity : FragmentActivity() {
         }).also { it.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Unlock Rosit").setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL).build()) }
     }
 
+    override fun onStop() { super.onStop(); val here = applicationContext; kotlin.concurrent.thread { runCatching { KeepsakeWidgetProvider.refresh(here) } } }
     override fun onDestroy() { unregisterReceiver(off); super.onDestroy() }
 }

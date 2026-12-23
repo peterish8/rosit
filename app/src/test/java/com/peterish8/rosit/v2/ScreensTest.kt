@@ -52,6 +52,7 @@ abstract class Screens {
     protected val ids = HashMap<String, String>()
     protected val photos = HashMap<String, File>()
     protected var gate: Gate? = null
+    protected val sent = androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
     protected val out = File(System.getProperty("rosit.shots") ?: "build/shots").apply { mkdirs() }
 
     private class Tale(val key: String, val title: String, val back: Long, val time: String, val bucket: String, val letter: String)
@@ -96,7 +97,7 @@ abstract class Screens {
         val a = AppModel(app, SavedStateHandle()); val c = CreateModel(app, SavedStateHandle())
         st = Stage(a, c).apply { clock = { hour } }
         rule.mainClock.autoAdvance = false
-        rule.setContent { Rosit(st, if (live) V2Store.watch(app).collectAsState().value else prefs, settings, still, gate, frames = false, news = news) }
+        rule.setContent { Rosit(st, if (live) V2Store.watch(app).collectAsState().value else prefs, settings, still, gate, sent.value, { sent.value = null }, frames = false, news = news) }
         if (!lock) wait { a.library.memories.isNotEmpty() }
         run(3.0)
     }

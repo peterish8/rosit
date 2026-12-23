@@ -98,4 +98,7 @@ The next version covered the whole screen with orbits and glows, and was too muc
 **9. The test emulator closed by itself three times.**
 *Cause:* its software graphics (`-gpu swiftshader_indirect`) stopped while Rosit drew its moving screens. The camera was blamed first, wrongly. *Fix:* start it with `-gpu host`. *Rule:* one change that seems to help is not a cause until the same steps pass again.
 
+**10. A touch in the middle of the voice waves did nothing.** Dragging worked, and so did a touch near the left end.
+*Cause:* the big button is still there, invisible, on screens that do not show it, and an invisible button takes the touch. Nothing had been under it before. *Fix:* where it is not shown it is not placed (`BigButton`). *Rule:* alpha 0 does not remove a button. When something new can be touched, test it at several places along its length.
+
 **Would do differently:** check the finished thing against what was asked for (the prototype, the written privacy rules, the release build) before merging, because the tests only covered the paths already thought of.

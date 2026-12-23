@@ -22,6 +22,9 @@ The app is one place at the hour it is now: a sky, a sun or moon, slow clouds an
 - Pieces rise in and leave quickly. Anything can turn round halfway.
 - A drag follows the finger. A spring finishes it.
 - "Faster screens" plays the same curves in half the time. Anything timed with a spring uses `Motion.trip` or `ms()`, never a fixed length.
+- "Small touches" gives the hand what the eye sees: `Touch.Land` when a piece comes to rest, `Touch.Kept` for a kept memory, `Touch.Tick` for a choice, `Touch.No` for a wrong PIN. One touch for one event, and none for plain navigation.
+- The waves of a voice are its whole length. Sideways belongs to the voice, up and down to the page under it.
+- The home-screen widget is the app's own sky, sun or moon and sea at this hour, one question and one white button.
 - Reduced motion shows the final state at once and stops the reel.
 
 ## The letter

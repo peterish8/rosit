@@ -125,7 +125,7 @@ import kotlin.math.min
             }
         }
     }
-    fun wrong(text: String) { shake = st.m.trip; say = text; digits = ""; st.pin = 0; busy = false }
+    fun wrong(text: String) { st.feel(Touch.No); shake = st.m.trip; say = text; digits = ""; st.pin = 0; busy = false }
 }
 
 @Composable internal fun PadPage(st: Stage, pad: Pad, title: String, on: (Stage) -> Boolean, id: String, help: String? = null) {
@@ -203,7 +203,7 @@ private var padRight: ((String) -> Unit)? = null
 @Composable fun SettingsPage(f: Flow, prefs: V2Prefs, updates: Updates, lock: () -> Unit) {
     val st = f.st; val a = f.a; val m = st.m; val context = LocalContext.current; val on = { s: Stage -> s.s == "settings" }; val settings = a.settings ?: return
     // Which part is open. It stays open for a page behind it, and is closed again after leaving Settings.
-    var open by remember { mutableStateOf<String?>(null) }; LaunchedEffect(st.s) { if (st.s == "home") open = null }
+    val hand = androidx.compose.ui.platform.LocalView.current; var open by remember { mutableStateOf<String?>(null) }; LaunchedEffect(st.s) { if (st.s == "home") open = null }
     Kid(st, "x-top", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() }; T("Settings", 24f, 48f, Modifier.at(80f, 50f), track = -.02f, most = 1.1f)
         val seen = settings.appLockEnabled; if (seen) Round(Icon.Lock, "Lock now", 326f, onClick = lock) }
     Kid(st, "x-sky", 1, Modifier.at(30f, 100f), on = on) {
@@ -245,6 +245,7 @@ private var padRight: ((String) -> Unit)? = null
         }
         // Only how long things take. The sky and the water keep the slider above, and reduced motion has nothing to hurry.
         Entry("Faster screens", switch = prefs.fast, enabled = !st.still) { V2Store.update(context) { it.copy(fast = !it.fast) } }
+        Entry("Small touches", switch = prefs.touch) { V2Store.update(context) { it.copy(touch = !it.touch) }; if (!prefs.touch) Touch.Land.on(hand) }
         Box(Modifier.height(8.dp))
         @Composable fun Part(name: String, inside: String, body: @Composable () -> Unit) = Group(name, inside, open == name, { open = if (open == name) null else name }, body)
         Part("Nightly call", "Time, photo and name") {

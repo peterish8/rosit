@@ -86,6 +86,8 @@ internal const val STAY = 5.5f
 internal const val REST = 15.0
 private val CREATE = setOf("pick", "cam", "how", "talk", "write", "read", "file", "add", "call")
 private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
+/** The hour chosen in Settings, or none when the light follows the clock. */
+internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if (prefs.light < 0) prefs.hour else null
 
 /**
  * The whole app as one place. [place] says where everything belongs on the screen that is open now, and the springs carry it there.
@@ -165,6 +167,8 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
 
     var prefs = V2Prefs()
     var still = false
+    /** Gives the hand a small tick, if the owner likes that. */
+    var feel: (Touch) -> Unit = {}
     /** The hour under a finger on the sky, or none. */
     var dragging by mutableStateOf<Float?>(null)
     val energy get() = prefs.movement
@@ -214,7 +218,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         m.later(.13) { if (s == "home" && lib.memories.isNotEmpty()) {
             val now = lib.memories; val at = now.indexOfFirst { it.id == saying()?.memory?.id }
             saying()?.memory?.let { old -> sprites.firstOrNull { it.key == sayKey(old) }?.let { m.set(it.o, 0f) } }
-            pill = null; say = now[if (at < 0) (if (by > 0) 0 else now.size - 1) else (at + by).mod(now.size)].id
+            feel(Touch.Tick); pill = null; say = now[if (at < 0) (if (by > 0) 0 else now.size - 1) else (at + by).mod(now.size)].id
             m.jump("dx", 110f * by); m.to("dx", 0f, 9f, .5f)
         } }
     }
@@ -564,7 +568,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
     }
 
     /* ---------- the light follows the clock ---------- */
-    fun hour() = dragging ?: HOURS.getOrNull(prefs.light) ?: if (prefs.light < 0) prefs.hour else clock()
+    fun hour() = dragging ?: hourOf(prefs) ?: clock()
     /** Time runs like a time-lapse: any change of hour passes through everything in between. */
     private fun flow() {
         if (!m.knows("hr") || s.isEmpty()) return
@@ -616,7 +620,7 @@ private val HOURS = arrayOf<Float?>(null, 7f, 12.4f, 18f, 21.5f)
         val all = onDay(day); if (all.size < 2) return
         val key = today?.key(); val at = m["dx"]
         sprites.firstOrNull { it.key == key }?.let { m.shift(it.x, at) }; names.firstOrNull { it.key == key }?.let { m.shift(it.x, at) }
-        nth = (nth + by).mod(all.size); side = by.toFloat()
+        feel(Touch.Tick); nth = (nth + by).mod(all.size); side = by.toFloat()
         m.jump("dx", side * 90); m.to("dx", 0f, 9f, .9f)
     }
 
