@@ -4,6 +4,10 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-25: release checks on a busy machine
+
+The Android build daemon ran out of native memory while other builds were still running. Stop only confirmed leftover processes, run one build at a time, and use the independent CI results; an interrupted run is not a passing check.
+
 ## 2026-12-25: chat, found in review before release
 
 **1. A second sky was drawn behind the chat.** *Cause:* the shared page covered the stage, so a new `World` was added on top instead of telling the stage about the new state. *Fix:* `Stage.chatting` moves the sheet and the light; the page over it clears. *Rule:* a new screen is a state of the one stage.
