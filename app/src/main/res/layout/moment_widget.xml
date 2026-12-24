@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/moment_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/moment_widget_photo"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/moment_widget_photo"
+        android:scaleType="centerCrop"
+        android:src="@drawable/widget_sky" />
+    <TextView
+        android:id="@+id/moment_widget_words"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#B0070A1E"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:padding="10dp"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp" />
+</FrameLayout>

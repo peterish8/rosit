@@ -9,6 +9,7 @@
  */
 
 import type * as buckets from "../buckets.js";
+import type * as chat from "../chat.js";
 import type * as cleanup from "../cleanup.js";
 import type * as contributions from "../contributions.js";
 import type * as devCleanupProbe from "../devCleanupProbe.js";
@@ -25,6 +26,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   buckets: typeof buckets;
+  chat: typeof chat;
   cleanup: typeof cleanup;
   contributions: typeof contributions;
   devCleanupProbe: typeof devCleanupProbe;

@@ -189,6 +189,16 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Why:** the owner wants only the people who know the password to reach shared buckets. A check inside the app could be read out of the APK or skipped, so the server decides. The icon hides the feature; the server protects it.
 **Changes if:** each bucket needs its own password, or the owner wants the feature public again.
 
+### A shared memory in chat stays its owner's, and stays live
+**Decided:** a memory is shared into a bucket's chat only after its owner confirms. Later edits sync while Rosit is open, unlocked, signed in and connected. Only the owner can change or stop it. Leaving a bucket does not take back what was already shared there, and the leave dialog says so. Messages load five at a time.
+**Why:** the owner asked for a private invitation, live updates when either person edits, and Convex use as low as possible. No background worker opens the library.
+**Changes if:** edits must reach the other phone while Rosit is closed, or files over 20 MiB must be shared.
+
+### A friend's photo may show outside the lock
+**Decided:** the moments widget shows the newest photo a friend sent without unlocking Rosit. Placing that widget is the choice; it never reads the library. Signing out or losing access empties it. No push service and no long-lived key were added.
+**Why:** the owner asked for photos that appear on the home screen. Push messaging needs a new outside service.
+**Changes if:** photos must arrive within seconds, or after the sign-in has expired.
+
 ### One way to open Rosit at a time
 **Decided:** Settings, "Open Rosit with", offers a Rosit PIN, the phone's own lock, or no lock. Changing it needs the lock that guards Rosit now. Allow screenshots always needs the Rosit PIN as well.
 **Why:** the owner asked for exactly one choice. The screenshot rule was already in `AGENTS.md` and 2.0.0 did not meet it.

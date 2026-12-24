@@ -39,6 +39,9 @@ export const accept = mutation({
       throw new ConvexError("Invitation unavailable");
     }
     if (invite.expiresAt <= Date.now()) throw new ConvexError("Invitation unavailable");
+    // A close circle: the owner and up to twenty friends.
+    if (!member && (await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", invite.bucketId)).take(21)).length >= 21)
+      throw new ConvexError("Bucket is full");
     if (!member) await ctx.db.insert("members", { bucketId: invite.bucketId, subject: identity.tokenIdentifier, displayName: identity.name?.slice(0, 100), role: "member" });
     await ctx.db.patch(invite._id, { usedBy: identity.tokenIdentifier });
     return invite.bucketId;

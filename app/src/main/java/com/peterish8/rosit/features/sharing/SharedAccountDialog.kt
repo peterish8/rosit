@@ -32,6 +32,7 @@ fun SharedAccountDialog(onDismiss: () -> Unit) {
     val account = remember { SharedAccount(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var user by remember { mutableStateOf(account.currentUser) }
+    var chooser by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val needsSignIn = remember(user) {
@@ -52,7 +53,7 @@ fun SharedAccountDialog(onDismiss: () -> Unit) {
                 if (signIn) {
                     val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
 
-                    account.signIn(activity, expectedUid = user?.uid)
+                    account.signIn(activity, expectedUid = user?.uid, chooser = chooser)
                 } else {
                     account.signOut(context)
                 }
@@ -62,6 +63,7 @@ fun SharedAccountDialog(onDismiss: () -> Unit) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: SharedRequestException) {
+                chooser = failure.reason in pickerFailures
                 error = sharedErrorMessage(failure.reason)
             } catch (_: Exception) {
                 error = "Could not complete that. Please try again."
@@ -83,7 +85,7 @@ fun SharedAccountDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            RositTextButton(if (busy) "Please wait" else if (needsSignIn) "Sign in again" else if (user == null) "Continue with Google" else "Sign out", {
+            RositTextButton(if (busy) "Please wait" else if (chooser) "Choose a Google account" else if (needsSignIn) "Sign in again" else if (user == null) "Continue with Google" else "Sign out", {
                 changeSession(signIn = user == null || needsSignIn)
             }, enabled = !busy)
         },

@@ -45,7 +45,7 @@ export const addMedia = mutation({
     if (!identity) throw new ConvexError("Sign in required");
     await requirePass(ctx, identity.tokenIdentifier);
     const media = await ctx.db.get(mediaId);
-    if (!media || media.retiredAt !== undefined || media.author !== identity.tokenIdentifier) throw new ConvexError("Access denied");
+    if (!media || media.chat || media.retiredAt !== undefined || media.author !== identity.tokenIdentifier) throw new ConvexError("Access denied");
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", media.bucketId).eq("subject", identity.tokenIdentifier)).unique();
     if (!member) throw new ConvexError("Access denied");
     if (!media.completed) throw new ConvexError("Upload incomplete");

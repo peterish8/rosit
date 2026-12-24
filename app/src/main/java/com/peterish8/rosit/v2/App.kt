@@ -46,6 +46,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -112,6 +113,7 @@ import kotlin.math.min
 
     /* ---------- coming in ---------- */
     var ready by remember { mutableStateOf(quick) }
+    if (!quick && !locked && ready) com.peterish8.rosit.features.sharing.ObserveChatEdits()
     if (!quick) LaunchedEffect(locked) { if (!locked) { a.open(); c.resume(); c.ready.await(); f.rejoin(); ready = true } }
     LaunchedEffect(incoming, a.library.loaded, a.library.problem, ready, locked) {
         if (locked || !ready || !a.library.loaded || a.library.problem != null || incoming == null) return@LaunchedEffect
@@ -195,10 +197,28 @@ import kotlin.math.min
                 SurePage(f)
             }
         }
-        if (st.s == "shared" && !quick) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, primary = Color.White, onPrimary = NIGHT_INK)) { Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { SharedDoor { a.back() } } } }
+        // The shared page lies over the stage. In a conversation it clears, and the one sky and sea show through.
+        if (st.s == "shared" && !quick && !locked) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, primary = Color.White, onPrimary = NIGHT_INK), typography = SHARED_TYPE) {
+            Surface(Modifier.fillMaxSize().drawBehind {
+                m.tick; val open = m["chat"].coerceIn(0f, 1f)
+                drawRect(NIGHT_SHEET, alpha = 1 - open); drawRect(Color.Black, alpha = .34f * open)
+            }, color = Color.Transparent, contentColor = Color.White) {
+                CompositionLocalProvider(LocalCalm provides still, LocalPace provides m.pace) {
+                    Box(Modifier.safeDrawingPadding()) { LocalShared.current({ st.chatting = it }) { a.back() } }
+                }
+            }
+        }
     }
 }
 private var gateOf: Gate? = null
+/** The shared page is built from Android’s own controls; they are given the app’s letters. */
+private val SHARED_TYPE = androidx.compose.material3.Typography().run {
+    fun androidx.compose.ui.text.TextStyle.ours() = copy(fontFamily = hanken)
+    copy(headlineSmall = headlineSmall.ours(), titleLarge = titleLarge.ours(), titleMedium = titleMedium.ours(), bodyLarge = bodyLarge.ours(),
+        bodyMedium = bodyMedium.ours(), bodySmall = bodySmall.ours(), labelLarge = labelLarge.ours(), labelSmall = labelSmall.ours())
+}
+/** What the shared page is made of. Screen tests put made-up conversations here, so no server is asked. */
+internal val LocalShared = androidx.compose.runtime.staticCompositionLocalOf<@Composable ((Boolean) -> Unit, () -> Unit) -> Unit> { { chat, back -> SharedDoor(chat, back) } }
 /** The right PIN: the sun comes up, and the day is there. */
 private fun enter(st: Stage, gate: Gate?) {
     if (gate == null || !gate.locked) return

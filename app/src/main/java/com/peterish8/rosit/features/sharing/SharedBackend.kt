@@ -42,11 +42,14 @@ private fun httpFailure(connection: HttpURLConnection, status: Int) = SharedRequ
     connection.getHeaderField("X-Rosit-Request-Id"),
 )
 
+internal val pickerFailures = setOf("google_cancelled", "google_no_credential", "google_sign_in")
+
 /** Safe, actionable copy for known service failures; raw server details stay out of the UI. */
 internal fun sharedErrorMessage(reason: String): String = when (reason) {
     "not_configured" -> "Shared buckets aren’t enabled in this build. Install the latest app update and try again."
     "google_sign_in" -> "Google sign-in couldn’t open. Check Google Play services and your internet connection, then try again."
-    "google_cancelled" -> "Google sign-in was canceled. Try again to choose your account."
+    "google_cancelled" -> "Google didn’t finish signing in. Try the account picker."
+    "google_picker" -> "Google didn’t approve sign-in. If you didn’t cancel, check Google Play services and the app’s Google sign-in setup."
     "google_provider" -> "Google sign-in isn’t available on this device. Update Google Play services and try again."
     "google_no_credential" -> "No Google account was available. Check the accounts on this device and try again."
     "google_session" -> "Rosit couldn’t save the Google session securely. Try signing in again."
@@ -60,7 +63,9 @@ internal fun sharedErrorMessage(reason: String): String = when (reason) {
     "invalid" -> "This item could not be accepted. Check the selected file or note and try again."
     "conflict" -> "This action conflicts with a newer change. Refresh the bucket and try again."
     "file_unavailable" -> "The saved file is missing. Choose it again to restart the upload."
-    "file_too_large" -> "This file is larger than 20 MiB. Choose a smaller file."
+    "file_too_large" -> "One photo or recording is over 20 MB, so this memory can’t be shared yet. Your diary stays as it is."
+    "too_much" -> "This memory has more than a chat can carry. Your diary stays as it is."
+    "unshared" -> "That memory is no longer shared. Share it again if you want it back."
     "network" -> "Couldn’t reach shared buckets. Check your internet connection and retry."
     "storage" -> "Shared storage is temporarily unavailable. Your local copy is safe; retry shortly."
     "not_found" -> "That shared item is no longer available. Refresh the bucket."
@@ -109,16 +114,23 @@ class SharedBackend(
         }
     }
 
+    suspend fun uploadChat(bucketId: String, mime: String, bytes: ByteArray, operationId: String): String =
+        uploadFile(bucketId, mime, bytes, operationId, true)
+
     /** The caller must persist operationId and the selected bytes until success or cancellation. */
-    suspend fun upload(bucketId: String, mimeType: String, bytes: ByteArray, operationId: String): String {
+    suspend fun upload(bucketId: String, mimeType: String, bytes: ByteArray, operationId: String): String =
+        uploadFile(bucketId, mimeType, bytes, operationId, false)
+
+    private suspend fun uploadFile(bucketId: String, mimeType: String, bytes: ByteArray, operationId: String, chat: Boolean): String {
         require(bytes.isNotEmpty() && bytes.size <= MAX_MEDIA_BYTES) { "Media must be between 1 byte and 20 MiB" }
         val digest = withContext(Dispatchers.Default) {
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         }
-        val mediaId = mutation("media:prepare", JSONObject().put("bucketId", bucketId).put("mimeType", mimeType)
+        val mediaId = mutation("media:prepare", JSONObject().apply { if (chat) put("chat", true) }.put("bucketId", bucketId).put("mimeType", mimeType)
             .put("size", bytes.size).put("sha256", digest).put("operationId", operationId)) as String
         require(mediaId.matches(Regex("[A-Za-z0-9]{16,128}"))) { "Invalid media ID" }
         request("$worker/media/$mediaId", "PUT", token(), mimeType, bytes)
+        if (chat) return mediaId
         return mutation("contributions:addMedia", JSONObject().put("mediaId", mediaId).put("operationId", operationId)) as String
     }
 
@@ -135,6 +147,7 @@ class SharedBackend(
                 "Operation ID conflict" in message -> "conflict"
                 "Sign in required" in message -> "authentication"
                 "Password required" in message -> "password"
+                "Memory no longer shared" in message -> "unshared"
                 "Access denied" in message -> "access"
                 "Invalid" in message || "Upload incomplete" in message || "Cannot remove owner" in message || "Owner cannot leave" in message -> "invalid"
                 else -> "service"
@@ -157,6 +170,10 @@ class SharedBackend(
             connection.setFixedLengthStreamingMode(body.size)
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
+            // Convex uses 560 for a function error. Decode its safe reason separately from gateway failures.
+            if (status == 560 && url.startsWith("$convex/api/")) {
+                return@withContext connection.errorStream?.use { it.readBytes() } ?: throw SharedRequestException("service")
+            }
             if (status !in 200..299) throw httpFailure(connection, status)
             connection.inputStream.use { it.readBytes() }
         } catch (e: SharedRequestException) {

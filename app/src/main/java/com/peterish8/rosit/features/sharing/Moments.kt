@@ -1,0 +1,183 @@
+package com.peterish8.rosit.features.sharing
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.media.ExifInterface
+import androidx.compose.foundation.Canvas as Draw
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import com.peterish8.rosit.design.*
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+internal val REACTIONS = listOf("❤️", "😂", "😮", "🥺", "🔥")
+
+/** Upright, no larger than 1600, and drawn again so that nothing the camera wrote travels with it. */
+internal fun upright(file: File): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0) return null
+    val options = BitmapFactory.Options().apply { inSampleSize = 1; while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 1600) inSampleSize *= 2 }
+    val raw = BitmapFactory.decodeFile(file.path, options) ?: return null
+    val turn = Matrix()
+    when (runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
+        2 -> turn.setScale(-1f, 1f)
+        3 -> turn.setRotate(180f)
+        4 -> turn.setScale(1f, -1f)
+        5 -> { turn.setRotate(90f); turn.postScale(-1f, 1f) }
+        6 -> turn.setRotate(90f)
+        7 -> { turn.setRotate(-90f); turn.postScale(-1f, 1f) }
+        8 -> turn.setRotate(-90f)
+    }
+    return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, turn, true)
+}
+
+/** Lines are kept as fractions of the picture, so what was drawn on screen lands in the same place. */
+internal fun flatten(photo: Bitmap, lines: List<List<Offset>>): ByteArray {
+    val out = photo.copy(Bitmap.Config.ARGB_8888, true)
+    val canvas = Canvas(out)
+    val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; style = Paint.Style.STROKE
+        strokeWidth = out.width / 90f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    lines.forEach { line -> line.zipWithNext { a, b -> canvas.drawLine(a.x * out.width, a.y * out.height, b.x * out.width, b.y * out.height, pen) } }
+    return ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 85, it); out.recycle() }.toByteArray()
+}
+
+/** The photo just taken: draw on it, add a few words, send it. */
+@Composable
+internal fun NewMoment(file: File, sending: Boolean, issue: String?, close: () -> Unit, send: (ByteArray, String) -> Unit) {
+    var photo by remember(file) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(file) { mutableStateOf(false) }
+    var caption by remember(file) { mutableStateOf("") }
+    val lines = remember(file) { mutableStateListOf<List<Offset>>() }
+    LaunchedEffect(file) { photo = withContext(Dispatchers.Default) { upright(file) }; failed = photo == null }
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+        RositHeader("New moment", RositTint.Buckets, com.peterish8.rosit.v2.Icon.Camera, close) {}
+        val image = photo
+        if (image == null) Surface(shape = RoundedCornerShape(20.dp), color = FROST, contentColor = Color.White) {
+            Text(if (failed) "That photo didn’t open. Go back and take another." else "Opening…", Modifier.padding(16.dp))
+        } else {
+            var w by remember { mutableFloatStateOf(1f) }
+            var h by remember { mutableFloatStateOf(1f) }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.aspectRatio(image.width.toFloat() / image.height).clip(RoundedCornerShape(24.dp))
+                    .onSizeChanged { w = it.width.toFloat(); h = it.height.toFloat() }
+                    .pointerInput(image) {
+                        detectDragGestures(onDragStart = { lines.add(listOf(Offset(it.x / w, it.y / h))) }) { change, _ ->
+                            lines[lines.lastIndex] = lines.last() + Offset(change.position.x / w, change.position.y / h)
+                        }
+                    }.semantics { contentDescription = "Your photo. Draw on it with a finger." }) {
+                    Image(image.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
+                    Draw(Modifier.matchParentSize()) {
+                        lines.forEach { line -> line.zipWithNext { a, b ->
+                            drawLine(Color.White, Offset(a.x * size.width, a.y * size.height), Offset(b.x * size.width, b.y * size.height), size.width / 90f, StrokeCap.Round)
+                        } }
+                    }
+                }
+            }
+            Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), RoundedCornerShape(28.dp), FROST, Color.White) {
+                Column(Modifier.padding(10.dp)) {
+                    if (issue != null) Text(issue, Modifier.padding(6.dp))
+                    OutlinedTextField(caption, { if (it.length <= 120) caption = it }, Modifier.fillMaxWidth(),
+                        placeholder = { Text("Add a few words") }, enabled = !sending, shape = RoundedCornerShape(22.dp))
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        RositTextButton("Undo drawing", { lines.removeLastOrNull() }, enabled = !sending && lines.isNotEmpty())
+                        val scope = rememberCoroutineScope()
+                        RositPrimaryButton(if (sending) "Sending…" else "Send", {
+                            val drawn = lines.toList()
+                            scope.launch { send(withContext(Dispatchers.Default) { flatten(image, drawn) }, caption) }
+                        }, enabled = !sending)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberPhoto(service: SharedService, media: SessionMedia, id: String): Pair<ImageBitmap?, Boolean> {
+    var image by remember(id) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        try {
+            val bytes = media.load(service, id)
+            image = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+            failed = image == null
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
+    }
+    return image to failed
+}
+
+/** One moment: the photo, its words, and everyone's reactions. */
+@Composable
+internal fun Moment(message: JSONObject, service: SharedService, media: SessionMedia, react: (String) -> Unit, remove: () -> Unit) {
+    val id = message.optString("photo")
+    if (id.isEmpty()) { Text("Photo removed"); return }
+    val (image, failed) = rememberPhoto(service, media, id)
+    var confirm by remember { mutableStateOf(false) }
+    if (image != null) Image(image, "Photo", Modifier.fillMaxWidth().aspectRatio((image.width.toFloat() / image.height).coerceIn(.7f, 1.6f))
+        .clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop)
+    else Text(if (failed) "This photo didn’t open." else "Opening photo…")
+    message.optString("text").takeIf { it.isNotBlank() }?.let { Text(it) }
+    val all = message.optJSONArray("reactions")?.rows().orEmpty()
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (all.isNotEmpty()) Text(all.joinToString("") { it.getString("emoji") }, Modifier.padding(end = 8.dp))
+        val mine = all.firstOrNull { it.getBoolean("mine") }?.getString("emoji")
+        TextButton({ open = !open }, Modifier.semantics { stateDescription = mine?.let { "You reacted $it" } ?: "No reaction from you" },
+            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("React") }
+        if (message.getBoolean("mine")) TextButton({ confirm = true }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("Remove") }
+    }
+    if (open) @OptIn(ExperimentalLayoutApi::class) FlowRow {
+        REACTIONS.forEach { emoji -> TextButton({ open = false; react(emoji) }, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+            contentPadding = PaddingValues(0.dp)) { Text(emoji) } }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Remove this photo?") },
+        text = { Text("It closes for everyone in this chat.") },
+        confirmButton = { RositTextButton("Remove", { confirm = false; remove() }) },
+        dismissButton = { RositTextButton("Cancel", { confirm = false }) })
+}
+
+/** Every photo shared here, newest first, one swipe apart. */
+@Composable
+internal fun Moments(rows: List<JSONObject>, back: () -> Unit, older: () -> Unit, card: @Composable (JSONObject) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        RositHeader("Moments", RositTint.Buckets, com.peterish8.rosit.v2.Icon.Photo, back) {}
+        if (rows.isEmpty()) Surface(shape = RoundedCornerShape(20.dp), color = FROST, contentColor = Color.White) {
+            Text("No photos yet. Take one with the camera in chat.", Modifier.padding(16.dp))
+        } else {
+            val pager = rememberPagerState { rows.size }
+            LaunchedEffect(pager.currentPage, rows.size) { if (pager.currentPage == rows.lastIndex) older() }
+            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 12.dp, key = { rows[it].getLong("seq") }) { page ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ChatBubble(rows[page].getBoolean("mine")) { card(rows[page]) } }
+            }
+        }
+    }
+}

@@ -179,6 +179,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var speaking = 0f
     /** Nothing of the sky can be seen, so none of it is drawn. */
     var covered = false; private set
+    /** A conversation is open: the shared page steps aside for the sky and the sea of this hour. */
+    var chatting by mutableStateOf(false)
 
     val sprites = mutableStateListOf<Sprite>()
     val names = mutableStateListOf<Name>()
@@ -284,15 +286,15 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, chatting, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
     init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk", "face", "cut", "tl")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
         names.forEach { n -> NAME.forEach { m.forget(it + n.key) } }; names.clear()
         kids.values.forEach { m.set(it.u, 0f); it.shown = false }; leaving.clear()
-        roll = emptyList(); chosen = emptyList(); s = ""; dawn = false; pin = 0; glideTo = null
-        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
+        roll = emptyList(); chosen = emptyList(); s = ""; dawn = false; pin = 0; glideTo = null; chatting = false
+        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl", "chat").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
     }
 
     /** Only what is near the screen of a long list is held. */
@@ -452,6 +454,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
             "read" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = Cta(150f, 744f + d, 212f, 60f, 30f, 1f))
             "edit", "bucketedit" -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 704f + d), color = NIGHT_SHEET, cta = Cta(150f, 744f + d, 212f, 60f, 30f, 1f))
             "privacy" -> base.copy(light = now(662f - pin * 30, 0f), wy = -220f)
+            "shared" -> if (chatting) base.copy(light = now(470f, 40f), wy = -150f, sheet = low.copy(y = 900f + d), color = NIGHT_SHEET)
+                else base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 760f + d), color = NIGHT_SHEET)
             else -> base.copy(light = nightSky, sheet = big.copy(y = 116f, h = 760f + d), color = NIGHT_SHEET)
         }
     }
@@ -476,7 +480,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         m.to("sun", l.sun, if (set) 9f else if (s == "write") 2.1f else if (s == "lock") 5f else 3.4f)
         m.to("dusk", l.dusk, slow); m.to("night", l.night, slow); m.to("dawn", l.dawn, slow); m.to("noon", l.noon, slow); m.to("day", q.day, slow); m.to("gold", q.gold, slow)
         m.to("glow", l.glow, slow); m.to("after", l.after, slow); m.to("scrim", q.scrim, 8f)
-        m.to("lowt", if (s == "lock" || s == "privacy") 1f else if (set) .62f else 0f, 4f); m.to("mr", if (s == "ring") 1f else 0f, 6f)
+        m.to("lowt", if (s == "lock" || s == "privacy") 1f else if (set || s == "shared" && chatting) .62f else 0f, 4f); m.to("chat", if (s == "shared" && chatting) 1f else 0f, 6f); m.to("mr", if (s == "ring") 1f else 0f, 6f)
         m.to("face", if (s == "ring" || s == "call") 1f else 0f, 8f); m.to("cut", if (s == "call") 1f else 0f, 8f)
         val sharing = s == "share"; val plan = if (sharing) card() else null
         m.to("csky", if (plan?.sky == 1) 1f else 0f, 8f); m.to("cnight", if (plan?.sky == 2) 1f else 0f, 8f)
@@ -574,7 +578,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (!m.knows("hr") || s.isEmpty()) return
         val hr = m["hr"]; var d = (((hour() - hr) % 24) + 24) % 24; if (d > 17) d -= 24
         if (abs(d) < .0005f) return
-        val clocked = s in CLOCKED && !(s == "pick" && c.state.call) && !(s == "talk" && c.state.call)
+        val clocked = (s in CLOCKED || s == "shared" && chatting) && !(s == "pick" && c.state.call) && !(s == "talk" && c.state.call)
         m.to("hr", hr + d, if (dragging != null) 7f else 1.35f)
         if (clocked) set().light.let { l -> m.to("dusk", l.dusk, 9f); m.to("dawn", l.dawn, 9f); m.to("noon", l.noon, 9f); m.to("night", l.night, 9f); m.to("glow", l.glow, 9f); m.to("after", l.after, 9f); m.to("sun", l.sun, 9f); m.to("sunx", l.sunx, 9f); m.to("moon", l.moon, 9f); m.to("moonx", l.moonx, 9f) }
     }
