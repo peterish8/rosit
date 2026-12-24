@@ -8,6 +8,8 @@ Mistakes that happened or nearly shipped, with their cause and fix. Newest first
 
 The Android build daemon ran out of native memory while other builds were still running. Stop only confirmed leftover processes, run one build at a time, and use the independent CI results; an interrupted run is not a passing check.
 
+The release shrinker also found JNA's optional desktop AWT references, which do not exist on Android. Suppress only those desktop types and test the minified client on a device; debug tests alone cannot verify release shrinking.
+
 ## 2026-12-25: chat, found in review before release
 
 **1. A second sky was drawn behind the chat.** *Cause:* the shared page covered the stage, so a new `World` was added on top instead of telling the stage about the new state. *Fix:* `Stage.chatting` moves the sheet and the light; the page over it clears. *Rule:* a new screen is a state of the one stage.
