@@ -1,8 +1,6 @@
 package com.peterish8.rosit.features.sharing
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -16,7 +14,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 internal fun operation() = UUID.randomUUID().toString()
@@ -180,7 +177,7 @@ internal class ChatSync(private val context: Context, private val uid: String) {
         // Replay a lost acknowledgement with the exact same operation and file IDs.
         if (link.has("pending")) {
             commit(key, link)
-            if (link.optString("saved") == fingerprint) return
+            if (link.optString("saved") == fingerprint && !link.optBoolean("post")) return
         }
         val op = link.optString("op").ifBlank { operation() }
         val detailKey = memory.copy(title = null, eventDate = 0).contentKey()
@@ -206,7 +203,7 @@ internal class ChatSync(private val context: Context, private val uid: String) {
             val cached = previous.optString(tag)
             val id = cached.ifBlank {
                 val file = media.file(checkNotNull(db.memoryDao().asset(asset.id)).relativePath)
-                val bytes = if (small) thumbnail(file.path) else file.readBytes()
+                val bytes = if (small) cover(file) else file.readBytes()
                 backend.uploadChat(bucket, if (small) "image/jpeg" else asset.mimeType, bytes, op + tag)
             }
             next.put(tag, id)
@@ -235,17 +232,5 @@ internal class ChatSync(private val context: Context, private val uid: String) {
         // A tap on Share made while an older edit was on its way still has to post.
         if (posting) link.remove("post")
         store(key, link)
-    }
-
-    private fun thumbnail(path: String): ByteArray {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, options)
-        options.inJustDecodeBounds = false
-        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 440) options.inSampleSize *= 2
-        val image = checkNotNull(BitmapFactory.decodeFile(path, options))
-        return ByteArrayOutputStream().use {
-            try { check(image.compress(Bitmap.CompressFormat.JPEG, 78, it)); it.toByteArray() }
-            finally { image.recycle() }
-        }
     }
 }

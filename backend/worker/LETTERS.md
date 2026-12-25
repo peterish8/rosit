@@ -30,7 +30,7 @@ A provider with no key is skipped. A reply that is empty, cut off, badly shaped,
 
 ## Limits
 
-- Each route allows 20 requests a minute per network address before sign-in is checked, then 4 a minute per account. Cloudflare counts these approximately, per location.
+- Each route allows 20 requests a minute per network address before sign-in is checked, then 10 a minute per account. Letters, speech and photo suggestions count separately. A letter is checked for its style: a diary always opens "Dear Diary," and the other two never do unless it was said. Cloudflare counts these approximately, per location.
 - Letter JSON up to 16,000 bytes. Sizes are counted while the upload streams.
 - Vision JSON up to 2,800,000 bytes, image bytes up to 2,000,000, with no more than 100 buckets and 100 recent titles.
 - Letter providers: 14.5 s Cloudflare, 8 s Groq, 9 s OpenRouter, 32 s in all. The app should wait 42 s.

@@ -10,6 +10,12 @@ The Android build daemon ran out of native memory while other builds were still 
 
 The release shrinker also found JNA's optional desktop AWT references, which do not exist on Android. Suppress only those desktop types and test the minified client on a device; debug tests alone cannot verify release shrinking.
 
+## 2026-12-25: chat, found in the last check before release
+
+**1. Reacting to an old photo hid messages.** The one refreshed row was added to the end of the loaded ones, so "Earlier messages" started from it and skipped everything between. *Fix:* `renewed` replaces rows that are there and adds none. *Rule:* a list that loads from its last row must have no gaps.
+
+**2. The keyboard could close after every message.** The field was switched off while a message was stored, and Android takes the keyboard from a field that is off. *Fix:* only the Send button is switched off.
+
 ## 2026-12-25: chat, found in review before release
 
 **1. A second sky was drawn behind the chat.** *Cause:* the shared page covered the stage, so a new `World` was added on top instead of telling the stage about the new state. *Fix:* `Stage.chatting` moves the sheet and the light; the page over it clears. *Rule:* a new screen is a state of the one stage.
@@ -17,6 +23,8 @@ The release shrinker also found JNA's optional desktop AWT references, which do 
 **2. "Already unshared" looked like "no access".** A second phone of the owner editing a stopped memory would have dropped every queued message of that bucket. *Fix:* its own server answer, `Memory no longer shared`. *Rule:* do not reuse an access error for a missing item when the client deletes things on it.
 
 **3. A tap on Share could be lost** when an older edit was still unanswered. *Fix:* only a send that carried the post clears it.
+
+**5. No memory with a photo could be shared.** The cover maker divided by `BitmapFactory.Options.inSampleSize`, which starts at 0, and no test made a cover. *Fix:* it reuses the moment's upright picture, with a test. *Rule:* test each step that only runs on a real file.
 
 **4. The widget could keep a photo it should have lost.** A download that finished after sign-out wrote the photo back, and leaving a bucket waited for the next 15-minute check. *Fix:* `MomentWidget.keep` checks who it is for before writing, and `ChatSync.forget` empties it at once. *Rule:* after a slow call, check again that the answer is still wanted before storing it.
 
@@ -123,3 +131,6 @@ The next version covered the whole screen with orbits and glows, and was too muc
 *Cause:* its software graphics (`-gpu swiftshader_indirect`) stopped while Rosit drew its moving screens. The camera was blamed first, wrongly. *Fix:* start it with `-gpu host`. *Rule:* one change that seems to help is not a cause until the same steps pass again.
 
 **Would do differently:** check the finished thing against what was asked for (the prototype, the written privacy rules, the release build) before merging, because the tests only covered the paths already thought of.
+
+**Restyling gave the same words back.**
+*Cause:* the Google token lasts about an hour and nothing renewed it, so a stored account was treated as signed in, every online call failed, and the plain letter was shown as the new style. Debug builds never call the server, so no test saw it. *Fix:* renew the sign-in on a tap, and say when a restyle fails. *Rule:* a fallback that looks like success hides the failure; test signed-in features on a signed release, more than an hour after signing in.

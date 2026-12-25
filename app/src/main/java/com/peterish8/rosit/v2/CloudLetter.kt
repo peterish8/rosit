@@ -18,6 +18,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.min
 
+/** Why something online did not happen: signin, wait, long, offline, busy, or off when it was never switched on. */
+internal class CloudProblem(val reason: String) : Exception(reason)
+
 /** Permission only lasts for this explicit request. Recovery jobs stay local. */
 internal class CloudLetter(private val context:Context, private val requestId:String):LetterWriter {
     override suspend fun write(said:String,voice:Int):Letter? = withContext(Dispatchers.IO) {
@@ -114,7 +117,7 @@ internal fun visionJpeg(file: File): ByteArray? = runCatching {
 private suspend fun post(context:Context,path:String,type:String,payload:ByteArray,timeout:Int): JSONObject? {
         val account=SharedAccount(context)
         val uid=account.currentUser?.uid ?: return null
-        val token=account.idToken(uid)
+        val token=try { account.idToken(uid) } catch(_:com.peterish8.rosit.features.sharing.SharedRequestException) { throw CloudProblem("signin") }
         val connection=URL("https://rosit-letters.fitsync-ojt.workers.dev/$path").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects=false
@@ -126,7 +129,10 @@ private suspend fun post(context:Context,path:String,type:String,payload:ByteArr
             connection.doOutput=true
             connection.setFixedLengthStreamingMode(payload.size)
             connection.outputStream.use { it.write(payload) }
-            if(connection.responseCode!=200 || account.currentUser?.uid!=uid) return null
+            val code=connection.responseCode
+            if(account.currentUser?.uid!=uid) return null
+            if(code!=200) throw CloudProblem(when(code) { 401->"signin"; 429->"wait"; 413->"long"; else->"busy" })
             return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        } finally { connection.disconnect() }
+        } catch(_:java.io.IOException) { throw CloudProblem("offline") }
+        finally { connection.disconnect() }
 }

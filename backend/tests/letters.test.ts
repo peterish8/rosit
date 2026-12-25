@@ -126,7 +126,7 @@ it("rejects bad input", async () => {
 
 it("names the provider and keeps the text field", async () => {
   const reply = await letter(request(), setup(), allow);
-  expect(await reply.json()).toEqual({ text: "Sea\nI saw the sea.", provider: "cloudflare" });
+  expect(await reply.json()).toEqual({ text: "Sea\nDear Diary, I saw the sea.", provider: "cloudflare" });
   expect(reply.headers.get("cache-control")).toBe("private, no-store");
 });
 
@@ -169,4 +169,24 @@ it("cancels provider work when the client goes away", async () => {
   expect((await reply).status).toBe(503);
   expect(run.mock.calls[0][2].signal.aborted).toBe(true);
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("holds each letter to its style and counts speech apart from letters", async () => {
+  const token = "a." + btoa(JSON.stringify({ sub: "person-1" })) + ".b";
+  const answer = (content: string) => vi.fn(async () => ({ choices: [{ message: { content } }] }));
+  const ask = async (voice: number, content: string) => {
+    const env = setup(answer(content));
+    const sent = request(JSON.stringify({ requestId: "00000000-0000-4000-8000-000000000000", voice, words: "We reached the sea." }),
+      { authorization: "Bearer " + token });
+    return (await letter(sent, env, async () => {}));
+  };
+  const diary = await ask(0, "The sea\nToday we reached the sea.");
+  expect((await diary.json() as { text: string }).text).toBe("The sea\nDear Diary, Today we reached the sea.");
+  expect((await ask(1, "The sea\nDear Diary, we reached the sea.")).status).toBe(503);
+
+  const env = setup(answer(""));
+  const heard = new Request("https://letters.test/transcribe", { method: "POST", body: new Uint8Array(46),
+    headers: { authorization: "Bearer " + token, "content-type": "audio/wav" } });
+  await letter(heard, env, async () => {});
+  expect(env.LIMIT.limit).toHaveBeenCalledWith({ key: "speech:person-1" });
 });

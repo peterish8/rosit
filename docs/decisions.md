@@ -240,3 +240,8 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Decided:** run `release.yml` with `publish=false`, test that APK as an upgrade, then attach the same file to the GitHub release.
 **Why:** `publish=true` builds again, so the published file would not be the tested one.
 **Changes if:** the workflow can publish an earlier run's artifact.
+
+### A restyle goes online first
+**Decided:** 2.2.4. With online writing on, tapping Diary, Text or Facts asks the online writer first and the phone's model second. If both fail the words stay and a message says why. A new letter is still written on the phone first. With online writing off nothing is sent.
+**Why:** the owner reported that restyling did not work. The phone's tidying is not a restyle, and it was shown as one.
+**Changes if:** the phone's own model becomes good enough on the phones in use.

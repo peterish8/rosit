@@ -29,7 +29,7 @@ class MomentWidgetProvider : AppWidgetProvider() {
             PeriodicWorkRequestBuilder<MomentWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
-    override fun onDisabled(context: Context) { WorkManager.getInstance(context).cancelUniqueWork(WORK) }
+    override fun onDisabled(context: Context) { WorkManager.getInstance(context).cancelUniqueWork(WORK); MomentWidget.empty(context) }
     private companion object { const val WORK = "moment-widget" }
 }
 
@@ -51,6 +51,12 @@ internal object MomentWidget {
     /** Takes the photo away at once when its chat is left or lost. */
     @Synchronized fun drop(context: Context, bucket: String) {
         if (prefs(context).getString("bucket", null) == bucket) clear(context)
+    }
+
+    /** The last widget was taken off: its photo goes, so one the sender removes later can not come back with a new widget. */
+    @Synchronized fun empty(context: Context) {
+        prefs(context).edit().remove("photo").remove("caption").apply()
+        picture(context).delete()
     }
 
     @Synchronized fun clear(context: Context) {

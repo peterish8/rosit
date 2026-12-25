@@ -55,6 +55,32 @@ class SharedAccount(context: Context) {
         }
     }
 
+    /** The Google token lasts about an hour. A stored account alone does not mean anything online will work. */
+    val signedIn: Boolean get() = currentUser?.let { runCatching { idToken(it.uid) }.isSuccess } == true
+
+    /** Gets a fresh token for the same account. Call only after a tap: Google may show its sheet. */
+    suspend fun renew(activity: Context): Boolean {
+        val uid = currentUser?.uid ?: return false
+        if (signedIn) return true
+        val option = GetGoogleIdOption.Builder().setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            .setFilterByAuthorizedAccounts(true).setAutoSelectEnabled(true).build()
+        return try {
+            val got = CredentialManager.create(activity).getCredential(activity,
+                GetCredentialRequest.Builder().addCredentialOption(option).build()).credential
+            store.save(GoogleIdTokenCredential.createFrom(got.data).idToken, uid)
+            ChatUpdates.changed()
+            signedIn
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: NoCredentialException) {
+            try { signIn(activity, expectedUid = uid); signedIn }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { false }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun idToken(expectedUid: String): String = store.validToken(expectedUid)
         ?: throw SharedRequestException("authentication")
 

@@ -73,7 +73,6 @@ import com.peterish8.rosit.data.BookStore.Companion.SAID
 import com.peterish8.rosit.features.meaning.Meaning
 import com.peterish8.rosit.features.meaning.Sense
 import com.peterish8.rosit.features.meaning.Tier
-import kotlinx.coroutines.delay
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId

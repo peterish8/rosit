@@ -89,7 +89,7 @@ export async function letter(request: Request, env: Env, authorize: (token: stri
 
   try {
     const address = request.headers.get("CF-Connecting-IP") || "unknown";
-    const prefix = vision ? "vision:" : "letters:";
+    const prefix = vision ? "vision:" : speech ? "speech:" : "letters:";
     if (!(await env.GATE.limit({ key: prefix + address })).success) return fail(429, "rate_limited");
     try { await within(authorize(token), AbortSignal.timeout(AUTH_MS)); }
     catch { return fail(401, "unauthorized"); }

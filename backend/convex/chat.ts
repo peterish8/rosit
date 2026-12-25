@@ -212,7 +212,7 @@ export const publish = mutation({
           upload.retiredAt !== undefined || !upload.completed || upload.attached ||
           upload.mimeType.startsWith("image/") !== (i < photos || key === cover) ||
           (key === cover && upload.size > 256000)) throw new ConvexError("Invalid attachment");
-      await ctx.db.patch(key, { attached: true, cardId: id });
+      await ctx.db.patch(key, { attached: true });
     }
     for (const key of prior) if (!next.includes(key)) await retire(ctx, key);
     const data = { cardId: id, body, story, transcript, files };

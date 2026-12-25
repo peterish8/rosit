@@ -73,18 +73,24 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
     }
     fun clear() { job?.cancel(); key = ""; told.clear(); showing = MINE; style = MINE; busy = false; moving = false; before = ""; turned = -1.0; open = false; preview = null }
 
-    fun tell(to: Int, said: String, now: String, scope: CoroutineScope, online: LetterWriter?, apply: (String) -> Unit) {
-        if (to == style || said.isBlank()) return
+    internal fun tell(to: Int, said: String, now: String, scope: CoroutineScope, online: LetterWriter?, failed: (String) -> Unit = {}, apply: (String) -> Unit) {
+        if (said.isBlank() || busy && to == style) return
+        // Only tidied words can be written properly once there is somebody to ask. Anything else is left as it is.
+        val seen = if (to == style) now else told[to]
+        val redo = online != null && to in 0..2 && seen?.trim() == plainLetter(said, to).body.trim()
+        if (to == style && !redo) return
         job?.cancel(); told[showing] = now; before = now; style = to; turned = -1.0; moving = true
-        val known = if (to == EXACT) told[EXACT] ?: said.trim() else told[to]
+        val known = if (to == EXACT) told[EXACT] ?: said.trim() else if (redo) null else told[to]
         if (known != null) { busy = false; land(to, known, to != EXACT, apply); return }
         busy = true
         job = scope.launch {
             val from = m.trip
-            val text = LetterWriters.write(said, to, online).body.trim()
+            val text = try { LetterWriters.restyle(said, to, online).body.trim() }
+                catch (e: CloudProblem) { busy = false; moving = false; style = showing; failed(e.reason); return@launch }
             // Long enough to be seen happening, even when the phone is quick.
             if (!m.calm) delay(((900 - (m.trip - from) * 1000) / m.pace).toLong().coerceIn(0, 900))
             busy = false; land(to, text, true, apply)
+            if (online == null && to != EXACT && text == plainLetter(said, to).body.trim()) failed("off")
         }
     }
     private fun land(to: Int, text: String, pen: Boolean, apply: (String) -> Unit) {

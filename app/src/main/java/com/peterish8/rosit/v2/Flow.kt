@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import com.peterish8.rosit.BuildConfig
 import com.peterish8.rosit.features.sharing.SharedAccount
+import com.peterish8.rosit.features.sharing.findActivity
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -192,7 +193,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             val voice = c.state.voice; val id = c.state.draft.id
             if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
             // Signed-in owners get the fast one-tap cloud option immediately; the recording is not sent until they choose it.
-            if (!BuildConfig.DEBUG && voice.byteCount <= LONGEST_ONLINE && SharedAccount(context).currentUser != null) {
+            if (!BuildConfig.DEBUG && voice.byteCount <= LONGEST_ONLINE && SharedAccount(context).signedIn) {
                 after(call, false)
                 return@doneTalking
             }
@@ -218,23 +219,39 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
     fun answer(style: Int) {
         val go = answer ?: return; asking = false; answer = null
-        V2Store.update(context) { it.copy(voice = style) }; told = style; go()
+        V2Store.update(context) { it.copy(voice = style) }; told = style
+        val account = SharedAccount(context); val activity = context.findActivity()
+        if (activity != null && V2Store.now(context).online && account.currentUser != null && !account.signedIn) scope.launch { account.renew(activity); go() } else go()
     }
     /** How the letter now being made was asked for. */
     private var told = MINE
-    private fun online(said: String) = if (V2Store.now(context).online && said.length <= 3000 && SharedAccount(context).currentUser != null) CloudLetter(context, java.util.UUID.randomUUID().toString()) else null
+    /** For a restyle, when writing online is switched on. It says why when it cannot. */
+    private fun restyler(): LetterWriter? = if (!V2Store.now(context).online) null else LetterWriter { said, voice ->
+        if (said.length > 3000) throw CloudProblem("long")
+        val activity = context.findActivity() ?: throw CloudProblem("signin")
+        if (!SharedAccount(context).renew(activity)) throw CloudProblem("signin")
+        CloudLetter(context, java.util.UUID.randomUUID().toString()).write(said, voice)
+    }
+    private fun untold(reason: String) = a.say(when (reason) {
+        "signin" -> "Sign in with Google again to restyle. Your words are unchanged."
+        "wait" -> "Too many at once. Wait a minute, then try again."
+        "long" -> "This is too long to restyle online. Your words are unchanged."
+        "offline" -> "You are offline. Your words are unchanged."
+        "off" -> "Only tidied. Turn on online writing in Settings for a full rewrite."
+        else -> "It could not be rewritten. Try again."
+    })
     /** The letter on the page, before it is kept. */
     fun retold() { val s = c.state; val story = s.draft.story; if (s.said.isNotBlank() && story != null) st.tale.begin("${s.draft.id} ${s.said.hashCode()}", s.said, story, told.also { told = MINE }) }
     /** Tells it another way: on the page being made it is typed in, on a kept memory it is only shown until it is kept. */
     fun tell(style: Int) {
-        if (st.s == "read") { val id = c.state.draft.id; retold(); st.tale.tell(style, c.state.said, c.state.draft.story.orEmpty(), scope, online(c.state.said)) { if (c.state.draft.id == id && !c.state.saving && !c.state.kept) c.edit(letter = it) } }
-        else st.open?.let { e -> tellAgain(); val said = e.record.transcript.orEmpty(); st.tale.tell(style, said, st.tale.preview ?: e.letter, scope, online(said)) { st.tale.preview = it } }
+        if (st.s == "read") { val id = c.state.draft.id; retold(); st.tale.tell(style, c.state.said, c.state.draft.story.orEmpty(), scope, restyler(), ::untold) { if (c.state.draft.id == id && !c.state.saving && !c.state.kept) c.edit(letter = it) } }
+        else st.open?.let { e -> tellAgain(); val said = e.record.transcript.orEmpty(); st.tale.tell(style, said, st.tale.preview ?: e.letter, scope, restyler(), ::untold) { st.tale.preview = it } }
     }
     fun tellAgain() { st.open?.let { st.tale.begin("m:${it.id} ${it.letter.hashCode()}", it.record.transcript.orEmpty(), it.letter) } }
     fun keepTold() { val e = st.open ?: return; val text = st.tale.preview ?: return; a.retell(e, text) { st.tale.open = false } }
     /** There are words, but nobody was asked yet how to write them. */
     private fun unasked() = c.state.said.isNotBlank() && c.state.draft.story == null && c.state.draft.title == null && !c.writes
-    private fun compose() { c.write(V2Store.now(context).voice, V2Store.now(context).online && c.state.said.length <= 3000 && SharedAccount(context).currentUser != null) }
+    private fun compose() { c.write(V2Store.now(context).voice, V2Store.now(context).online && c.state.said.length <= 3000 && SharedAccount(context).signedIn) }
 
     /** Waits for the letter while what was understood drifts past, then opens it. */
     private fun letter(least: Double, rise: Double?) {
@@ -304,6 +321,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         listening = true
         scope.launch {
             try {
+                context.findActivity()?.let { SharedAccount(context).renew(it) }
                 when (val heard = transcribeRecording(context.applicationContext, c.file(item))) {
                     is Heard.Words -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, heard.text)) { mute = false; ask { compose(); letter(1.6, .2) } }
                     Heard.Silence -> a.say("No words were heard in it. You can write them here.")

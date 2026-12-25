@@ -478,9 +478,12 @@ private var padRight: ((String) -> Unit)? = null
         Entry("Writing on this phone", part.ifEmpty { name(model.name) }, arrow = false, enabled = model == PhoneModel.State.CanDownload) { scope.launch { model = PhoneModel.State.Downloading; try { PhoneModel.download().collect { part = "${(it * 100).toInt()}%" } } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The download stopped. Try again.") } finally { part = "" }; model = PhoneModel.state() } }
         Say("Only some phones can. When none of these can write, the letter is your own words, tidied.")
         var signing by remember { mutableStateOf(false) }; val signed = remember(st.s, signing) { SharedAccount(context).currentUser != null }
-        if (signing) androidx.compose.material3.MaterialTheme(androidx.compose.material3.darkColorScheme(primary = Color.White, onPrimary = NIGHT_INK)) { com.peterish8.rosit.features.sharing.SharedAccountDialog { signing = false } }
-        Entry("Write online when this phone can’t", switch = prefs.online, ink = NIGHT_INK) { if (!prefs.online && !signed) signing = true else V2Store.update(context) { it.copy(online = !it.online, helpers = if (it.online) false else it.helpers) } }
-        Say("Sends only the words of that letter to Cloudflare. Never your photos or your voice. Nothing is stored there.")
+        if (signing) androidx.compose.material3.MaterialTheme(androidx.compose.material3.darkColorScheme(primary = Color.White, onPrimary = NIGHT_INK)) { com.peterish8.rosit.features.sharing.SharedAccountDialog {
+            // Signing in was asked for by tapping the switch, so it comes on without a second tap.
+            signing = false; if (SharedAccount(context).currentUser != null) V2Store.update(context) { it.copy(online = true) }
+        } }
+        Entry("Write and restyle online", switch = prefs.online, ink = NIGHT_INK) { if (!prefs.online && !signed) signing = true else V2Store.update(context) { it.copy(online = !it.online, helpers = if (it.online) false else it.helpers) } }
+        Say("A new letter is written on this phone where it can be. Restyling is done online. Sends only the words of that letter to Cloudflare. Never your photos or your voice. Nothing is stored there.")
         Entry("Let others help if that fails", switch = prefs.helpers, ink = NIGHT_INK, enabled = prefs.online) { V2Store.update(context) { it.copy(helpers = !it.helpers) } }
         Say("The same words may then go to Groq, or to a model through OpenRouter.")
         Box(Modifier.height((40 + st.foot).dp))

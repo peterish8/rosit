@@ -21,6 +21,13 @@ class ChatTest {
         assertEquals((8 downTo 1).toList(), page(1..5).mergeChat(page(4..8)).map { it.getInt("seq") })
     }
 
+    @Test fun aReactionToAnOldPhotoLeavesNoGap() {
+        fun row(seq: Int, text: String) = JSONObject().put("seq", seq).put("text", text)
+        val shown = listOf(row(40, "a"), row(39, "b"))
+        assertEquals("Not on screen: nothing changes", shown, shown.renewed(listOf(row(3, "old"))))
+        assertEquals(listOf("a", "new"), shown.renewed(listOf(row(39, "new"))).map { it.getString("text") })
+    }
+
     @Test fun editsChangeOnlyTheSharedFields() {
         val m = MemoryRecord("memory", "day", "words", 1, 2, 3, false, null,
             assets = listOf(AssetRecord("photo", "image/jpeg", 1, "old")))

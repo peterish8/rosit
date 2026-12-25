@@ -3,6 +3,7 @@ package com.peterish8.rosit.features.sharing
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.*
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.v2.*
@@ -21,8 +22,10 @@ class ChatScreenTest : Screens() {
     private var issue by mutableStateOf<String?>(null)
     private var connecting by mutableStateOf(false)
     private var pane by mutableStateOf("thread")
+    private var busy by mutableStateOf(false)
     private var said = ""
     private var picked = false
+    private var lake by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     private var momentUp: @Composable () -> Unit = {}
 
     private fun line(seq: Int, mine: Boolean, text: String) = JSONObject().put("seq", seq).put("mine", mine).put("text", text)
@@ -40,18 +43,21 @@ class ChatScreenTest : Screens() {
         st = Stage(a, c).apply { clock = { hour } }
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            CompositionLocalProvider(LocalShared provides { chat, back ->
+            CompositionLocalProvider(LocalChatSky provides { st.chatSky = it }, LocalShared provides { chat, back ->
                 SideEffect { chat(true) }
+                var sky by remember { mutableStateOf<Int?>(null) }
+                val show = LocalChatSky.current
                 var draft by remember { mutableStateOf("") }
                 ChatPanes(pane) { shown ->
-                    if (shown == "thread") ChatThread("Our trips", rows, emptyList(), !connecting && issue == null, connecting, issue, false, false,
-                        draft, rememberLazyListState(), back, {}, {}, { draft = it }, { picked = true }, { said = draft }, {}) {
-                        CardLabel("At the lake", 1700000000000L, 2, 1)
+                    if (shown == "thread") ChatThread("Our trips", rows, emptyList(), !connecting && issue == null, connecting, issue, false, busy,
+                        draft, rememberLazyListState(), back, {}, {}, { draft = it }, { picked = true }, { said = draft }, {}, sky = sky, setSky = { sky = it; show(it) }) {
+                        CardLabel("At the lake", 1700000000000L, 2, 1, lake)
                     } else if (shown == "moment") momentUp() else Text("Inside the memory")
                 }
             }) { Rosit(st, V2Prefs(), RositPreferences(), still, frames = false) }
         }
         wait { a.library.memories.isNotEmpty() }
+        lake = a.library.memories.flatMap { it.photos }.firstOrNull()?.let { android.graphics.BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
         go("shared"); run(4.0)
     }
 
@@ -60,10 +66,17 @@ class ChatScreenTest : Screens() {
         talking(18.1f)
         assertEquals("The page has cleared for the sky", 1f, st.m["chat"], .02f)
         shot("chat-evening")
-        rule.onNodeWithText("Send").assertIsNotEnabled()
+        rule.onNodeWithText("Send").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Chat options").performClick(); run(.5)
+        shot("chat-menu")
+        rule.onNodeWithText("Night").performClick(); run(8.0)
+        assertEquals(4, st.chatSky)
+        shot("chat-sky-night")
+        st.chatSky = null; run(8.0)
         rule.onNodeWithContentDescription("Share a memory").performClick()
         check(picked)
         rule.onNode(hasSetTextAction()).performTextInput("Me too"); run(.2)
+        busy = true; run(.3); rule.onNode(hasSetTextAction()).assertIsFocused(); busy = false; run(.3)
         rule.onNodeWithText("Send").performClick()
         assertEquals("Me too", said)
         pane = "lake"; run(.15); shot("chat-going-in"); run(1.0); shot("chat-inside")
@@ -86,7 +99,7 @@ class ChatScreenTest : Screens() {
         rows = talk
         talking(18.1f, still = true)
         assertEquals("Reduced motion arrives at once", 1f, st.m["chat"], 0f)
-        rule.onNodeWithText("Send").assertIsDisplayed(); rule.onNodeWithContentDescription("Share a memory").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Share a memory").assertIsDisplayed()
         shot("chat-large-still")
     }
 
@@ -102,6 +115,12 @@ class ChatScreenTest : Screens() {
         image.eraseColor(android.graphics.Color.rgb(40, 110, 130))
         file.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
         return file
+    }
+
+    @Test fun aLargePhotoMakesASmallCover() {
+        val bytes = cover(picture())
+        val made = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        assert(maxOf(made.width, made.height) <= 440 && bytes.size < 256000)
     }
 
     @Test fun aNewMomentIsDrawnOnAndSent() {

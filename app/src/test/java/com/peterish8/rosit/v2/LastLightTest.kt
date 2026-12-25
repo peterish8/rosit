@@ -25,6 +25,13 @@ class LastLightTest {
         assertEquals("We had chai near the station. It rained. We waited.", plainLetter(said, 2).body)
         assertEquals("", plainLetter("", 2).body)
     }
+    @Test fun aRestyleSaysWhenItFailsInsteadOfPassingOffTheOldWords() { kotlinx.coroutines.runBlocking {
+        val said="um we had chai near the station and then it rained, so we waited"
+        val written=LetterWriter { _,_ -> Letter("Chai","We had chai.") }
+        assertEquals("We had chai.", LetterWriters.restyle(said, 2, written).body)
+        val down=LetterWriter { _,_ -> throw CloudProblem("wait") }
+        assertEquals("wait", runCatching { LetterWriters.restyle(said, 2, down) }.exceptionOrNull()?.message)
+    } }
     @Test fun lightFollowsTheHour() {
         assertEquals(1f,lightAt(23f,500f,52f).night)
         assertEquals(0f,lightAt(8f,500f,52f).night)

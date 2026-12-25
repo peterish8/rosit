@@ -45,7 +45,7 @@ function fetches(...replies: (Response | Error | "hang")[]) {
 }
 const hosts = (post: ReturnType<typeof fetches>) => post.mock.calls.map(c => new URL(c[0]).host);
 
-const base = { requestId: "00000000-0000-4000-8000-000000000000", voice: 0, words: "I arrived." };
+const base = { requestId: "00000000-0000-4000-8000-000000000000", voice: 1, words: "I arrived." };
 const write = (env: Env, flags: object = { allowGroq: true, allowRouter: true }) =>
   send("letter", JSON.stringify({ ...base, ...flags }), env, "application/json");
 const hear = (env: Env) => send("transcribe", wave(), env);
