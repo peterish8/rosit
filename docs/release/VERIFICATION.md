@@ -3,6 +3,16 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.2.4 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51781207278), source `8404374`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.4) are those same files, version 2.2.4 (29), original production key. GitHub's checksums of the draft matched the checked files before it was made public:
+  - `rosit.apk`, any phone: `a3461b0b942ded1b48da068d87a8f5fe330593a5dbce23fa5dd755bff2c68d14`
+  - `rosit-arm64-v8a.apk`: `5cb403bc6aee1e333d61ddecf981677a3f992a8f57eb5c6a109680776ebc7ced`
+  - `rosit-armeabi-v7a.apk`: `03f7bf5ad08c421cb463851399adeb9de3e6683d5c0bca63d63fe16a88c057df`
+- Release tests, release lint and production signing passed in that build. Each APK holds only the processor libraries it should.
+- Convex production and the letters Worker were deployed before the release. The media Worker did not change. Both servers answered a signed-out request as they should.
+- Not verified: the signed upgrade over 2.2.3. The owner chose to publish without it, and the release notes say so. It has no database change. Also not verified: a physical phone, a real camera or microphone, Google sign-in on a release build, online restyling, two real accounts, private media, the photo widget, reconnection, and server usage.
+
 ## 2.2.3 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51370006355), source `3126a2f`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.3) are those same files, version 2.2.3 (28), original production key. GitHub's checksums of the public files match:
