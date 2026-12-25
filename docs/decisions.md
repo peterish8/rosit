@@ -5,7 +5,7 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 ## 2026-12-25
 
 ### A pull request tests the debug build and builds the release beside it
-**Decided:** `android.yml` runs two jobs side by side. On a pull request, one runs the debug tests and uploads a test APK, the other runs release lint and builds the release, without the release tests and the "vital" lint. Pushes to `main` run both. Pull request builds are never given the release key.
+**Decided:** `android.yml` runs two jobs side by side. On a pull request, one runs the debug tests and uploads a test APK, the other runs release lint and builds the release, without the release tests and the "vital" lint. A push to `main` that the workflow is not set to skip runs both. Pull request builds are never given the release key.
 **Why:** a code change took 7 to 12 minutes to check; the two jobs took about 6 minutes 20 seconds. The release tests still run on `main` and in the release workflow.
 **Changes if:** something passes a pull request and then fails only in the release tests more than rarely.
 
