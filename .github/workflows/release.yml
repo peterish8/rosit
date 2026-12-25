@@ -14,12 +14,16 @@ permissions:
 concurrency:
   group: android-release
   cancel-in-progress: false
+  # Without this a third run replaces the one already waiting, and that release is silently never built.
+  queue: max
 
 jobs:
   release:
     name: Build production APK
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # A hung run holds the queue. Releases take about 8 minutes.
+    timeout-minutes: 45
     steps:
       - name: Check out the selected revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
