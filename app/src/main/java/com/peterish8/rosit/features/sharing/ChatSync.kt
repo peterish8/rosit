@@ -100,10 +100,10 @@ internal class ChatSync(private val context: Context, private val uid: String) {
         val key = "link:$bucket:$local"
         val link = dao.get(uid, key)?.let { JSONObject(it.payload) }
             ?: JSONObject().put("bucket", bucket).put("local", local).put("link", operation())
-        if (!link.optBoolean("stop")) {
-            store(key, link.put("post", true))
-            ChatUpdates.changed()
-        }
+        // Choosing it again takes back a stop that has not been sent yet.
+        link.remove("stop")
+        store(key, link.put("post", true))
+        ChatUpdates.changed()
     }
 
     suspend fun unshare(bucket: String, link: String) = ChatUpdates.lock.withLock {
@@ -117,6 +117,7 @@ internal class ChatSync(private val context: Context, private val uid: String) {
     }
 
     suspend fun forget(bucket: String) {
+        MomentWidget.drop(context, bucket)
         for (prefix in listOf("out:$bucket:", "link:$bucket:", "chat:$bucket")) {
             dao.prefix(uid, prefix).forEach { dao.remove(uid, it.cacheKey) }
         }

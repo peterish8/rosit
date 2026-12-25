@@ -111,7 +111,8 @@ internal fun NewMoment(file: File, sending: Boolean, issue: String?, close: () -
                         val scope = rememberCoroutineScope()
                         RositPrimaryButton(if (sending) "Sending…" else "Send", {
                             val drawn = lines.toList()
-                            scope.launch { send(withContext(Dispatchers.Default) { flatten(image, drawn) }, caption) }
+                            val words = caption
+                            scope.launch { send(withContext(Dispatchers.Default) { flatten(image, drawn) }, words) }
                         }, enabled = !sending)
                     }
                 }

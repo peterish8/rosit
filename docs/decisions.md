@@ -190,12 +190,12 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Changes if:** each bucket needs its own password, or the owner wants the feature public again.
 
 ### A shared memory in chat stays its owner's, and stays live
-**Decided:** a memory is shared into a bucket's chat only after its owner confirms. Later edits sync while Rosit is open, unlocked, signed in and connected. Only the owner can change or stop it. Leaving a bucket does not take back what was already shared there, and the leave dialog says so. Messages load five at a time.
+**Decided:** a memory is shared into a bucket's chat only after its owner confirms. Later edits sync while Rosit is open, unlocked, signed in and connected. Only the owner can change or stop it. Leaving a bucket does not take back what was already shared there, and the leave dialog says so. The chat opens with five messages; earlier ones load up to thirty at a time.
 **Why:** the owner asked for a private invitation, live updates when either person edits, and Convex use as low as possible. No background worker opens the library.
 **Changes if:** edits must reach the other phone while Rosit is closed, or files over 20 MiB must be shared.
 
 ### A friend's photo may show outside the lock
-**Decided:** the moments widget shows the newest photo a friend sent without unlocking Rosit. Placing that widget is the choice; it never reads the library. Signing out or losing access empties it. No push service and no long-lived key were added.
+**Decided:** the moments widget shows the newest photo a friend sent (among the last 120 photos in that chat) without unlocking Rosit. Placing that widget is the choice; it never reads the library. Signing out or losing access empties it. No push service and no long-lived key were added.
 **Why:** the owner asked for photos that appear on the home screen. Push messaging needs a new outside service.
 **Changes if:** photos must arrive within seconds, or after the sign-in has expired.
 

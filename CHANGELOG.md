@@ -6,7 +6,7 @@ Notable changes to Rosit are recorded here. The app reads release notes from Git
 
 - Settings now keeps Faster screens and Small touches together under Screen and touch.
 - Small touches gives clearer feedback when photos settle. Try vibration lets you check it in Settings. Your phone's touch settings still apply.
-- More for people who share: words, memories and photos, and a second home-screen widget for photos.
+- A second home-screen widget, for photos.
 
 ## 2.2.3 (28)
 

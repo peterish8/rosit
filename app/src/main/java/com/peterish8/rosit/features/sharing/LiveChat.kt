@@ -76,6 +76,10 @@ internal fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 internal fun List<JSONObject>.mergeChat(other: List<JSONObject>) =
     (other + this).distinctBy { it.getLong("seq") }.sortedByDescending { it.getLong("seq") }
 
+/** A fresh newest page, followed by the earlier photos already loaded. */
+private fun List<JSONObject>.keepingEarlier(shown: List<JSONObject>) =
+    this + shown.filter { old -> old.getLong("seq") < (lastOrNull()?.getLong("seq") ?: 0L) }
+
 @Composable
 internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Unit, shut: () -> Unit) {
     val app = LocalContext.current.applicationContext
@@ -125,7 +129,8 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     val links by remember { sync.dao.watch(uid, "link:$bucket:") }.collectAsState(initial = emptyList())
     val errors by ChatUpdates.errors.collectAsState()
     val sendingMemory = links.any { JSONObject(it.payload).let { p -> p.optBoolean("post") || p.optBoolean("stop") || p.has("op") } }
-    BackHandler { if (taken != null) taken = null else if (picking) picking = false else if (selected != null) selected = null else if (history) history = false else back() }
+    fun drop() { if (!loading) { taken?.let { File(it).delete() }; taken = null } }
+    BackHandler { if (taken != null) drop() else if (picking) picking = false else if (selected != null) selected = null else if (history) history = false else back() }
     LifecycleStartEffect(Unit) {
         started = true
         onStopOrDispose { started = false; ready = false; media.evictAll() }
@@ -198,8 +203,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     LaunchedEffect(history, rows) {
         if (!history || !ready) return@LaunchedEffect
         try {
-            val head = older()
-            moments = head + moments.filter { old -> old.getLong("seq") < (head.lastOrNull()?.getLong("seq") ?: 0L) }
+            moments = older().keepingEarlier(moments)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { problem = sharedErrorMessage((e as? SharedRequestException)?.reason ?: "service") }
     }
@@ -207,7 +211,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
         api.mutation(path, JSONObject().put("bucketId", bucket).put("seq", message.getLong("seq")).apply { if (emoji != null) put("emoji", emoji) })
         // The live window holds the newest thirty; anything older is fetched again here.
         rows = rows.mergeChat(page(message.getLong("seq") + 1, message.getLong("seq") - 1))
-        if (history) moments = older()
+        if (history) moments = older().keepingEarlier(moments)
     }
     val moment: @Composable (JSONObject) -> Unit = { message ->
         Moment(message, service, media, { change("chat:react", message, it) }, { change("chat:removePhoto", message) })
@@ -217,7 +221,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     ChatPanes(pane) { shown ->
         when (shown) {
             TAKEN -> taken?.let { path ->
-                NewMoment(File(path), loading, sendIssue, { taken = null }) { bytes, caption ->
+                NewMoment(File(path), loading, sendIssue, { drop() }) { bytes, caption ->
                     // ponytail: not queued like messages; the page stays with Retry until the server has it.
                     if (!loading) { loading = true; sendIssue = null; scope.launch {
                         try {

@@ -18,6 +18,8 @@ The release shrinker also found JNA's optional desktop AWT references, which do 
 
 **3. A tap on Share could be lost** when an older edit was still unanswered. *Fix:* only a send that carried the post clears it.
 
+**4. The widget could keep a photo it should have lost.** A download that finished after sign-out wrote the photo back, and leaving a bucket waited for the next 15-minute check. *Fix:* `MomentWidget.keep` checks who it is for before writing, and `ChatSync.forget` empties it at once. *Rule:* after a slow call, check again that the answer is still wanted before storing it.
+
 ## 2026-12-23: an invisible button in the way (2.2.3)
 
 **1. A touch in the middle of the voice waves did nothing.** Dragging worked, and so did a touch near the left end.

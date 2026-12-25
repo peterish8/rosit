@@ -138,6 +138,8 @@ test("moments: own photos only, one reaction each, removal sticks, members see h
   await react("🔥");
   expect((await first.query(api.chat.moments, { bucketId }))[0].reactions).toEqual([]);
   await expect(react("x")).rejects.toThrow("Invalid");
+  const words = await first.mutation(api.chat.send, { bucketId, operationId: "words-only-operation", text: "hi" });
+  await expect(second.mutation(api.chat.react, { bucketId, seq: words, emoji: "❤️" })).rejects.toThrow("Invalid");
   await expect(second.mutation(api.chat.removePhoto, { bucketId, seq: 1 })).rejects.toThrow("Access denied");
   await first.mutation(api.chat.removePhoto, { bucketId, seq: 1 });
   expect(await second.query(api.media.authorize, { mediaId: photo, operation: "read" })).toBeNull();
