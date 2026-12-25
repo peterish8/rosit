@@ -4,6 +4,10 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-25: a pull request's release checks sometimes started from nothing
+
+**The same release job took under a minute to build, or over five.** *Cause:* the matrix held the Gradle task list, and on a pull request that list differed from `main`'s. `setup-gradle` puts the matrix in its cache key, so pull requests asked for an entry `main` never saved and got whichever `main` job had saved last. *Fix:* the matrix is the same on both, and the task list is chosen in the step. *Rule:* nothing that differs by event goes in a matrix that names a cache.
+
 ## 2026-12-25: two flaky tests stopped release builds
 
 **1. The test process aborted with `JniConstants: Class not found: java/nio/FloatBuffer`** (exit 134), several times in one day on GitHub. *Cause:* the likely one, reported by another project: two threads making Android's first java.nio native call at once. *Fix:* `WarmedNativeRuntimeLoader` in the test sources makes that call once on one thread. Whether it ends the aborts is not proven yet.
