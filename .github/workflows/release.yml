@@ -124,7 +124,9 @@ jobs:
           SHARED_WORKER_URL: ${{ vars.SHARED_WORKER_URL }}
         run: |
           # Two runs, so packaging starts with the memory the tests used given back.
-          for tasks in "lintRelease testReleaseUnitTest" "assembleRelease"; do
+          # The second run skips lintVital: it is the fatal-only part of the lintRelease the first run just passed,
+          # on the same sources, and a failure there stops this script before anything is packaged.
+          for tasks in "lintRelease testReleaseUnitTest" "assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease"; do
             bash ./gradlew --no-daemon $tasks \
               -PappVersionName='${{ steps.version.outputs.version }}' \
               -PappVersionCode='${{ steps.version.outputs.code }}' \
