@@ -2,6 +2,13 @@
 
 Choices someone could undo by accident, with the reason. Newest first. Replace a decision by adding a new one that names it.
 
+## 2026-12-25: release caching
+
+### A release reads the build cache and never writes it
+**Decided:** the release workflow sets `cache-read-only`. Only the checks that run on `main` save Gradle entries.
+**Why:** each release run saved 0.7 GB or more of a 10 GB allowance, which pushed out what pull requests start from. A release builds with a new version number, so what it saved was of little use to anyone else.
+**Changes if:** releases come to need dependencies that the checks on `main` never download, and fetching them takes long enough to matter.
+
 ## 2026-12-25
 
 ### The private page opens on a five-second hold, and its bar button is opt-in
