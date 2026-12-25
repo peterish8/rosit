@@ -28,10 +28,13 @@ jobs:
         include:
           - variant: debug
             name: Debug unit and screen tests
-            tasks: testDebugUnitTest
+            tasks: testDebugUnitTest assembleDebug
           - variant: release
             name: Release lint, tests and assembly
-            tasks: lintRelease testReleaseUnitTest assembleRelease
+            # A pull request runs the tests once, in the other job. Main runs them on the release build too.
+            tasks: >-
+              lintRelease assembleRelease
+              ${{ github.event_name == 'pull_request' && '-x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease' || 'testReleaseUnitTest' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -53,7 +56,19 @@ jobs:
           key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
       - name: Build and test
-        run: bash ./gradlew --no-daemon --continue ${{ matrix.tasks }}
+        # The configuration cache also lets tasks in the one app module run at the same time.
+        run: >-
+          bash ./gradlew --no-daemon --continue --build-cache --configuration-cache
+          "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
+          ${{ matrix.tasks }}
+
+      - name: Upload the test app to try on a phone
+        if: matrix.variant == 'debug'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rosit-test-apk-${{ github.sha }}
+          if-no-files-found: error
+          path: app/build/outputs/apk/debug/*.apk
 
       - name: Upload reports, screen pictures and the unsigned APK
         if: always()
