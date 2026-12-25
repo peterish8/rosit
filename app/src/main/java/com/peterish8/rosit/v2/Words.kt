@@ -172,3 +172,5 @@ private val PLACES = listOf(
 
 /** A name to offer when nothing fits. It is only an offer: nothing is created until the memory is kept. */
 fun newBucketName(labels: List<String>): String? = PLACES.firstOrNull { (_, seen) -> labels.any { it in seen } }?.first
+
+private const val ciTimingProbe = 1
