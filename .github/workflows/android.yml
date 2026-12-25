@@ -22,19 +22,16 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     # The two halves compile different variants, so running them side by side builds nothing twice.
+    # The matrix must read the same on a pull request and on main. setup-gradle builds its cache key from it,
+    # and a value that differed by event left pull requests restoring the debug job's cache for the release job.
     strategy:
       fail-fast: false
       matrix:
         include:
           - variant: debug
             name: Debug unit and screen tests
-            tasks: testDebugUnitTest assembleDebug
           - variant: release
             name: Release lint, tests and assembly
-            # A pull request runs the tests once, in the other job. Main runs them on the release build too.
-            tasks: >-
-              lintRelease assembleRelease
-              ${{ github.event_name == 'pull_request' && '-x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease' || 'testReleaseUnitTest' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -56,11 +53,17 @@ jobs:
           key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
 
       - name: Build and test
+        env:
+          # A pull request runs the tests once, in the debug job. Main runs them on the release build too.
+          TASKS: >-
+            ${{ matrix.variant == 'debug' && 'testDebugUnitTest assembleDebug'
+            || github.event_name == 'pull_request' && 'lintRelease assembleRelease -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease'
+            || 'lintRelease assembleRelease testReleaseUnitTest' }}
         # The configuration cache also lets tasks in the one app module run at the same time.
         run: >-
           bash ./gradlew --no-daemon --continue --build-cache --configuration-cache
           "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
-          ${{ matrix.tasks }}
+          $TASKS
 
       - name: Upload the test app to try on a phone
         if: matrix.variant == 'debug'
