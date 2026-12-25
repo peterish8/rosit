@@ -1,0 +1,146 @@
+package com.peterish8.rosit.features.sharing
+
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import com.peterish8.rosit.data.RositPreferences
+import com.peterish8.rosit.v2.*
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
+class ChatScreenTest : Screens() {
+    private var rows by mutableStateOf(emptyList<JSONObject>())
+    private var issue by mutableStateOf<String?>(null)
+    private var connecting by mutableStateOf(false)
+    private var pane by mutableStateOf("thread")
+    private var said = ""
+    private var picked = false
+    private var momentUp: @Composable () -> Unit = {}
+
+    private fun line(seq: Int, mine: Boolean, text: String) = JSONObject().put("seq", seq).put("mine", mine).put("text", text)
+    private val talk = listOf(
+        line(4, false, "I can still hear those birds."),
+        JSONObject().put("seq", 3).put("mine", true).put("card", "lake"),
+        line(2, true, "I kept it. Look."),
+        line(1, false, "Remember this day?"),
+    )
+
+    /** The real stage and sky, with a made-up conversation where the server's would be. */
+    private fun talking(hour: Float, still: Boolean = false) {
+        hardwarePictures = false
+        val a = AppModel(app, androidx.lifecycle.SavedStateHandle()); val c = CreateModel(app, androidx.lifecycle.SavedStateHandle())
+        st = Stage(a, c).apply { clock = { hour } }
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalShared provides { chat, back ->
+                SideEffect { chat(true) }
+                var draft by remember { mutableStateOf("") }
+                ChatPanes(pane) { shown ->
+                    if (shown == "thread") ChatThread("Our trips", rows, emptyList(), !connecting && issue == null, connecting, issue, false, false,
+                        draft, rememberLazyListState(), back, {}, {}, { draft = it }, { picked = true }, { said = draft }, {}) {
+                        CardLabel("At the lake", 1700000000000L, 2, 1)
+                    } else if (shown == "moment") momentUp() else Text("Inside the memory")
+                }
+            }) { Rosit(st, V2Prefs(), RositPreferences(), still, frames = false) }
+        }
+        wait { a.library.memories.isNotEmpty() }
+        go("shared"); run(4.0)
+    }
+
+    @Test fun conversation() {
+        rows = talk
+        talking(18.1f)
+        assertEquals("The page has cleared for the sky", 1f, st.m["chat"], .02f)
+        shot("chat-evening")
+        rule.onNodeWithText("Send").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Share a memory").performClick()
+        check(picked)
+        rule.onNode(hasSetTextAction()).performTextInput("Me too"); run(.2)
+        rule.onNodeWithText("Send").performClick()
+        assertEquals("Me too", said)
+        pane = "lake"; run(.15); shot("chat-going-in"); run(1.0); shot("chat-inside")
+    }
+
+    @Test fun noonAndNight() { rows = talk; talking(12.5f); shot("chat-noon"); st.clock = { 23f }; run(8.0); shot("chat-night") }
+
+    @Test fun emptyWaitingAndFailed() {
+        connecting = true
+        talking(7f)
+        rule.onNodeWithText("Connecting…").assertExists(); shot("chat-connecting")
+        connecting = false; run(1.0)
+        rule.onNodeWithText("Send a few words or tap + to share a memory.").assertExists(); shot("chat-empty")
+        issue = sharedErrorMessage("network"); run(1.0)
+        rule.onNodeWithText("Retry").assertExists(); shot("chat-failed")
+    }
+
+    @Test fun largeTextAndReducedMotion() {
+        RuntimeEnvironment.setFontScale(2f)
+        rows = talk
+        talking(18.1f, still = true)
+        assertEquals("Reduced motion arrives at once", 1f, st.m["chat"], 0f)
+        rule.onNodeWithText("Send").assertIsDisplayed(); rule.onNodeWithContentDescription("Share a memory").assertIsDisplayed()
+        shot("chat-large-still")
+    }
+
+    @Test fun leavingGivesTheSheetBack() {
+        talking(18.1f)
+        go("home"); run(3.0)
+        assertEquals(0f, st.m["chat"], .02f)
+    }
+
+    private fun picture(): java.io.File {
+        val file = java.io.File(app.cacheDir, "moment.jpg")
+        val image = android.graphics.Bitmap.createBitmap(900, 1200, android.graphics.Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.rgb(40, 110, 130))
+        file.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        return file
+    }
+
+    @Test fun aNewMomentIsDrawnOnAndSent() {
+        var sent: Pair<ByteArray, String>? = null
+        val file = picture()
+        momentUp = { NewMoment(file, false, null, {}) { bytes, words -> sent = bytes to words } }
+        pane = "moment"
+        talking(18.1f)
+        wait { rule.onAllNodesWithContentDescription("Your photo. Draw on it with a finger.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("Your photo. Draw on it with a finger.").performTouchInput { swipeRight() }
+        run(.3)
+        rule.onNodeWithText("Undo drawing").assertIsEnabled()
+        rule.onNode(hasSetTextAction()).performTextInput("Look at this"); run(.3)
+        shot("moment-new")
+        rule.onNodeWithText("Send").performClick()
+        wait { sent != null }
+        assertEquals("Look at this", sent!!.second)
+        val kept = android.graphics.BitmapFactory.decodeByteArray(sent!!.first, 0, sent!!.first.size)
+        assertEquals(900, kept.width)
+    }
+
+    @Test fun momentsSwipeThroughAndTakeReactions() {
+        val bytes = picture().readBytes()
+        val service = SharedService(object : SharedTransport {
+            override suspend fun query(path: String, args: JSONObject): Any = JSONObject()
+            override suspend fun mutation(path: String, args: JSONObject): Any = JSONObject()
+            override suspend fun download(mediaId: String) = bytes
+        })
+        var reacted = ""
+        val one = JSONObject().put("seq", 2).put("mine", false).put("moment", true).put("photo", "a").put("text", "Morning")
+            .put("reactions", org.json.JSONArray().put(JSONObject().put("emoji", "❤️").put("mine", true)))
+        val cache = SessionMedia()
+        momentUp = { Moments(listOf(one), {}, {}) { Moment(it, service, cache, { e -> reacted = e }, {}) } }
+        pane = "moment"
+        talking(18.1f)
+        wait { rule.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty() }
+        shot("moment-history")
+        rule.onNodeWithText("React").performClick(); run(.3)
+        rule.onNodeWithText("🔥").performClick()
+        assertEquals("🔥", reacted)
+    }
+}

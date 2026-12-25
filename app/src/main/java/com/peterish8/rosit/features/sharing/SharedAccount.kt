@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import androidx.credentials.GetCredentialRequest
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import androidx.credentials.exceptions.GetCredentialException
@@ -20,21 +21,25 @@ class SharedAccount(context: Context) {
 
     val currentUser: SharedGoogleUser? get() = store.user()
 
-    suspend fun signIn(activity: Context, expectedUid: String? = null) {
+    suspend fun signIn(activity: Context, expectedUid: String? = null, chooser: Boolean = false) {
         val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
         check(clientId.endsWith(".apps.googleusercontent.com")) { "Google sign-in is not configured for this build." }
-        val option = GetSignInWithGoogleOption.Builder(clientId).build()
+        // Only show a second picker after an explicit tap. A cancellation may be intentional.
+        val option = if (chooser) GetGoogleIdOption.Builder()
+            .setServerClientId(clientId).setFilterByAuthorizedAccounts(false)
+            .setAutoSelectEnabled(false).build()
+        else GetSignInWithGoogleOption.Builder(clientId).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = try {
             CredentialManager.create(activity).getCredential(activity, request).credential
         } catch (_: GetCredentialCancellationException) {
-            throw SharedRequestException("google_cancelled")
+            throw SharedRequestException(if (chooser) "google_picker" else "google_cancelled")
         } catch (_: GetCredentialProviderConfigurationException) {
             throw SharedRequestException("google_provider")
         } catch (_: NoCredentialException) {
             throw SharedRequestException("google_no_credential")
         } catch (failure: GetCredentialException) {
-            throw SharedRequestException("google_sign_in")
+            throw SharedRequestException(if (chooser) "google_picker" else "google_sign_in")
         }
         require(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
             "Unsupported sign-in credential"
@@ -42,6 +47,7 @@ class SharedAccount(context: Context) {
         try {
             store.save(GoogleIdTokenCredential.createFrom(credential.data).idToken, expectedUid)
             if (store.user() == null) throw SharedRequestException("google_session")
+            ChatUpdates.changed()
         } catch (failure: SharedRequestException) {
             throw failure
         } catch (_: Exception) {
@@ -54,6 +60,8 @@ class SharedAccount(context: Context) {
 
     suspend fun signOut(context: Context) {
         store.clear()
+        MomentWidget.clear(appContext)
+        ChatUpdates.changed()
         CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
     }
 }

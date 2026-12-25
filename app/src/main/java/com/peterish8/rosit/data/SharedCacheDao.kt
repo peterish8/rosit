@@ -12,6 +12,12 @@ data class SharedCacheEntity(val uid: String, val cacheKey: String, val payload:
 
 @Dao
 interface SharedCacheDao {
+    @Query("SELECT * FROM shared_cache WHERE uid = :uid AND substr(cacheKey,1,length(:prefix)) = :prefix ORDER BY updatedAt, rowid")
+    suspend fun prefix(uid: String, prefix: String): List<SharedCacheEntity>
+
+    @Query("SELECT * FROM shared_cache WHERE uid = :uid AND substr(cacheKey,1,length(:prefix)) = :prefix ORDER BY updatedAt, rowid")
+    fun watch(uid: String, prefix: String): kotlinx.coroutines.flow.Flow<List<SharedCacheEntity>>
+
     @Query("SELECT * FROM shared_cache WHERE uid = :uid AND cacheKey = :key LIMIT 1")
     suspend fun get(uid: String, key: String): SharedCacheEntity?
 

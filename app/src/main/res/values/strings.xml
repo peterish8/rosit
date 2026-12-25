@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">rosit</string>
+    <string name="moment_widget_about">Your newest photo from a friend. It shows on the home screen without unlocking Rosit.</string>
+    <string name="moment_widget_empty">Open Rosit to see photos here.</string>
+    <string name="moment_widget_photo">Your newest photo from a friend</string>
     <string name="widget_about">The sky at this hour, and a way to talk. It never shows your memories.</string>
     <string name="widget_open">Open Rosit</string>
     <string name="widget_words">How was today?</string>

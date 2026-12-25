@@ -4,6 +4,20 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-25: release checks on a busy machine
+
+The Android build daemon ran out of native memory while other builds were still running. Stop only confirmed leftover processes, run one build at a time, and use the independent CI results; an interrupted run is not a passing check.
+
+The release shrinker also found JNA's optional desktop AWT references, which do not exist on Android. Suppress only those desktop types and test the minified client on a device; debug tests alone cannot verify release shrinking.
+
+## 2026-12-25: chat, found in review before release
+
+**1. A second sky was drawn behind the chat.** *Cause:* the shared page covered the stage, so a new `World` was added on top instead of telling the stage about the new state. *Fix:* `Stage.chatting` moves the sheet and the light; the page over it clears. *Rule:* a new screen is a state of the one stage.
+
+**2. "Already unshared" looked like "no access".** A second phone of the owner editing a stopped memory would have dropped every queued message of that bucket. *Fix:* its own server answer, `Memory no longer shared`. *Rule:* do not reuse an access error for a missing item when the client deletes things on it.
+
+**3. A tap on Share could be lost** when an older edit was still unanswered. *Fix:* only a send that carried the post clears it.
+
 ## 2026-12-23: an invisible button in the way (2.2.3)
 
 **1. A touch in the middle of the voice waves did nothing.** Dragging worked, and so did a touch near the left end.

@@ -14,6 +14,7 @@ object Icon {
         .addPath(addPathNodes(path), fill = if (fill) SolidColor(Color.White) else null, stroke = SolidColor(Color.White),
             strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round).build()
 
+    val Chat by lazy { line("Chat", "M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-6l-6 3v-4a4 4 0 0 1-2-3V8a4 4 0 0 1 4-4z M8 10h8 M8 13h5") }
     val Share by lazy { line("Share", "M12 14.500V4M7.500 8 12 3.800 16.500 8M5.500 12.500V18a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-5.500") }
     val Photo by lazy { line("Photo", "M6.5 5.0h11.0a3.0 3.0 0 0 1 3.0 3.0v8.0a3.0 3.0 0 0 1 -3.0 3.0h-11.0a3.0 3.0 0 0 1 -3.0 -3.0v-8.0a3.0 3.0 0 0 1 3.0 -3.0z M7.4 10.0a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z M4.500 17l5-4.500 3.500 3 2.500-2 4.500 3.500") }
     val Phone by lazy { line("Phone", "M7.300 4.500h2.200l1.400 4-2 1.500a11 11 0 0 0 5.100 5.100l1.500-2 4 1.400v2.200a2.300 2.300 0 0 1-2.500 2.300A14.500 14.500 0 0 1 5 7a2.300 2.300 0 0 1 2.300-2.500z") }

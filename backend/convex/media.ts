@@ -8,7 +8,7 @@ const dailyCount = 100;
 const dailyBytes = 512 * 1024 * 1024;
 
 export const prepare = mutation({
-  args: { bucketId: v.id("buckets"), mimeType: v.string(), size: v.number(), sha256: v.string(), operationId: v.string() },
+  args: { chat: v.optional(v.boolean()), bucketId: v.id("buckets"), mimeType: v.string(), size: v.number(), sha256: v.string(), operationId: v.string() },
   returns: v.id("mediaUploads"),
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
@@ -17,10 +17,10 @@ export const prepare = mutation({
     const subject = identity.tokenIdentifier;
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", args.bucketId).eq("subject", subject)).unique();
     if (!member) throw new ConvexError("Access denied");
-    if (!allowed.has(args.mimeType) || !Number.isSafeInteger(args.size) || args.size < 1 || args.size > maxSize || !/^[a-f0-9]{64}$/.test(args.sha256) || !/^[A-Za-z0-9_-]{16,128}$/.test(args.operationId)) throw new ConvexError("Invalid media");
+    if ((!allowed.has(args.mimeType) && !(args.chat && ["audio/wav", "audio/flac", "image/heif", "image/gif"].includes(args.mimeType))) || !Number.isSafeInteger(args.size) || args.size < 1 || args.size > maxSize || !/^[a-f0-9]{64}$/.test(args.sha256) || !/^[A-Za-z0-9_-]{16,128}$/.test(args.operationId)) throw new ConvexError("Invalid media");
     const old = await ctx.db.query("mediaUploads").withIndex("by_author_operation", q => q.eq("author", subject).eq("operationId", args.operationId)).unique();
     if (old) {
-      if (old.bucketId !== args.bucketId || old.mimeType !== args.mimeType || old.size !== args.size || old.sha256 !== args.sha256) throw new ConvexError("Operation ID conflict");
+      if (old.chat !== args.chat || old.bucketId !== args.bucketId || old.mimeType !== args.mimeType || old.size !== args.size || old.sha256 !== args.sha256) throw new ConvexError("Operation ID conflict");
       if (old.retiredAt !== undefined) throw new ConvexError("Upload expired; choose the file again");
       return old._id;
     }
@@ -44,7 +44,7 @@ export const authorize = query({
     const media = await ctx.db.get(mediaId);
     if (!media || media.retiredAt !== undefined) return null;
     const member = await ctx.db.query("members").withIndex("by_bucket_subject", q => q.eq("bucketId", media.bucketId).eq("subject", identity.tokenIdentifier)).unique();
-    if (!member || (operation === "write" && media.author !== identity.tokenIdentifier) || (operation === "read" && !media.completed)) return null;
+    if (!member || (operation === "write" && media.author !== identity.tokenIdentifier) || (operation === "read" && (!media.completed || (media.chat && !media.attached)))) return null;
     return { mimeType: media.mimeType, size: media.size, sha256: media.sha256, completed: media.completed === true };
   },
 });

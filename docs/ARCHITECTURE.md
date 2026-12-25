@@ -91,6 +91,18 @@ Books and memories are read and searched under separate names, so neither can ap
 3. Every shared function calls `requirePass`, then checks membership. The app hides the feature; the server protects it.
 4. `SharedUploadQueue.kt` uploads in the background. `SharedBackend.kt` turns server answers into plain messages.
 
+### Chat and live memories
+
+A shared bucket has one private conversation. There is no directory of people: joining still takes a one-use invitation.
+
+- `backend/convex/chat.ts` holds three tables: `chatMessages` (text, or a pointer to a card), `chatCards` (the small live label of a shared memory) and `chatDetails` (its long words and file list). A card is edited in place, so an edit adds no message.
+- `LiveChat.kt` subscribes to the newest 5 messages and to one small preview for each card on screen. Older messages and a memory's long words are fetched only when asked for. Its socket is closed when the app stops.
+- `ChatSync.kt` keeps unsent messages and shared-memory links in `shared_cache` (no new table). While Rosit is open and unlocked it sends edits of shared memories, and repeats an unanswered send with the same operation ID. Moving a memory to the bin stops sharing it.
+- Each file may be 20 MiB, a memory 32 files. `shareBlock` says so before anything leaves the phone.
+- While a conversation is open `Stage.chatting` sends the shared page's sheet away, and the spring `chat` clears the page over the one sky and sea.
+- Moments are messages with `moment` and `photo` in the same `chatMessages` table. `Moments.kt` turns the camera's picture upright, draws the lines into it and re-encodes it (so no camera data travels), and shows the history one swipe apart. One reaction each. Only the sender removes a photo. A conversation's bucket holds the owner and at most twenty friends.
+- `MomentWidget.kt` is a second home-screen widget with the newest photo a friend sent in the chat opened last. It refreshes while Rosit is open and every 15 minutes while the Google sign-in is still valid. There is no push messaging, so it is not instant.
+
 Debug builds use the development Convex and media Worker. Release builds get production addresses from the release workflow.
 
 ## Updates
@@ -100,6 +112,6 @@ Debug builds use the development Convex and media Worker. Release builds get pro
 ## Tests
 
 - `ScreensTest.kt` draws the real app with Robolectric, moves time forward itself and saves pictures. Its classes are `LookingScreensTest`, `SharingScreensTest`, `RoomsScreensTest`, `MakingScreensTest`, `MotionScreensTest` and `GuardScreensTest`.
-- `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `FakeKeys.kt` stands in for the phone's key store.
+- `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `ChatTest.kt` and `ChatScreenTest.kt` cover the conversation's rules and draw it over the real stage, with made-up messages. `FakeKeys.kt` stands in for the phone's key store.
 - `backend/tests/` covers membership, uploads, clean-up, the letters Worker and the password.
 - These do not replace a real microphone, camera, sign-in or phone.

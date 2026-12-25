@@ -41,9 +41,9 @@ import kotlinx.coroutines.launch
  * The server checks the password. It is never kept on the phone, and being inside is forgotten on leaving.
  */
 @Composable
-fun SharedDoor(onBack: () -> Unit) {
+fun SharedDoor(onChat: (Boolean) -> Unit = {}, onBack: () -> Unit) {
     var inside by remember { mutableStateOf(false) }
-    if (inside) { SharedBucketsScreen(onBack, onShut = { inside = false }); return }
+    if (inside) { SharedBucketsScreen(onBack, onShut = { inside = false }, onChat = onChat); return }
 
     val context = LocalContext.current; val scope = rememberCoroutineScope()
     val account = remember { SharedAccount(context.applicationContext) }
@@ -52,6 +52,7 @@ fun SharedDoor(onBack: () -> Unit) {
     fun current(): String? = account.currentUser?.uid?.takeIf { uid -> runCatching { account.idToken(uid) }.isSuccess }
     var uid by remember { mutableStateOf(current()) }
     var password by remember { mutableStateOf("") }
+    var chooser by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
 
@@ -60,7 +61,7 @@ fun SharedDoor(onBack: () -> Unit) {
         busy = true; problem = null
         scope.launch {
             try { work() } catch (e: CancellationException) { throw e }
-            catch (e: SharedRequestException) { problem = sharedErrorMessage(e.reason); uid = current() }
+            catch (e: SharedRequestException) { chooser = e.reason in pickerFailures; problem = sharedErrorMessage(e.reason); uid = current() }
             catch (_: Exception) { problem = "That did not work. Please try again." }
             finally { busy = false }
         }
@@ -72,7 +73,7 @@ fun SharedDoor(onBack: () -> Unit) {
             val answer = SharedService(SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) { account.idToken(mine) }).open(given)
             password = ""
             when (answer) {
-                DoorAnswer.Open -> inside = true
+                DoorAnswer.Open -> { ChatUpdates.changed(); inside = true }
                 DoorAnswer.Wrong -> problem = "That is not it."
                 DoorAnswer.Unset -> problem = "This is not ready yet."
                 is DoorAnswer.Wait -> problem = "Too many tries. Wait ${if (answer.seconds >= 60) "${(answer.seconds + 59) / 60} min" else "${answer.seconds} s"}."
@@ -85,9 +86,9 @@ fun SharedDoor(onBack: () -> Unit) {
         RositHeader("Private", RositTint.Buckets, RositIcons.Buckets, onBack = onBack) {}
         problem?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         if (!configured) Text("This is not available in this copy of Rosit.")
-        else if (uid == null) RositPrimaryButton("Continue with Google", { run {
+        else if (uid == null) RositPrimaryButton(if (chooser) "Choose a Google account" else "Continue with Google", { run {
             val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
-            account.signIn(activity, expectedUid = account.currentUser?.uid)
+            account.signIn(activity, expectedUid = account.currentUser?.uid, chooser = chooser)
             uid = current() ?: throw SharedRequestException("google_session")
         } }, Modifier.fillMaxWidth(), loading = busy)
         else {

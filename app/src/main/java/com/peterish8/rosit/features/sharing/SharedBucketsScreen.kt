@@ -52,7 +52,7 @@ import java.util.UUID
 
 /** Only [SharedDoor] opens this. Opt-in cloud content remains separate from the personal, on-device buckets. */
 @Composable
-fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit) {
+fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val account = remember { SharedAccount(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -129,7 +129,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit) {
             if (e is SharedRequestException && e.reason == "password") { onShut(); throw e }
             if (e is SharedRequestException && e.reason == "access") {
                 if (selected == null) { cache.removeBuckets(uid); buckets = emptyList() }
-                else { cache.removeBucket(uid, selected); contributions = emptyList() }
+                else { ChatSync(context, uid).forget(selected); cache.removeBucket(uid, selected); contributions = emptyList() }
                 next = null
                 members = emptyList()
                 membersNext = null
@@ -188,10 +188,21 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit) {
         }
     }
 
+    var chat by remember(bucketId, activeUid) { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(chat) {
+        onChat(chat)
+        onDispose { onChat(false) }
+    }
+    val thread = bucketId
+    if (chat && thread != null && activeUid != null) {
+        LiveChat(activeUid, thread, bucketName, { chat = false }, onShut)
+        return
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
         item {
             RositHeader(if (bucketId == null) "Shared buckets" else bucketName, RositTint.Buckets, RositIcons.Buckets, onBack = { if (bucketId == null) onBack() else { bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false } }) {
                 if (signedIn && configured) {
+                    if (thread != null) RositIconButton(com.peterish8.rosit.v2.Icon.Chat, "Chat", { chat = true }, enabled = !busy)
                     androidx.compose.foundation.layout.Box {
                         RositIconButton(RositIcons.More, "Shared bucket options", { menu = true }, enabled = !busy)
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -312,7 +323,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteToken)
         context.startActivity(Intent.createChooser(send, "Share invitation"))
     }) }, dismissButton = { RositTextButton("Close", { dialog = null; inviteToken = "" }) })
-    if (dialog == "leave") AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Leave this bucket?") }, text = { Text("You’ll lose access to its shared memories.") }, confirmButton = { RositTextButton("Leave", { perform { checkNotNull(service).leave(checkNotNull(bucketId)); dialog = null; bucketId = null } }, enabled = !busy) }, dismissButton = { RositTextButton("Cancel", { dialog = null }) })
+    if (dialog == "leave") AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Leave this bucket?") }, text = { Text("You’ll lose access to its shared memories. What you shared in the chat stays for the others, so stop sharing it first if you want it gone.") }, confirmButton = { RositTextButton("Leave", { perform { checkNotNull(service).leave(checkNotNull(bucketId)); ChatSync(context, checkNotNull(activeUid)).forget(checkNotNull(bucketId)); dialog = null; bucketId = null } }, enabled = !busy) }, dismissButton = { RositTextButton("Cancel", { dialog = null }) })
     if (dialog == "members") AlertDialog(onDismissRequest = { if (!busy) dialog = null }, title = { Text("Members") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             members.forEach { member ->

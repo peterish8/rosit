@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SharedMediaDialog(service: SharedService, item: SharedContribution, onDismiss: () -> Unit) {
+internal fun SharedMediaDialog(service: SharedService, item: SharedContribution, cache: SessionMedia? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val audioFile = remember(item.id) { File(context.cacheDir, "shared-audio-${UUID.randomUUID()}") }
@@ -58,7 +58,7 @@ fun SharedMediaDialog(service: SharedService, item: SharedContribution, onDismis
         loading = true
         error = null
         try {
-            val bytes = service.download(checkNotNull(item.mediaId))
+            val bytes = cache?.load(service, checkNotNull(item.mediaId)) ?: service.download(checkNotNull(item.mediaId))
             if (item.kind == "photo") {
                 picture = withContext(Dispatchers.Default) {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
