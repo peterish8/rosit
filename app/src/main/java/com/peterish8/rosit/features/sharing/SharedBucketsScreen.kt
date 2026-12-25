@@ -1,5 +1,8 @@
 package com.peterish8.rosit.features.sharing
 
+import com.peterish8.rosit.v2.NIGHT_INK
+import com.peterish8.rosit.v2.Entry
+import com.peterish8.rosit.v2.V2Store
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -242,6 +245,12 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
             if (initialLoading) item { Text("Loading shared content...") }
             if (offlineCopy) item { Text("Showing up to 30 saved items. Membership and shared content may have changed since this offline copy was saved.") }
             if (bucketId == null) {
+                // Off until wanted. The switch lives in here, so nothing outside speaks of it.
+                item {
+                    val prefs by V2Store.watch(context).collectAsState()
+                    Entry("Button beside the bar", switch = prefs.beside, ink = NIGHT_INK) { V2Store.update(context) { it.copy(beside = !it.beside) } }
+                    if (prefs.beside) Text("On Home, swipe the bar at the bottom to the right.")
+                }
                 item { Text("Shared online with the people you invite. Personal buckets stay on this device.") }
                 item { RositPrimaryButton("New shared bucket", { openDialog("create") }, Modifier.fillMaxWidth(), enabled = !busy && !offlineCopy) }
                 if (buckets.isEmpty() && !busy && !initialLoading && error == null) item { Text("No shared buckets yet. Create one or join with an invite from the menu.") }

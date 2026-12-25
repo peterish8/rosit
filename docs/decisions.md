@@ -4,6 +4,11 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-25
 
+### The private page opens on a five-second hold, and its bar button is opt-in
+**Decided:** 2026-12-25. The lock at the end of Settings ignores taps. The button left of the bar appears only after a switch inside the private page is turned on. Release notes and commit messages do not mention either.
+**Why:** the owner does not want it found by chance.
+**Changes if:** the owner asks for it to be visible.
+
 ### A pull request tests the debug build and builds the release beside it
 **Decided:** `android.yml` runs two jobs side by side. On a pull request, one runs the debug tests and uploads a test APK, the other runs release lint and builds the release, without the release tests and the "vital" lint. A push to `main` that the workflow is not set to skip runs both. Pull request builds are never given the release key.
 **Why:** a code change took 7 to 12 minutes to check; the two jobs took about 6 minutes 20 seconds. The release tests still run on `main` and in the release workflow.

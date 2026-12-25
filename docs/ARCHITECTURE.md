@@ -86,7 +86,7 @@ Books and memories are read and searched under separate names, so neither can ap
 
 ## Shared buckets
 
-1. The small "Private" icon at the bottom of Settings opens `features/sharing/SharedDoor.kt`: Google sign-in, then the password, each time.
+1. The small "Private" icon at the bottom of Settings, held for five seconds, opens `features/sharing/SharedDoor.kt`: Google sign-in, then the password, each time. A switch inside (off by default) adds the same door to the left of the bottom bar. Its pieces come from `v2/SharedControls.kt`, over the night sheet that `Stage.kt` draws.
 2. `door:open` compares the password with a slow salted hash held in the `SHARED_PASSWORD` variable. Five wrong tries start growing waits.
 3. Every shared function calls `requirePass`, then checks membership. The app hides the feature; the server protects it.
 4. `SharedUploadQueue.kt` uploads in the background. `SharedBackend.kt` turns server answers into plain messages.

@@ -10,7 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
+import com.peterish8.rosit.design.RositTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.BuildConfig
 import com.peterish8.rosit.design.RositHeader
@@ -92,8 +91,8 @@ fun SharedDoor(onChat: (Boolean) -> Unit = {}, onBack: () -> Unit) {
             uid = current() ?: throw SharedRequestException("google_session")
         } }, Modifier.fillMaxWidth(), loading = busy)
         else {
-            OutlinedTextField(password, { if (it.length <= 200) password = it }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { open() }))
+            RositTextField(password, { if (it.length <= 200) password = it }, "Password", 1, secret = true, enabled = !busy,
+                options = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { open() }))
             RositPrimaryButton("Open", { open() }, Modifier.fillMaxWidth(), enabled = password.isNotEmpty(), loading = busy)
             RositTextButton("Use another account", { run { account.signOut(context); password = ""; uid = null } }, enabled = !busy)
         }

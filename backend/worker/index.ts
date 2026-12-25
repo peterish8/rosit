@@ -125,6 +125,13 @@ type WorkerEnv = { CONVEX_URL: string; B2_ENDPOINT: string; B2_BUCKET: string; B
 
 // The B2 PutObject adapter does not send a conditional-write header. The
 // reserved SHA-256 makes the key content-addressed; the gateway checks bytes.
+/** The store's own status and error code go to the log, never a key, a name or any content. */
+async function refused(response: Response, what: string) {
+  const code = /<Code>([A-Za-z0-9_]{1,60})<\/Code>/.exec(await response.text().catch(() => ""))?.[1] ?? "";
+  console.error(`${what}: ${response.status} ${code}`);
+  return new Error(what);
+}
+
 export function b2Bucket(env: WorkerEnv): Bucket {
   const endpoint = new URL(env.B2_ENDPOINT);
   if (endpoint.protocol !== "https:" || !/^s3\.[a-z0-9-]+\.backblazeb2\.com$/.test(endpoint.hostname) || endpoint.hostname !== `s3.${env.B2_REGION}.backblazeb2.com` || endpoint.port || endpoint.username || endpoint.password || endpoint.pathname !== "/" || endpoint.search || endpoint.hash) throw new Error("Invalid storage endpoint");
@@ -135,7 +142,7 @@ export function b2Bucket(env: WorkerEnv): Bucket {
     async get(key) {
       const response = await client.fetch(url(key), { method: "GET", signal: AbortSignal.timeout(120000) });
       if (response.status === 404) return null;
-      if (!response.ok || !response.body) throw new Error("Storage read failed");
+      if (!response.ok || !response.body) throw await refused(response, "Storage read failed");
       return { body: response.body };
     },
     async head(key) {
@@ -143,12 +150,12 @@ export function b2Bucket(env: WorkerEnv): Bucket {
       if (response.status === 404) return null;
       const size = Number(response.headers.get("Content-Length"));
       const contentType = response.headers.get("Content-Type");
-      if (!response.ok || !Number.isSafeInteger(size) || size < 0 || !contentType) throw new Error("Storage check failed");
+      if (!response.ok || !Number.isSafeInteger(size) || size < 0 || !contentType) throw await refused(response, "Storage check failed");
       return { size, contentType };
     },
     async put(key, value, options) {
       const response = await client.fetch(url(key), { method: "PUT", headers: { "Content-Type": options.httpMetadata.contentType }, body: value, signal: AbortSignal.timeout(120000) });
-      if (!response.ok) throw new Error("Storage write failed");
+      if (!response.ok) throw await refused(response, "Storage write failed");
       return true;
     },
   };

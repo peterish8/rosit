@@ -1,5 +1,6 @@
 package com.peterish8.rosit.v2
 
+import kotlin.math.roundToInt
 import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,22 +92,36 @@ private fun open(f: Flow) { f.st.reveal = false; f.a.go("books") }
 /* ---------- beside the bar ---------- */
 /** How far the bar steps aside for the round button. */
 internal const val ASIDE = 36f
-/** Where the bar is after a pull of [way] from [from]: slow, quick, slow, and heavier the further it goes past an end. */
-internal fun pulled(from: Float, way: Float): Float {
-    val at = (if (from < .5f) way else 1 + way)
-    if (at < 0) return -.12f * (1 - kotlin.math.exp(at * 1.6f)); if (at > 1) return 1 + .12f * (1 - kotlin.math.exp((1 - at) * 1.6f))
-    return at * at * (3 - 2 * at)
+/** Where the bar is after a pull of [way] from [from], between [low] and [high]: slow, quick, slow, and heavier the further it goes past an end. */
+internal fun pulled(from: Float, way: Float, low: Float = 0f, high: Float = 1f): Float {
+    val at = from.roundToInt() + way
+    if (at < low) return low - .12f * (1 - kotlin.math.exp((at - low) * 1.6f)); if (at > high) return high + .12f * (1 - kotlin.math.exp((high - at) * 1.6f))
+    val whole = kotlin.math.floor(at); val part = at - whole
+    return whole + part * part * (3 - 2 * part)
 }
-/** The bar follows the finger to the left, and the button for books comes out beside it. Off, nothing here exists. */
-@Composable internal fun Modifier.shelfDrag(st: Stage, open: () -> Unit): Modifier = if (!st.prefs.books) this else pointerInput(st) {
+/**
+ * The bar follows the finger, and a round button comes out beside it: books to the right, the other to the left.
+ * -1 is the left one out, 1 the right one. With neither there, nothing here exists.
+ */
+@Composable internal fun Modifier.shelfDrag(st: Stage, open: () -> Unit): Modifier = if (!st.prefs.books && !st.prefs.beside) this else pointerInput(st, st.prefs.books, st.prefs.beside) {
+    val low = if (st.prefs.beside) -1f else 0f; val high = if (st.prefs.books) 1f else 0f
     // The finger moves a target, eased in and out along an S with a soft stop past each end. Letting go hands its speed to the spring.
     val speed = VelocityTracker(); var from = 0f; var way = 0f
-    fun end(on: Boolean, push: Float = 0f) { st.reveal = on; st.m.fling("bk", if (on) 1f else 0f, 8f, .46f, if (on) push.coerceIn(3f, 4.4f) else push.coerceIn(-4.4f, -2.6f)) }
-    detectHorizontalDragGestures({ from = st.m["bk"].coerceIn(0f, 1f); way = 0f; speed.resetTracking() }, {
-        val push = speed.calculateVelocity().x / 1000; val now = st.m["bk"]
-        end(if (push > 2f) true else if (push < -2f) false else if (now > from) now > .3f else now > .7f, push)
-    }, { end(st.reveal) }) { c, by -> if (st.m.spring("nav").goal > 0) { c.consume(); way -= by / density / 90; speed.addPosition(c.uptimeMillis, Offset(way * 1000, 0f)); st.m.jump("bk", pulled(from, way)) } }
-}.semantics { customActions = listOf(CustomAccessibilityAction("Open Books") { open(); true }) }
+    fun end(side: Int, push: Float = 0f) { st.reveal = side == 1; st.tucked = side == -1; val on = side != 0; st.m.fling("bk", side.toFloat(), 8f, .46f, if (on) side * (push * side).coerceIn(3f, 4.4f) else if (st.m["bk"] < 0) (push).coerceIn(2.6f, 4.4f) else push.coerceIn(-4.4f, -2.6f)) }
+    detectHorizontalDragGestures({ from = st.m["bk"].coerceIn(low, high); way = 0f; speed.resetTracking() }, {
+        val push = speed.calculateVelocity().x / 1000; val now = st.m["bk"]; val was = from.roundToInt()
+        end((if (push > 2f) was + 1 else if (push < -2f) was - 1 else if (now - was > .3f) was + 1 else if (was - now > .3f) was - 1 else was).coerceIn(low.toInt(), high.toInt()), push)
+    }, { end(if (st.reveal) 1 else if (st.tucked) -1 else 0) }) { c, by -> if (st.m.spring("nav").goal > 0) { c.consume(); way -= by / density / 90; speed.addPosition(c.uptimeMillis, Offset(way * 1000, 0f)); st.m.jump("bk", pulled(from, way, low, high)) } }
+}.semantics { customActions = listOfNotNull(CustomAccessibilityAction("Open Books") { open(); true }.takeIf { st.prefs.books }, CustomAccessibilityAction("Open Private") { st.a.go("shared"); true }.takeIf { st.prefs.beside }) }
+
+/** The one on the other side: the same round button, mirrored. It says as little as the lock does. */
+@Composable fun AsideButton(f: Flow) {
+    val st = f.st; val m = st.m; if (!m.seen { m["bk"] < -.01f }) return
+    val on = m.seen { m["bk"] < -.6f && m.spring("nav").goal > 0 }
+    Tap("Private", { st.tucked = false; f.a.go("shared") }, Modifier.graphicsLayer { m.tick; val u = (-m["bk"]).coerceIn(0f, 1.4f) * m["nav"].coerceIn(0f, 1f); translationX = (45 - (1 - u) * 26) * density; translationY = (754 + st.dy) * density; alpha = ((u - .15f) / .7f).coerceIn(0f, 1f); scaleX = .7f + .3f * u; scaleY = scaleX }.box(60f, 60f), give = false, enabled = on) {
+        Box(Modifier.fillMaxSize().drawBehind { drawCircle(Color(60, 42, 58, 150)); drawCircle(Color.White.copy(alpha = .13f), size.minDimension / 2 - density / 2, style = Stroke(density)) }, Alignment.Center) { Glyph(Icon.Lock, 24f) }
+    }
+}
 
 @Composable fun ShelfButton(f: Flow) {
     val st = f.st; val m = st.m; if (!m.seen { m["bk"] > .01f }) return

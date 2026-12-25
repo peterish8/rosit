@@ -184,7 +184,7 @@ import kotlin.math.min
                     }
                 }
                 CamPage(f); ReadPage(f)
-                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) ShelfButton(f); PauseButton(st) { if (st.s == "how") f.type() else f.pause() }
+                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) { ShelfButton(f); AsideButton(f) }; PauseButton(st) { if (st.s == "how") f.type() else f.pause() }
                 val n = st.chosen.size; val call = c.state.call
                 val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (n == 0) "Pick a photo first" else if (n == 1) "Done" else "Done, $n photos"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
@@ -198,10 +198,10 @@ import kotlin.math.min
             }
         }
         // The shared page lies over the stage. In a conversation it clears, and the one sky and sea show through.
-        if (st.s == "shared" && !quick && !locked) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, primary = Color.White, onPrimary = NIGHT_INK), typography = SHARED_TYPE) {
+        if (st.s == "shared" && !quick && !locked) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, surfaceContainer = SHARED_RAISED, surfaceContainerHigh = SHARED_RAISED, primary = Color.White, onPrimary = NIGHT_INK), typography = SHARED_TYPE, shapes = SHARED_SHAPES) {
             Surface(Modifier.fillMaxSize().drawBehind {
                 m.tick; val open = m["chat"].coerceIn(0f, 1f)
-                drawRect(NIGHT_SHEET, alpha = 1 - open); drawRect(Color.Black, alpha = .34f * open)
+                drawRect(Color.Black, alpha = .34f * open)
             }, color = Color.Transparent, contentColor = Color.White) {
                 CompositionLocalProvider(LocalCalm provides still, LocalPace provides m.pace) {
                     Box(Modifier.safeDrawingPadding()) {
@@ -221,6 +221,8 @@ private val SHARED_TYPE = androidx.compose.material3.Typography().run {
     copy(headlineSmall = headlineSmall.ours(), titleLarge = titleLarge.ours(), titleMedium = titleMedium.ours(), bodyLarge = bodyLarge.ours(),
         bodyMedium = bodyMedium.ours(), bodySmall = bodySmall.ours(), labelLarge = labelLarge.ours(), labelMedium = labelMedium.ours(), labelSmall = labelSmall.ours())
 }
+private val SHARED_RAISED = Color(0xFF17235C)
+private val SHARED_SHAPES = androidx.compose.material3.Shapes(extraSmall = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(36.dp))
 /** What the shared page is made of. Screen tests put made-up conversations here, so no server is asked. */
 internal val LocalShared = androidx.compose.runtime.staticCompositionLocalOf<@Composable ((Boolean) -> Unit, () -> Unit) -> Unit> { { chat, back -> SharedDoor(chat, back) } }
 /** The right PIN: the sun comes up, and the day is there. */
