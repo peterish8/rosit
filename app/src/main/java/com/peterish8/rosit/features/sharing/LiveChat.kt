@@ -95,7 +95,8 @@ private fun List<JSONObject>.keepingEarlier(shown: List<JSONObject>) =
     this + shown.filter { old -> old.getLong("seq") < (lastOrNull()?.getLong("seq") ?: 0L) }
 
 @Composable
-internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Unit, shut: () -> Unit) {
+internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Unit, shut: () -> Unit,
+    notice: String? = null, actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null) {
     val app = LocalContext.current.applicationContext
     val sync = remember(uid) { ChatSync(app, uid) }
     val api = remember(uid) { backendFor(app, uid) }
@@ -193,6 +194,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                 moments = null
                 MomentWidget.clear(app)
             }
+            if ("Password required" in said || (e as? SharedRequestException)?.reason == "password") shut()
             selected = null
             problem = if (e is SharedRequestException) sharedErrorMessage(e.reason)
                 else "Chat couldn’t connect. Check your access or sign in again."
@@ -262,8 +264,12 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                 waiting = outbox.asReversed().map { JSONObject(it.payload) }.map { it.getString("operationId") to it.getString("text") }
                     .filter { (op, _) -> rows.none { it.optString("op") == op } },
                 ready = ready, connecting = !ready && problem == null && !(tried && errors[uid to bucket] != null),
-                issue = problem ?: errors[uid to bucket], syncing = sendingMemory, busy = loading, draft = draft, list = list,
-                back = back, retry = { problem = null; ChatUpdates.changed(); if (!ready) retry++ }, signIn = shut,
+                issue = notice ?: problem ?: errors[uid to bucket], syncing = sendingMemory, busy = loading, draft = draft, list = list,
+                back = back, retry = { problem = null; ChatUpdates.changed(); if (!ready) retry++ }, signIn = { run {
+                    val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
+                    if (SharedAccount(app).renew(activity)) { problem = null; retry++ }
+                } },
+                actions = actions, invite = invite,
                 change = { draft = it }, pick = { picking = true },
                 send = { val words = draft; run { sync.send(bucket, words); draft = draft.removePrefix(words); list.scrollToItem(0) } },
                 earlier = { run { rows = rows.mergeChat(page(rows.last().getLong("seq"))) } },
@@ -316,12 +322,13 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
     signIn: () -> Unit, change: (String) -> Unit, pick: () -> Unit, send: () -> Unit, earlier: () -> Unit,
     snap: () -> Unit = {}, history: () -> Unit = {}, moment: @Composable (JSONObject) -> Unit = {},
     sky: Int? = null, setSky: (Int) -> Unit = {},
+    actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null,
     card: @Composable (String) -> Unit) {
     val appear = tween<Float>(ms(260)); val leave = tween<Float>(ms(160)); val place = tween<IntOffset>(ms(360), easing = EASE)
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         RositHeader(name, RositTint.Buckets, Glyph.Chat, back) {
             RositIconButton(Glyph.Photo, "Moments", history)
-            ChatMenu(sky, setSky)
+            ChatMenu(sky, setSky, actions)
         }
         if (issue != null) ChatNote {
             Text(issue)
@@ -330,6 +337,10 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
                 RositTextButton("Sign in again", signIn)
             }
         } else if (connecting) ChatNote { Text("Connecting…") }
+        if (invite != null && rows.all { it.getBoolean("mine") }) ChatNote {
+            Text("Only you are here so far.")
+            RositTextButton("Invite someone", invite)
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom), contentPadding = PaddingValues(vertical = 12.dp)) {
             if (syncing) item("syncing") { ChatNote { Text("Memory update waiting to sync") } }
@@ -371,11 +382,12 @@ private fun ChatNote(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun ChatMenu(sky: Int?, setSky: (Int) -> Unit) {
+private fun ChatMenu(sky: Int?, setSky: (Int) -> Unit, actions: List<Pair<String, () -> Unit>>) {
     var open by remember { mutableStateOf(false) }
     Box {
         RositIconButton(Glyph.More, "Chat options", { open = true })
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = FROST) {
+            actions.forEach { (label, act) -> DropdownMenuItem({ Text(label, color = Color.White) }, { open = false; act() }) }
             Text("Sky", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Color.White.copy(alpha = .7f), style = MaterialTheme.typography.labelMedium)
             SKIES.forEachIndexed { i, name ->
                 DropdownMenuItem({ Text(name, color = Color.White) }, { open = false; setSky(i) },

@@ -25,6 +25,7 @@ class ChatScreenTest : Screens() {
     private var busy by mutableStateOf(false)
     private var said = ""
     private var picked = false
+    private var alone = false
     private var lake by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     private var momentUp: @Composable () -> Unit = {}
 
@@ -50,7 +51,8 @@ class ChatScreenTest : Screens() {
                 var draft by remember { mutableStateOf("") }
                 ChatPanes(pane) { shown ->
                     if (shown == "thread") ChatThread("Our trips", rows, emptyList(), !connecting && issue == null, connecting, issue, false, busy,
-                        draft, rememberLazyListState(), back, {}, {}, { draft = it }, { picked = true }, { said = draft }, {}, sky = sky, setSky = { sky = it; show(it) }) {
+                        draft, rememberLazyListState(), back, {}, {}, { draft = it }, { picked = true }, { said = draft }, {}, sky = sky, setSky = { sky = it; show(it) },
+                        actions = listOf("Invite someone", "Members", "Notes and files").map { it to {} }, invite = if (alone) ({}) else null) {
                         CardLabel("At the lake", 1700000000000L, 2, 1, lake)
                     } else if (shown == "moment") momentUp() else Text("Inside the memory")
                 }
@@ -80,6 +82,37 @@ class ChatScreenTest : Screens() {
         rule.onNodeWithText("Send").performClick()
         assertEquals("Me too", said)
         pane = "lake"; run(.15); shot("chat-going-in"); run(1.0); shot("chat-inside")
+    }
+
+    @Test fun aloneInAChatOffersAnInvitation() {
+        var asked = false; var opened = false
+        hardwarePictures = false
+        rule.setContent {
+            ChatThread("Our trips", emptyList(), emptyList(), true, false, null, false, false, "", rememberLazyListState(), {}, {}, {}, {}, {}, {}, {},
+                actions = listOf("Members" to { opened = true }), invite = { asked = true }) {}
+        }
+        rule.onNodeWithText("Invite someone").performClick()
+        check(asked)
+        rule.onNodeWithContentDescription("Chat options").performClick()
+        rule.onNodeWithText("Members").performClick()
+        check(opened)
+    }
+
+    @Test fun anInvitationIsFoundInTheWholeMessage() {
+        val code = "0123456789abcdef".repeat(4)
+        assertEquals(code, invitationIn(code))
+        assertEquals(code, invitationIn(invitationMessage(code)))
+        assertEquals(code, invitationIn("  ${code.uppercase()}\n"))
+        assertEquals(null, invitationIn(code.dropLast(1)))
+        assertEquals(null, invitationIn(code + "a"))
+    }
+
+    @Test fun aNewChat() {
+        alone = true
+        talking(18.1f)
+        shot("chat-alone")
+        rule.onNodeWithContentDescription("Chat options").performClick(); run(.5)
+        shot("chat-alone-menu")
     }
 
     @Test fun noonAndNight() { rows = talk; talking(12.5f); shot("chat-noon"); st.clock = { 23f }; run(8.0); shot("chat-night") }
