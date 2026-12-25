@@ -4,6 +4,12 @@ Choices someone could undo by accident, with the reason. Newest first. Replace a
 
 ## 2026-12-25
 
+### The shared password is asked once on a phone, and Rosit's own lock guards it after that
+**Decided:** after the first right password, the private page opens with one tap for that Google account: from the bar button or the hold in Settings. The phone keeps only the account's id (`V2Prefs.door`), never the password. An ended Google sign-in is renewed by that tap. Signing out, or a new server password, asks again. A bucket opens on its conversation, and an invitation can be pasted as the whole message.
+**Why:** the owner found giving a password and signing in again and again too hard, and said the main lock screen is enough.
+**Changes if:** someone else uses a phone without opening lock, or the owner wants the password back.
+**Supersedes:** "asked for every time" in "Shared buckets sit behind one secret password".
+
 ### The private page opens on a five-second hold, and its bar button is opt-in
 **Decided:** 2026-12-25. The lock at the end of Settings ignores taps. The button left of the bar appears only after a switch inside the private page is turned on. Release notes and commit messages do not mention either.
 **Why:** the owner does not want it found by chance.

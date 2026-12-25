@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -95,10 +96,8 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
     var viewing by remember { mutableStateOf<SharedContribution?>(null) }
     var initialLoading by remember(signedIn, bucketId) { mutableStateOf(signedIn && service != null) }
 
-    BackHandler(enabled = dialog == null && viewing == null) {
-        if (bucketId == null) onBack()
-        else { bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false }
-    }
+    fun toList() { bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false }
+    fun openBucket(bucket: SharedBucket) { toList(); error = null; bucketName = bucket.name; role = bucket.role; bucketId = bucket.id }
 
     fun openDialog(name: String) { value = ""; operationId = UUID.randomUUID().toString().replace("-", ""); dialog = name }
     suspend fun saveSnapshot(action: suspend () -> Unit) {
@@ -191,29 +190,36 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
         }
     }
 
-    var chat by remember(bucketId, activeUid) { mutableStateOf(false) }
+    fun showMembers() = perform { val page = checkNotNull(service).members(checkNotNull(bucketId)); members = page.items; membersNext = page.nextCursor; dialog = "members" }
+    fun invite() = perform { val token = SharedService.newInviteToken(); checkNotNull(service).createInvite(checkNotNull(bucketId), token); inviteToken = token; dialog = "invite" }
+    // A bucket opens on its conversation. Its notes and files are one step aside, and Back returns from them.
+    var chat by remember(bucketId, activeUid) { mutableStateOf(bucketId != null) }
+    BackHandler(enabled = dialog == null && viewing == null) { if (bucketId == null) onBack() else chat = true }
     androidx.compose.runtime.DisposableEffect(chat) {
         onChat(chat)
         onDispose { onChat(false) }
     }
     val thread = bucketId
     if (chat && thread != null && activeUid != null) {
-        LiveChat(activeUid, thread, bucketName, { chat = false }, onShut)
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
+        LiveChat(activeUid, thread, bucketName, { toList() }, onShut, notice = error, clearNotice = { error = null },
+            actions = listOfNotNull(
+                ("Invite someone" to { invite() }).takeIf { role == "owner" },
+                "Members" to { showMembers() },
+                "Notes and files" to { chat = false },
+                ("Leave bucket" to { dialog = "leave" }).takeIf { role != "owner" },
+            ),
+            invite = if (role == "owner" && members.size == 1) ({ invite() }) else null)
+    } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
         item {
-            RositHeader(if (bucketId == null) "Shared buckets" else bucketName, RositTint.Buckets, RositIcons.Buckets, onBack = { if (bucketId == null) onBack() else { bucketId = null; contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false } }) {
+            RositHeader(if (bucketId == null) "Shared buckets" else bucketName, RositTint.Buckets, RositIcons.Buckets, onBack = { if (bucketId == null) onBack() else chat = true }) {
                 if (signedIn && configured) {
                     if (thread != null) RositIconButton(com.peterish8.rosit.v2.Icon.Chat, "Chat", { chat = true }, enabled = !busy)
                     androidx.compose.foundation.layout.Box {
                         RositIconButton(RositIcons.More, "Shared bucket options", { menu = true }, enabled = !busy)
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (bucketId == null) {
-                                DropdownMenuItem(text = { Text("Join with invite") }, onClick = { menu = false; openDialog("join") })
-                            } else {
-                                DropdownMenuItem(text = { Text("Members") }, onClick = { menu = false; perform { val page = checkNotNull(service).members(checkNotNull(bucketId)); members = page.items; membersNext = page.nextCursor; dialog = "members" } })
-                                if (role == "owner") DropdownMenuItem(text = { Text("Invite someone") }, onClick = { menu = false; perform { val token = SharedService.newInviteToken(); checkNotNull(service).createInvite(checkNotNull(bucketId), token); inviteToken = token; dialog = "invite" } })
+                            if (bucketId != null) {
+                                DropdownMenuItem(text = { Text("Members") }, onClick = { menu = false; showMembers() })
+                                if (role == "owner") DropdownMenuItem(text = { Text("Invite someone") }, onClick = { menu = false; invite() })
                                 else DropdownMenuItem(text = { Text("Leave bucket") }, onClick = { menu = false; dialog = "leave" })
                             }
                             DropdownMenuItem(text = { Text("Shared account") }, onClick = { menu = false; accountDialog = true })
@@ -234,7 +240,6 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                 sessionRevision++
             } }, Modifier.fillMaxWidth(), loading = busy) }
         } else {
-            item { Text("Signed in with Google") }
             if (error == sharedErrorMessage("authentication")) item {
                 RositTextButton("Sign in again", { perform {
                     val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
@@ -251,12 +256,11 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                     Entry("Button beside the bar", switch = prefs.beside, ink = NIGHT_INK) { V2Store.update(context) { it.copy(beside = !it.beside) } }
                     if (prefs.beside) Text("On Home, swipe the bar at the bottom to the right.")
                 }
-                item { Text("Shared online with the people you invite. Personal buckets stay on this device.") }
+                if (buckets.isEmpty() && !busy && !initialLoading && error == null) item { Text("Nothing here yet. Make a bucket and invite someone, or join with the invitation they sent you.") }
+                items(buckets, key = { it.id }) { bucket -> RositSecondaryButton(bucket.name, { openBucket(bucket) }, Modifier.fillMaxWidth()) }
                 item { RositPrimaryButton("New shared bucket", { openDialog("create") }, Modifier.fillMaxWidth(), enabled = !busy && !offlineCopy) }
-                if (buckets.isEmpty() && !busy && !initialLoading && error == null) item { Text("No shared buckets yet. Create one or join with an invite from the menu.") }
-                items(buckets, key = { it.id }) { bucket ->
-                    RositSecondaryButton(bucket.name, { contributions = emptyList(); members = emptyList(); next = null; offlineCopy = false; bucketName = bucket.name; role = bucket.role; bucketId = bucket.id }, Modifier.fillMaxWidth())
-                }
+                item { RositTextButton("Join with a code", { openDialog("join") }, enabled = !busy && !offlineCopy) }
+                item { Text("Shared online with the people you invite. Personal buckets stay on this device.") }
             } else {
                 item { Text("Members can see the memories you add here.") }
                 item { RositPrimaryButton("Add a note", { openDialog("note") }, Modifier.fillMaxWidth(), enabled = !busy) }
@@ -315,21 +319,33 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
             Column {
                 if (current == "note") Text("This note will be uploaded and visible to all members.")
                 error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                RositTextField(value, { value = it }, when (current) { "create" -> "Bucket name"; "join" -> "Invitation code"; else -> "Note" }, minLines = if (current == "note") 3 else 1)
+                if (current == "join") Text("Paste the invitation you were sent. The whole message is fine.")
+                RositTextField(value, { value = it }, when (current) { "create" -> "Bucket name"; "join" -> "Invitation"; else -> "Note" }, minLines = if (current == "create") 1 else 3)
+                if (current == "join") {
+                    val clipboard = LocalClipboardManager.current
+                    RositTextButton("Paste", { clipboard.getText()?.let { value = it.text } }, enabled = !busy)
+                    if (value.isNotBlank() && invitationIn(value) == null) Text("There is no invitation code in this.")
+                }
             }
         }, confirmButton = { RositTextButton(if (current == "join") "Join" else "Save", { perform {
             val api = checkNotNull(service)
-            when (current) {
+            val made = when (current) {
                 "create" -> api.createBucket(value, operationId)
-                "join" -> api.acceptInvite(value.trim())
-                else -> queue.enqueueNote(checkNotNull(bucketId), value, operationId)
+                "join" -> api.acceptInvite(checkNotNull(invitationIn(value)))
+                else -> { queue.enqueueNote(checkNotNull(bucketId), value, operationId); null }
             }
             dialog = null; value = ""
-            if (current == "note") pendingOperations = queue.pendingOperations() else refresh()
-        } }, enabled = value.isNotBlank() && !busy) }, dismissButton = { RositTextButton("Cancel", { dialog = null }, enabled = !busy) })
+            if (made == null) pendingOperations = queue.pendingOperations()
+            else {
+                // Straight into what was just made or joined.
+                refresh()
+                while (buckets.none { it.id == made } && next != null) refresh(next)
+                buckets.firstOrNull { it.id == made }?.let(::openBucket)
+            }
+        } }, enabled = (if (current == "join") invitationIn(value) != null else value.isNotBlank()) && !busy) }, dismissButton = { RositTextButton("Cancel", { dialog = null }, enabled = !busy) })
     }
-    if (dialog == "invite") AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Invite someone") }, text = { Text("This one-use code expires in seven days. Anyone who accepts it can see this bucket.\n\n$inviteToken") }, confirmButton = { RositTextButton("Share code", {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteToken)
+    if (dialog == "invite") AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Invite someone") }, text = { Text("Send this to one person. It works once, for seven days, and whoever uses it can see this bucket. Tell them the password yourself.") }, confirmButton = { RositTextButton("Send invitation", {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invitationMessage(inviteToken))
         context.startActivity(Intent.createChooser(send, "Share invitation"))
     }) }, dismissButton = { RositTextButton("Close", { dialog = null; inviteToken = "" }) })
     if (dialog == "leave") AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Leave this bucket?") }, text = { Text("You’ll lose access to its shared memories. What you shared in the chat stays for the others, so stop sharing it first if you want it gone.") }, confirmButton = { RositTextButton("Leave", { perform { checkNotNull(service).leave(checkNotNull(bucketId)); ChatSync(context, checkNotNull(activeUid)).forget(checkNotNull(bucketId)); dialog = null; bucketId = null } }, enabled = !busy) }, dismissButton = { RositTextButton("Cancel", { dialog = null }) })

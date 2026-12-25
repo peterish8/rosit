@@ -44,7 +44,7 @@ class MainActivity : FragmentActivity() {
     private val off = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             window.addFlags(FLAG_SECURE)
-            // What is shared asks for its password again, whether or not Rosit has a lock.
+            // A dark screen leaves what is shared, whether or not Rosit has a lock.
             if (app.route == "shared") app.back()
             if (app.settings?.appLockEnabled == false) return
             create.flush()

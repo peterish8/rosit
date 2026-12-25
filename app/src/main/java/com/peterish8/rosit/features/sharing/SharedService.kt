@@ -18,6 +18,17 @@ sealed interface DoorAnswer {
     data class Wait(val seconds: Long) : DoorAnswer
 }
 
+/** The code inside whatever was pasted: alone, or with the whole message around it. */
+fun invitationIn(pasted: String): String? = Regex("(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])").find(pasted.lowercase())?.value
+
+/** What an owner sends. The password is never part of it. */
+fun invitationMessage(code: String): String = """Join me in Rosit.
+1. Open Rosit, then Settings, and hold the small lock at the bottom for five seconds.
+2. Sign in with Google and enter the password.
+3. Tap Join with a code and paste this whole message.
+
+$code"""
+
 /** Typed operations for the shared service. Callers own retry IDs and drafts. */
 class SharedService(private val backend: SharedTransport) {
     suspend fun buckets(cursor: String? = null): SharedPage<SharedBucket> = page(

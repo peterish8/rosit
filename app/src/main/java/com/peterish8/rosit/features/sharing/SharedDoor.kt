@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import com.peterish8.rosit.design.RositTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,20 +33,33 @@ import com.peterish8.rosit.design.RositIcons
 import com.peterish8.rosit.design.RositPrimaryButton
 import com.peterish8.rosit.design.RositTextButton
 import com.peterish8.rosit.design.RositTint
+import com.peterish8.rosit.v2.V2Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * The way into shared buckets: a Google account, then the secret password, every time.
- * The server checks the password. It is never kept on the phone, and being inside is forgotten on leaving.
+ * The way into shared buckets: a Google account and the secret password, asked once on this phone.
+ * After that it opens by itself, behind Rosit's own lock. The server checks the password and remembers the account;
+ * the phone keeps only which account that was, never the password. A new password asks everyone again.
  */
 @Composable
 fun SharedDoor(onChat: (Boolean) -> Unit = {}, onBack: () -> Unit) {
-    var inside by remember { mutableStateOf(false) }
-    if (inside) { SharedBucketsScreen(onBack, onShut = { inside = false }, onChat = onChat); return }
-
     val context = LocalContext.current; val scope = rememberCoroutineScope()
     val account = remember { SharedAccount(context.applicationContext) }
+    var known by remember { mutableStateOf(account.currentUser?.uid?.let { it == V2Store.watch(context).value.door } == true) }
+    var inside by remember { mutableStateOf(known && account.signedIn) }
+    fun keep(uid: String) = V2Store.update(context) { it.copy(door = uid) }
+    if (inside) { SharedBucketsScreen(onBack, onShut = { keep(""); known = false; inside = false }, onChat = onChat); return }
+    if (known) {
+        // The Google sign-in lasts about an hour. The tap that came here renews it; without a connection, what was saved still opens.
+        LaunchedEffect(Unit) { context.findActivity()?.let { account.renew(it) }; inside = true }
+        BackHandler { onBack() }
+        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+            RositHeader("Private", RositTint.Buckets, RositIcons.Buckets, onBack = onBack) {}
+            Text("Opening…")
+        }
+        return
+    }
     val configured = BuildConfig.SHARED_CONVEX_URL.isNotBlank() && BuildConfig.SHARED_WORKER_URL.isNotBlank()
     // A session that has run out has to be renewed before the server can check anything.
     fun current(): String? = account.currentUser?.uid?.takeIf { uid -> runCatching { account.idToken(uid) }.isSuccess }
@@ -72,7 +86,7 @@ fun SharedDoor(onChat: (Boolean) -> Unit = {}, onBack: () -> Unit) {
             val answer = SharedService(SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) { account.idToken(mine) }).open(given)
             password = ""
             when (answer) {
-                DoorAnswer.Open -> { ChatUpdates.changed(); inside = true }
+                DoorAnswer.Open -> { keep(mine); ChatUpdates.changed(); inside = true }
                 DoorAnswer.Wrong -> problem = "That is not it."
                 DoorAnswer.Unset -> problem = "This is not ready yet."
                 is DoorAnswer.Wait -> problem = "Too many tries. Wait ${if (answer.seconds >= 60) "${(answer.seconds + 59) / 60} min" else "${answer.seconds} s"}."
@@ -93,6 +107,7 @@ fun SharedDoor(onChat: (Boolean) -> Unit = {}, onBack: () -> Unit) {
         else {
             RositTextField(password, { if (it.length <= 200) password = it }, "Password", 1, secret = true, enabled = !busy,
                 options = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { open() }))
+            Text("Asked once on this phone. After that it opens with one tap, behind Rosit’s own lock if you use one.")
             RositPrimaryButton("Open", { open() }, Modifier.fillMaxWidth(), enabled = password.isNotEmpty(), loading = busy)
             RositTextButton("Use another account", { run { account.signOut(context); password = ""; uid = null } }, enabled = !busy)
         }

@@ -88,7 +88,7 @@ class SharedAccount(context: Context) {
     suspend fun signOut(context: Context) {
         store.clear()
         MomentWidget.clear(appContext)
-        V2Store.update(appContext) { it.copy(beside = false) }
+        V2Store.update(appContext) { it.copy(beside = false, door = "") }
         ChatUpdates.changed()
         CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
     }

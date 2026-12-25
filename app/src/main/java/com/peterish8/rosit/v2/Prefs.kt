@@ -37,6 +37,8 @@ data class V2Prefs(
     val fast: Boolean = false,
     /** A small tick in the hand when something lands. */
     val touch: Boolean = true,
+    /** The account that has already given the password on this phone, so it is not asked again. */
+    val door: String = "",
 )
 /** The name on the call. */
 val V2Prefs.callerName get() = callName.trim().ifEmpty { "Rosit" }
@@ -58,7 +60,7 @@ object V2Store {
             val d = V2Prefs()
             V2Prefs(getInt("light", d.light), getFloat("hour", d.hour), getFloat("movement", d.movement), getInt("voice", d.voice), getBoolean("nightly", d.nightly),
                 getInt("from", d.from), getInt("until", d.until), getLong("call_at", 0), getBoolean("again", false), getInt("pin_length", 0), getBoolean("online", false), getBoolean("helpers", false),
-                getString("pins", "").orEmpty().split(',').filter(String::isNotBlank).take(MOST_PINS), getBoolean("books", false), getBoolean("beside", false), getLong("call_photo", 0), getString("call_name", "").orEmpty(), getBoolean("fast", false), getBoolean("touch", true))
+                getString("pins", "").orEmpty().split(',').filter(String::isNotBlank).take(MOST_PINS), getBoolean("books", false), getBoolean("beside", false), getLong("call_photo", 0), getString("call_name", "").orEmpty(), getBoolean("fast", false), getBoolean("touch", true), getString("door", "").orEmpty())
         }).also { flow = it }
     }
 
@@ -81,7 +83,7 @@ object V2Store {
         prefs(context).edit {
             putInt("light", next.light); putFloat("hour", next.hour); putFloat("movement", next.movement); putInt("voice", next.voice)
             putBoolean("nightly", next.nightly); putInt("from", next.from); putInt("until", next.until)
-            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength); putBoolean("online", next.online); putBoolean("helpers", next.helpers); putString("pins", next.pins.joinToString(",")); putBoolean("books", next.books); putBoolean("beside", next.beside); putLong("call_photo", next.callPhoto); putString("call_name", next.callName); putBoolean("fast", next.fast); putBoolean("touch", next.touch)
+            putLong("call_at", next.callAt); putBoolean("again", next.again); putInt("pin_length", next.pinLength); putBoolean("online", next.online); putBoolean("helpers", next.helpers); putString("pins", next.pins.joinToString(",")); putBoolean("books", next.books); putBoolean("beside", next.beside); putString("door", next.door); putLong("call_photo", next.callPhoto); putString("call_name", next.callName); putBoolean("fast", next.fast); putBoolean("touch", next.touch)
         }
     }
 }
