@@ -379,8 +379,8 @@ private fun ChatMenu(sky: Int?, setSky: (Int) -> Unit) {
             Text("Sky", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Color.White.copy(alpha = .7f), style = MaterialTheme.typography.labelMedium)
             SKIES.forEachIndexed { i, name ->
                 DropdownMenuItem({ Text(name, color = Color.White) }, { open = false; setSky(i) },
-                    Modifier.semantics { selected = sky == i },
-                    trailingIcon = { if (sky == i) Icon(Glyph.Check, null, tint = Color.White) })
+                    Modifier.semantics { selected = (sky ?: 0) == i },
+                    trailingIcon = { if ((sky ?: 0) == i) Icon(Glyph.Check, null, tint = Color.White) })
             }
         }
     }

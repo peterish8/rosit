@@ -121,8 +121,13 @@ function letterText(title: unknown, body: unknown, words: string, voice: number)
   let text = body.trim();
   // The style has to show: a diary opens as one, and the other two never do unless it was said.
   const diary = /^dear diary\b/i.test(text);
-  if (voice === 0 && !diary) text = "Dear Diary, " + text;
   if (voice !== 0 && diary && !/dear diary/i.test(words)) throw new BadReply();
+  if (voice === 0) {
+    const rest = text.replace(/^dear diary\b[,:;!.…—-]*/i, "");
+    // A greeting on its own is not an entry.
+    if (!content.test(rest)) throw new BadReply();
+    text = "Dear Diary," + (/^\s/.test(rest) ? "" : " ") + rest;
+  }
   if (!content.test(head) || head.length > 80 || head.includes("\n") ||
       !content.test(text) || text.length > words.length * 2 + 400 ||
       (head + text).includes("<think") ||

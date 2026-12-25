@@ -95,6 +95,8 @@ internal object MomentWidget {
 
     /** A download can finish after sign-out or another chat was opened; then it is thrown away. */
     @Synchronized private fun keep(context: Context, uid: String, bucket: String, id: String, caption: String?, bytes: ByteArray?) {
+        // Removed while the photo was on its way: nothing is written back.
+        if (placed(context).isEmpty()) return
         if (prefs(context).getString("uid", null) != uid || prefs(context).getString("bucket", null) != bucket) return
         if (bytes == null) picture(context).delete() else picture(context).writeBytes(bytes)
         prefs(context).edit().putString("photo", id).putString("caption", caption).apply()

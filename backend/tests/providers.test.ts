@@ -206,3 +206,13 @@ it("drops silent segments from an otherwise spoken recording", async () => {
     { text: " Thank you.", no_speech_prob: 0.9, avg_logprob: -1.4 }]));
   expect(await (await hear(make())).json()).toEqual({ text: "Hello.", provider: "groq" });
 });
+
+it("opens a diary with the exact greeting and never accepts the greeting alone", async () => {
+  const diary = () => send("letter", JSON.stringify({ ...base, voice: 0, allowGroq: true }), make(), "application/json");
+  fetches(groqLetter("Home", "Dear Diary: I arrived."));
+  expect(await (await diary()).json()).toMatchObject({ text: "Home\nDear Diary, I arrived." });
+  fetches(groqLetter("Home", ""));
+  expect((await diary()).status).toBe(503);
+  fetches(groqLetter("Home", "Dear Diary,"));
+  expect((await diary()).status).toBe(503);
+});
