@@ -158,7 +158,9 @@ class ChatScreenTest : Screens() {
         talking(18.1f)
         wait { rule.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty() }
         shot("moment-history")
-        rule.onNodeWithText("React").performClick(); run(.3)
+        rule.onNodeWithText("React").performClick()
+        // The choices open a frame or more later, so wait for them and not for a length of time.
+        wait { rule.onAllNodesWithText("🔥").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("🔥").performClick()
         assertEquals("🔥", reacted)
     }
