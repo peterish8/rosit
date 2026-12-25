@@ -190,12 +190,12 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Changes if:** each bucket needs its own password, or the owner wants the feature public again.
 
 ### A shared memory in chat stays its owner's, and stays live
-**Decided:** a memory is shared into a bucket's chat only after its owner confirms. Later edits sync while Rosit is open, unlocked, signed in and connected. Only the owner can change or stop it. Leaving a bucket does not take back what was already shared there, and the leave dialog says so. Messages load five at a time.
+**Decided:** a memory is shared into a bucket's chat only after its owner confirms. Later edits sync while Rosit is open, unlocked, signed in and connected. Only the owner can change or stop it. Leaving a bucket does not take back what was already shared there, and the leave dialog says so. The chat opens with five messages; earlier ones load up to thirty at a time.
 **Why:** the owner asked for a private invitation, live updates when either person edits, and Convex use as low as possible. No background worker opens the library.
 **Changes if:** edits must reach the other phone while Rosit is closed, or files over 20 MiB must be shared.
 
 ### A friend's photo may show outside the lock
-**Decided:** the moments widget shows the newest photo a friend sent without unlocking Rosit. Placing that widget is the choice; it never reads the library. Signing out or losing access empties it. No push service and no long-lived key were added.
+**Decided:** the moments widget shows the newest photo a friend sent (among the last 120 photos in that chat) without unlocking Rosit. Placing that widget is the choice; it never reads the library. Signing out or losing access empties it. No push service and no long-lived key were added.
 **Why:** the owner asked for photos that appear on the home screen. Push messaging needs a new outside service.
 **Changes if:** photos must arrive within seconds, or after the sign-in has expired.
 
@@ -240,3 +240,8 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Decided:** run `release.yml` with `publish=false`, test that APK as an upgrade, then attach the same file to the GitHub release.
 **Why:** `publish=true` builds again, so the published file would not be the tested one.
 **Changes if:** the workflow can publish an earlier run's artifact.
+
+### A restyle goes online first
+**Decided:** 2.2.4. With online writing on, tapping Diary, Text or Facts asks the online writer first and the phone's model second. If both fail the words stay and a message says why. A new letter is still written on the phone first. With online writing off nothing is sent.
+**Why:** the owner reported that restyling did not work. The phone's tidying is not a restyle, and it was shown as one.
+**Changes if:** the phone's own model becomes good enough on the phones in use.

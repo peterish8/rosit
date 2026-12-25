@@ -34,7 +34,10 @@ async function append(ctx: MutationCtx, bucket: Id<"buckets">, author: string,
   if (prior) {
     // A removed photo keeps its row, so a late retry can not bring it back.
     const gone = prior.moment && !prior.photo;
-    if (prior.bucketId !== bucket || !gone && ("text" in content ? prior.text !== content.text : prior.cardId !== content.cardId))
+    const same = "text" in content
+      ? prior.text === content.text && prior.photo === ("photo" in content ? content.photo : undefined)
+      : prior.cardId === content.cardId;
+    if (prior.bucketId !== bucket || !gone && !same)
       throw new ConvexError("Operation ID conflict");
     return prior.seq;
   }
@@ -108,7 +111,7 @@ export const react = mutation({
     const author = await member(ctx, a.bucketId);
     if (!["❤️", "😂", "😮", "🥺", "🔥"].includes(a.emoji)) throw new ConvexError("Invalid reaction");
     const message = await at(ctx, a.bucketId, a.seq);
-    if (!message) throw new ConvexError("Invalid reaction");
+    if (!message?.photo) throw new ConvexError("Invalid reaction");
     const mine = message.reactions?.find(r => r.by === author)?.emoji;
     const others = (message.reactions ?? []).filter(r => r.by !== author);
     await ctx.db.patch(message._id, { reactions: mine === a.emoji ? others : [...others, { by: author, emoji: a.emoji }] });
@@ -209,7 +212,7 @@ export const publish = mutation({
           upload.retiredAt !== undefined || !upload.completed || upload.attached ||
           upload.mimeType.startsWith("image/") !== (i < photos || key === cover) ||
           (key === cover && upload.size > 256000)) throw new ConvexError("Invalid attachment");
-      await ctx.db.patch(key, { attached: true, cardId: id });
+      await ctx.db.patch(key, { attached: true });
     }
     for (const key of prior) if (!next.includes(key)) await retire(ctx, key);
     const data = { cardId: id, body, story, transcript, files };

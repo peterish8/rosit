@@ -181,6 +181,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var covered = false; private set
     /** A conversation is open: the shared page steps aside for the sky and the sea of this hour. */
     var chatting by mutableStateOf(false)
+    /** The time of day chosen for the conversation on screen, or none to keep the app's own. */
+    var chatSky by mutableStateOf<Int?>(null)
 
     val sprites = mutableStateListOf<Sprite>()
     val names = mutableStateListOf<Name>()
@@ -286,7 +288,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, chatting, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, chatting, chatSky, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
     init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk", "face", "cut", "tl")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
@@ -572,7 +574,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     }
 
     /* ---------- the light follows the clock ---------- */
-    fun hour() = dragging ?: hourOf(prefs) ?: clock()
+    fun hour() = dragging ?: chatSky?.takeIf { s == "shared" && chatting }?.let { HOURS.getOrNull(it) ?: clock() } ?: hourOf(prefs) ?: clock()
     /** Time runs like a time-lapse: any change of hour passes through everything in between. */
     private fun flow() {
         if (!m.knows("hr") || s.isEmpty()) return

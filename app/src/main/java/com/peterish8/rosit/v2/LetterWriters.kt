@@ -15,9 +15,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun interface LetterWriter { suspend fun write(said: String, voice: Int): Letter? }
 
 /**
- * Tried in order. The phone's own model comes first, so words stay on the phone where they can. The
- * server router slots in second once it exists (see docs/BACKEND_PLAN.md). [plainLetter] always ends
- * the line, so a letter is never missing.
+ * A first letter tries the phone's own model, then the online writer if that was switched on, and
+ * [plainLetter] always ends the line, so it is never missing. A restyle is asked for by hand, so it
+ * goes online first and says when it fails instead of passing off the old words as the new style.
  */
 object LetterWriters {
     @Volatile var inFront: List<LetterWriter> = listOf(PhoneModel)
@@ -30,6 +30,15 @@ object LetterWriters {
             if (letter != null && letter.body.isNotBlank()) return if (echoes(letter.title, letter.body) || letter.title.split(' ').size > 8) letter.copy(title = ownTitle(said)) else letter
         }
         return plainLetter(said, voice)
+    }
+
+    internal suspend fun restyle(said: String, voice: Int, cloud: LetterWriter?): Letter {
+        if (voice == EXACT || cloud == null) return write(said, voice)
+        val problem = try {
+            cloud.write(said, voice)?.takeIf { it.body.isNotBlank() }?.let { return it }
+            CloudProblem("busy")
+        } catch (e: CancellationException) { throw e } catch (e: CloudProblem) { e } catch (_: Exception) { CloudProblem("busy") }
+        return try { PhoneModel.write(said, voice) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: throw problem
     }
 }
 

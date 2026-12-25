@@ -45,7 +45,7 @@ function fetches(...replies: (Response | Error | "hang")[]) {
 }
 const hosts = (post: ReturnType<typeof fetches>) => post.mock.calls.map(c => new URL(c[0]).host);
 
-const base = { requestId: "00000000-0000-4000-8000-000000000000", voice: 0, words: "I arrived." };
+const base = { requestId: "00000000-0000-4000-8000-000000000000", voice: 1, words: "I arrived." };
 const write = (env: Env, flags: object = { allowGroq: true, allowRouter: true }) =>
   send("letter", JSON.stringify({ ...base, ...flags }), env, "application/json");
 const hear = (env: Env) => send("transcribe", wave(), env);
@@ -205,4 +205,14 @@ it("drops silent segments from an otherwise spoken recording", async () => {
   fetches(deepgramHeard(""), groqHeard("Hello. Thank you.", [{ text: "Hello.", no_speech_prob: 0.1, avg_logprob: -0.2 },
     { text: " Thank you.", no_speech_prob: 0.9, avg_logprob: -1.4 }]));
   expect(await (await hear(make())).json()).toEqual({ text: "Hello.", provider: "groq" });
+});
+
+it("opens a diary with the exact greeting and never accepts the greeting alone", async () => {
+  const diary = () => send("letter", JSON.stringify({ ...base, voice: 0, allowGroq: true }), make(), "application/json");
+  fetches(groqLetter("Home", "Dear Diary: I arrived."));
+  expect(await (await diary()).json()).toMatchObject({ text: "Home\nDear Diary, I arrived." });
+  fetches(groqLetter("Home", ""));
+  expect((await diary()).status).toBe(503);
+  fetches(groqLetter("Home", "Dear Diary,"));
+  expect((await diary()).status).toBe(503);
 });

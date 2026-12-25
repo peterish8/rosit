@@ -204,7 +204,11 @@ import kotlin.math.min
                 drawRect(NIGHT_SHEET, alpha = 1 - open); drawRect(Color.Black, alpha = .34f * open)
             }, color = Color.Transparent, contentColor = Color.White) {
                 CompositionLocalProvider(LocalCalm provides still, LocalPace provides m.pace) {
-                    Box(Modifier.safeDrawingPadding()) { LocalShared.current({ st.chatting = it }) { a.back() } }
+                    Box(Modifier.safeDrawingPadding()) {
+                        CompositionLocalProvider(com.peterish8.rosit.features.sharing.LocalChatSky provides { st.chatSky = it }) {
+                            LocalShared.current({ st.chatting = it }) { a.back() }
+                        }
+                    }
                 }
             }
         }
@@ -215,7 +219,7 @@ private var gateOf: Gate? = null
 private val SHARED_TYPE = androidx.compose.material3.Typography().run {
     fun androidx.compose.ui.text.TextStyle.ours() = copy(fontFamily = hanken)
     copy(headlineSmall = headlineSmall.ours(), titleLarge = titleLarge.ours(), titleMedium = titleMedium.ours(), bodyLarge = bodyLarge.ours(),
-        bodyMedium = bodyMedium.ours(), bodySmall = bodySmall.ours(), labelLarge = labelLarge.ours(), labelSmall = labelSmall.ours())
+        bodyMedium = bodyMedium.ours(), bodySmall = bodySmall.ours(), labelLarge = labelLarge.ours(), labelMedium = labelMedium.ours(), labelSmall = labelSmall.ours())
 }
 /** What the shared page is made of. Screen tests put made-up conversations here, so no server is asked. */
 internal val LocalShared = androidx.compose.runtime.staticCompositionLocalOf<@Composable ((Boolean) -> Unit, () -> Unit) -> Unit> { { chat, back -> SharedDoor(chat, back) } }

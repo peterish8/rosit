@@ -58,6 +58,7 @@ internal fun sharedErrorMessage(reason: String): String = when (reason) {
     "password" -> "The password is needed again. Go back and open this once more."
     "access" -> "You no longer have access to this bucket. Ask a member for a new invitation."
     "invitation" -> "That invitation is invalid, expired, or already used. Ask for a new code."
+    "full" -> "This bucket already has all the people it can hold."
     "quota" -> "The daily shared upload limit has been reached. Try again after midnight UTC."
     "expired" -> "This upload reservation expired. Start it again from the saved file on this device."
     "invalid" -> "This item could not be accepted. Check the selected file or note and try again."
@@ -142,6 +143,7 @@ class SharedBackend(
             val message = response.optString("errorData").ifBlank { response.optString("errorMessage") }
             val reason = when {
                 "Daily shared upload limit reached" in message -> "quota"
+                "Bucket is full" in message -> "full"
                 "Upload expired" in message -> "expired"
                 "Invitation unavailable" in message || "Invalid invitation" in message || "Invite already exists" in message -> "invitation"
                 "Operation ID conflict" in message -> "conflict"

@@ -29,7 +29,7 @@ class MomentWidgetProvider : AppWidgetProvider() {
             PeriodicWorkRequestBuilder<MomentWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
-    override fun onDisabled(context: Context) { WorkManager.getInstance(context).cancelUniqueWork(WORK) }
+    override fun onDisabled(context: Context) { WorkManager.getInstance(context).cancelUniqueWork(WORK); MomentWidget.empty(context) }
     private companion object { const val WORK = "moment-widget" }
 }
 
@@ -43,12 +43,23 @@ internal object MomentWidget {
     private fun placed(context: Context) = AppWidgetManager.getInstance(context)?.getAppWidgetIds(ComponentName(context, MomentWidgetProvider::class.java)) ?: IntArray(0)
 
     /** The widget follows the chat opened last. */
-    fun follow(context: Context, uid: String, bucket: String) {
+    @Synchronized fun follow(context: Context, uid: String, bucket: String) {
         if (prefs(context).getString("bucket", null) != bucket || prefs(context).getString("uid", null) != uid) clear(context)
         prefs(context).edit().putString("uid", uid).putString("bucket", bucket).apply()
     }
 
-    fun clear(context: Context) {
+    /** Takes the photo away at once when its chat is left or lost. */
+    @Synchronized fun drop(context: Context, bucket: String) {
+        if (prefs(context).getString("bucket", null) == bucket) clear(context)
+    }
+
+    /** The last widget was taken off: its photo goes, so one the sender removes later can not come back with a new widget. */
+    @Synchronized fun empty(context: Context) {
+        prefs(context).edit().remove("photo").remove("caption").apply()
+        picture(context).delete()
+    }
+
+    @Synchronized fun clear(context: Context) {
         prefs(context).edit().clear().apply()
         picture(context).delete()
         draw(context)
@@ -61,19 +72,35 @@ internal object MomentWidget {
         if (SharedAccount(context).currentUser?.uid != uid) return@withContext clear(context)
         try {
             val api = backendFor(context, uid)
-            val latest = (api.query("chat:moments", JSONObject().put("bucketId", bucket)) as JSONArray).rows()
-                .firstOrNull { !it.getBoolean("mine") && it.has("photo") }
+            var page = (api.query("chat:moments", JSONObject().put("bucketId", bucket)) as JSONArray).rows()
+            var latest = page.friends()
+            // Your own photos can fill a page; look a few further back for theirs.
+            var more = 3
+            while (latest == null && page.size == 30 && more-- > 0) {
+                page = (api.query("chat:moments", JSONObject().put("bucketId", bucket).put("before", page.last().getLong("seq"))) as JSONArray).rows()
+                latest = page.friends()
+            }
             val id = latest?.getString("photo").orEmpty()
             if (id != prefs(context).getString("photo", "")) {
-                if (latest == null) picture(context).delete() else picture(context).writeBytes(api.download(id))
-                prefs(context).edit().putString("photo", id).putString("caption", latest?.optString("text")).apply()
-                draw(context)
+                keep(context, uid, bucket, id, latest?.optString("text"), latest?.let { api.download(id) })
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             // Offline or signed out keeps what is there; losing access takes it away.
             if ((e as? SharedRequestException)?.reason in listOf("access", "password")) clear(context)
         }
+    }
+
+    private fun List<JSONObject>.friends() = firstOrNull { !it.getBoolean("mine") && it.has("photo") }
+
+    /** A download can finish after sign-out or another chat was opened; then it is thrown away. */
+    @Synchronized private fun keep(context: Context, uid: String, bucket: String, id: String, caption: String?, bytes: ByteArray?) {
+        // Removed while the photo was on its way: nothing is written back.
+        if (placed(context).isEmpty()) return
+        if (prefs(context).getString("uid", null) != uid || prefs(context).getString("bucket", null) != bucket) return
+        if (bytes == null) picture(context).delete() else picture(context).writeBytes(bytes)
+        prefs(context).edit().putString("photo", id).putString("caption", caption).apply()
+        draw(context)
     }
 
     fun draw(context: Context) {
@@ -89,6 +116,8 @@ internal object MomentWidget {
         if (image == null) views.setImageViewResource(R.id.moment_widget_photo, R.drawable.widget_sky)
         else views.setImageViewBitmap(R.id.moment_widget_photo, image)
         val caption = if (image == null) context.getString(R.string.moment_widget_empty) else prefs(context).getString("caption", "").orEmpty()
+        views.setContentDescription(R.id.moment_widget_photo,
+            if (image == null) context.getString(R.string.moment_widget_empty) else context.getString(R.string.moment_widget_photo))
         views.setTextViewText(R.id.moment_widget_words, caption)
         views.setViewVisibility(R.id.moment_widget_words, if (caption.isBlank()) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.moment_widget_root, PendingIntent.getActivity(context, 2,
