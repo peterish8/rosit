@@ -1,5 +1,7 @@
 # Handoff 2026-12-25: finish releasing Rosit 2.2.4 (29)
 
+**Finished 2026-12-25: v2.2.4 is published, tagged and recorded. Nothing below needs doing.**
+
 2.2.4 is merged and the server is deployed, but **it is not released or tagged yet**. The only blocker found, extra native libraries in the all-phones APK, is fixed and verified in PR 22, which is waiting for checks.
 
 ## 1. Read first

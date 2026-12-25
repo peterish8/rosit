@@ -1,5 +1,7 @@
 Copy everything below the line.
 
+**Finished 2026-12-25: v2.2.4 is published, tagged and recorded. Nothing below needs doing.**
+
 ---
 
 You are finishing the release of Rosit 2.2.4 (29), an Android app, in the GitHub repository `peterish8/rosit` (this file is on branch `codex/release-handoff`; the code is in `main` and pull request 22). Do not rely on any earlier conversation.
