@@ -91,7 +91,8 @@ android {
 }
 
 // Phones only. The other two kinds are for emulators, which run these as well, and were a third of the download.
-androidComponents { onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.addAll("lib/x86/**", "lib/x86_64/**") } }
+// The last three are processors no supported phone has; a library (JNA, under Convex) still ships them.
+androidComponents { onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.addAll("lib/x86/**", "lib/x86_64/**", "lib/armeabi/**", "lib/mips/**", "lib/mips64/**") } }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 room { schemaDirectory("$projectDir/schemas") }
