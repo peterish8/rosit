@@ -2,8 +2,13 @@ name: Shared backend checks
 on:
   push:
     branches: [main]
+    paths: ['backend/**', '.github/workflows/shared-backend.yml']
   pull_request:
     branches: [main]
+    paths: ['backend/**', '.github/workflows/shared-backend.yml']
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
