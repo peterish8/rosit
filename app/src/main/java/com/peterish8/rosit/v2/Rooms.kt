@@ -1,5 +1,11 @@
 package com.peterish8.rosit.v2
 
+import androidx.compose.ui.semantics.onLongClick
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -296,7 +302,7 @@ private var padRight: ((String) -> Unit)? = null
             if (next != null) a.go("update") else if (open == "Updates") open = null else { open = "Updates"; if (!updates.busy) updates.press(context) }
         }) { UpdateCard(updates) }
         // The only way to what is shared. It says nothing about what is behind it.
-        Box(Modifier.padding(top = 20.dp).fillMaxWidth()) { Tap("Private", { a.go("shared") }, Modifier.align(Alignment.Center).size(48.dp), give = false) { Glyph(Icon.Lock, 14f, Color(0x66C9BCC7)) } }
+        Box(Modifier.padding(top = 20.dp).fillMaxWidth()) { Held("Private", { a.go("shared") }, Modifier.align(Alignment.Center).size(48.dp)) { Glyph(Icon.Lock, 14f, Color(0x66C9BCC7)) } }
         Box(Modifier.height((40 + st.foot).dp))
     } }
 }
@@ -541,4 +547,13 @@ private var padRight: ((String) -> Unit)? = null
             Box(Modifier.height((40 + st.foot).dp))
         }
     } }
+}
+
+/** Nothing happens for a tap: it opens after being held for five seconds, so it is not found by accident. */
+@Composable private fun Held(label: String, open: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+    val now = rememberUpdatedState(open); val buzz = LocalHapticFeedback.current
+    Box(modifier.pointerInput(Unit) { detectTapGestures(onPress = {
+        // The wait ends early when the finger lifts or the page scrolls.
+        if (withTimeoutOrNull(5000) { tryAwaitRelease() } == null) { buzz.performHapticFeedback(HapticFeedbackType.LongPress); now.value() }
+    }) }.semantics { contentDescription = label; onLongClick("Open") { now.value(); true } }, Alignment.Center) { content() }
 }

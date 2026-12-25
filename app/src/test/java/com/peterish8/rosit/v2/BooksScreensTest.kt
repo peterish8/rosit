@@ -1,5 +1,6 @@
 package com.peterish8.rosit.v2
 
+import androidx.compose.ui.test.performTouchInput
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,18 @@ class BooksScreensTest : Fingers() {
     }
     @Test fun offMeansNothingIsThere() { open(); swipe(250f, 784f, 150f, 784f); run(1.0); assertFalse(st.reveal); assertEquals(0f, nav(), .001f); assertFalse(has("Books")); go("settings"); run(2.5); tap("Letters and books", 1.0); shot("books-settings"); assertTrue(has("Books")) }
 
+    @Test fun theOtherSideOfTheBar() {
+        open(prefs = V2Prefs(nightly = true, beside = true)); assertFalse(has("Private"))
+        swipe(150f, 784f + st.dy, 260f, 784f + st.dy); run(1.5); assertTrue(st.tucked); assertEquals(-1f, nav(), .02f); shot("beside-0-home")
+        swipe(260f, 784f + st.dy, 150f, 784f + st.dy); run(1.5); assertFalse(st.tucked); assertFalse("No books here to go on to", st.reveal); assertEquals(0f, nav(), .02f)
+        swipe(150f, 784f + st.dy, 260f, 784f + st.dy); run(1.5); tap("Private", 2.5); assertEquals("shared", st.a.route); shot("beside-1-door")
+    }
+    @Test fun theLockOpensOnlyWhenHeld() {
+        open(); go("settings"); run(2.5)
+        val lock = rule.onNode(androidx.compose.ui.test.hasContentDescription("Private")); repeat(5) { swipe(195f, 760f, 195f, 240f); run(1.0) }
+        lock.performTouchInput { down(center) }; run(1.0); lock.performTouchInput { up() }; run(1.0); assertEquals("A short press does nothing", "settings", st.a.route)
+        lock.performTouchInput { down(center) }; run(5.5); assertEquals("shared", st.a.route); run(2.0); shot("door-held")
+    }
     @Test fun makingOne() {
         open(prefs = on); go("books"); run(2.5); shot("books-empty")
         assertFalse("No other bar on top of the title", has("Tap the ones you want")); tap("New book", 2.0); val id = st.id!!; shot("books-make-empty")

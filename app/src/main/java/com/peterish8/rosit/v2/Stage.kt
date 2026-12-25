@@ -288,7 +288,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, chatting, chatSky, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, tucked, chatting, chatSky, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
     init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk", "face", "cut", "tl")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
@@ -304,6 +304,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     /* ---------- books ---------- */
     /** The round button beside the bar is out. */
     var reveal by mutableStateOf(false)
+    /** The other side of the bar is out. */
+    var tucked by mutableStateOf(false)
     val shelfTop = 214f
     fun shelfAt(i: Int) = (36f + 110 * (i % 3)) to (shelfTop + SHELF_ROW * (i / 3))
     fun makePose(i: Int) = Pose(36f + 82 * (i % 4), 136f + MAKE_ROW * (i / 4), 72f, 96f, 18f, d = .03f * i, list = "bookedit", top = 126f)
@@ -499,7 +501,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         m.to("sc0", q.color.red, 7f); m.to("sc1", q.color.green, 7f); m.to("sc2", q.color.blue, 7f)
         val b = q.cta
         m.to("bx", b.x, 8.6f, .86f); m.to("by", b.y, 8.6f, .86f); m.to("bw", b.w, 8.6f, .86f); m.to("bh", b.h, 8.6f, .86f); m.to("br", b.r, 8.6f, .86f); m.to("bo", b.o, if (b.o > 0) 11f else 22f, .86f)
-        m.to("nav", q.nav, 9f, 1f, if (q.nav > 0 && m["nav"] < .5f) .12f else 0f); m.to("act", q.act, 9f, .9f); (reveal && prefs.books && q.nav > 0).let { m.to("bk", if (it) 1f else 0f, 8f, .46f) }
+        m.to("nav", q.nav, 9f, 1f, if (q.nav > 0 && m["nav"] < .5f) .12f else 0f); m.to("act", q.act, 9f, .9f); m.to("bk", if (q.nav <= 0) 0f else if (reveal && prefs.books) 1f else if (tucked && prefs.beside) -1f else 0f, 8f, .46f)
         m.to("pl", q.player, 8.6f); m.to("po", q.plays, 9f, 1f, if (q.plays > 0 && m["po"] < .5f) .18f else 0f)
         m.to("ring", q.ring, if (q.ring > 0) 10f else 24f)
         day?.takeIf { YearMonth.from(it) == month }?.let { val (x, y) = cell(it); m.to("rx", x, 11f, .85f); m.to("ry", y, 11f, .85f) }

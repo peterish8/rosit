@@ -1,5 +1,6 @@
 package com.peterish8.rosit.features.sharing
 
+import com.peterish8.rosit.v2.V2Store
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -87,6 +88,7 @@ class SharedAccount(context: Context) {
     suspend fun signOut(context: Context) {
         store.clear()
         MomentWidget.clear(appContext)
+        V2Store.update(appContext) { it.copy(beside = false) }
         ChatUpdates.changed()
         CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
     }
