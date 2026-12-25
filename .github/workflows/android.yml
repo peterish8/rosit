@@ -1,13 +1,33 @@
 name: Android checks
 
-# Nothing here reads documents, the server or the 1.x archive, so a change to only those skips the build.
+# Nothing here reads documents, the server, the 1.x archive or the other workflows, so a change to only those skips the build.
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'backend/**', 'archive/**']
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'backend/**'
+      - 'archive/**'
+      - '.gitignore'
+      - '.ignore'
+      # These cannot change what this workflow builds. "Workflow checks" validates them.
+      - '.github/workflows/release.yml'
+      - '.github/workflows/shared-backend.yml'
+      - '.github/workflows/workflow-checks.yml'
   pull_request:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'backend/**', 'archive/**']
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'backend/**'
+      - 'archive/**'
+      - '.gitignore'
+      - '.ignore'
+      # These cannot change what this workflow builds. "Workflow checks" validates them.
+      - '.github/workflows/release.yml'
+      - '.github/workflows/shared-backend.yml'
+      - '.github/workflows/workflow-checks.yml'
 
 permissions:
   contents: read
