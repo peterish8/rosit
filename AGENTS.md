@@ -78,6 +78,7 @@ From `backend/`: `npm ci`, `npm run typecheck`, `npm test`.
 - Compare finished screens and motion with the approved design, not with your memory of it.
 - After lock or screenshot changes, test with the PIN, with the phone's lock and with no PIN. Extend `GuardScreensTest`.
 - Run `testReleaseUnitTest` as well as `testDebugUnitTest` before starting the release workflow.
+- **After adding a library with native code:** build with `./gradlew.bat assembleRelease -PperPhone=true` and list each APK's `lib/` folders; only `arm64-v8a` and `armeabi-v7a` may be there.
 - Wait for the state you need, not for the call that asked for it to return.
 - Say what passed, what failed and what was not checked. A build that compiles proves only that it compiles.
 - Write new mistakes in `docs/lessons.md`, new choices in `docs/decisions.md`, and update `docs/ARCHITECTURE.md` when the structure changes.

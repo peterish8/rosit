@@ -4,6 +4,18 @@
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).
 
+## 2026-12-25: releasing 2.2.4
+
+**1. The first release build stopped on the all-phones APK.** `rosit.apk` held `armeabi`, `mips` and `mips64` libraries. *Cause:* they came with a new dependency (the Convex client, through JNA), and only the release workflow looks inside the APK, so the pull request checks passed. *Fix:* `app/build.gradle.kts` leaves those folders out of the release build. *Rule:* after adding a library with native code, list the libraries in the release APK before merging.
+
+**2. A removed photo widget could still be given its photo.** *Cause:* removing the widget deleted the picture but a download already on its way still passed the account and chat check. *Fix:* `MomentWidget.keep` also checks that a widget is still there. *Rule:* when something is removed, check every slow write that could bring it back.
+
+**3. A diary could open as `Dear Diary:` or hold the greeting alone.** *Cause:* the check looked for the two words and added the greeting before asking whether anything was written. *Fix:* `letterText` in `backend/worker/providers.ts` checks the rest first and writes `Dear Diary,` itself.
+
+**4. A local commit carried a co-author line.** *Cause:* a tool's default commit instructions were followed over `AGENTS.md`. *Fix:* the message was amended before the push.
+
+**Would do differently:** read the review comments and look at the built APK before calling a feature ready to release.
+
 ## 2026-12-25: release checks on a busy machine
 
 The Android build daemon ran out of native memory while other builds were still running. Stop only confirmed leftover processes, run one build at a time, and use the independent CI results; an interrupted run is not a passing check.
