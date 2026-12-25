@@ -201,7 +201,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
     }
     val thread = bucketId
     if (chat && thread != null && activeUid != null) {
-        LiveChat(activeUid, thread, bucketName, { toList() }, onShut, notice = error,
+        LiveChat(activeUid, thread, bucketName, { toList() }, onShut, notice = error, clearNotice = { error = null },
             actions = listOfNotNull(
                 ("Invite someone" to { invite() }).takeIf { role == "owner" },
                 "Members" to { showMembers() },
@@ -339,6 +339,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
             else {
                 // Straight into what was just made or joined.
                 refresh()
+                while (buckets.none { it.id == made } && next != null) refresh(next)
                 buckets.firstOrNull { it.id == made }?.let(::openBucket)
             }
         } }, enabled = (if (current == "join") invitationIn(value) != null else value.isNotBlank()) && !busy) }, dismissButton = { RositTextButton("Cancel", { dialog = null }, enabled = !busy) })

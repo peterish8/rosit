@@ -96,7 +96,7 @@ private fun List<JSONObject>.keepingEarlier(shown: List<JSONObject>) =
 
 @Composable
 internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Unit, shut: () -> Unit,
-    notice: String? = null, actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null) {
+    notice: String? = null, clearNotice: () -> Unit = {}, actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null) {
     val app = LocalContext.current.applicationContext
     val sync = remember(uid) { ChatSync(app, uid) }
     val api = remember(uid) { backendFor(app, uid) }
@@ -265,9 +265,9 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                     .filter { (op, _) -> rows.none { it.optString("op") == op } },
                 ready = ready, connecting = !ready && problem == null && !(tried && errors[uid to bucket] != null),
                 issue = notice ?: problem ?: errors[uid to bucket], syncing = sendingMemory, busy = loading, draft = draft, list = list,
-                back = back, retry = { problem = null; ChatUpdates.changed(); if (!ready) retry++ }, signIn = { run {
+                back = back, retry = { problem = null; clearNotice(); ChatUpdates.changed(); if (!ready) retry++ }, signIn = { run {
                     val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
-                    if (SharedAccount(app).renew(activity)) { problem = null; retry++ }
+                    if (SharedAccount(app).renew(activity)) { problem = null; clearNotice(); retry++ }
                 } },
                 actions = actions, invite = invite,
                 change = { draft = it }, pick = { picking = true },
