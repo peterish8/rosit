@@ -3,6 +3,16 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.2.6 production release
+
+- [Hosted build](https://github.com/peterish8/rosit/actions/runs/51824706885), source `cce0c8b`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.6) are those same files, version 2.2.6 (31), original production key:
+  - `rosit.apk`, any phone: `922448a07c8192ecc18c3eed7c82ff4ea4a1f3a008c7bc5286a8bdd41b4dc73d`
+  - `rosit-arm64-v8a.apk`: `c223469f36e6eb4f76dfc3f94b09f37aa604cc0ff7b8db38b275914176ca7c3b`
+  - `rosit-armeabi-v7a.apk`: `8c33fa585df51489cc6ee7ed3c79ddf7085ac826a9ac4a9f84a99d65c699ca57`
+- Release tests, release lint and production signing passed in that build.
+- Upgrade on an Android 15 emulator, published 2.2.5 to `rosit.apk`: it opened to the PIN screen with no crash, and the saved files, database row counts and PIN file were unchanged. No server change.
+- Not verified: anything past the PIN screen, a physical phone, Google sign-in, automatic renewal, the password page, buckets, invitations, joining, and two real accounts.
+
 ## 2.2.4 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51781207278), source `8404374`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.4) are those same files, version 2.2.4 (29), original production key. GitHub's checksums of the draft matched the checked files before it was made public:
