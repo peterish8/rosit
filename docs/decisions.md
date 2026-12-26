@@ -282,3 +282,8 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Decided:** a memory can hold video, and sharing that memory sends its photos, voice and words only. The server and its protocol are unchanged. The check reads the file's tracks, not its name or type.
 **Why:** the owner asked for private video without cloud upload, and a container can call a video sound.
 **Changes if:** the owner asks for video sharing. That needs a backend design, size limits and consent wording first.
+
+### The video viewer is an overlay, not a new screen
+**Decided:** a clip opens over the screen that asked for it, with `MediaPlayer` and a `TextureView`, and never starts by itself. No player library was added.
+**Why:** the one-stage design keeps the place and the letter underneath, and the platform player is enough for local files.
+**Changes if:** clips from common phones fail to play, or trimming or captions are asked for.

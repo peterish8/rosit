@@ -79,7 +79,7 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
     val measurer = rememberTextMeasurer(2)
     val psTall = remember(ps, k) { min(440f, measurer.measure(ps, style(18f * k, 27f * k, 500), constraints = Constraints(maxWidth = 310), density = Density(1f, 1f)).size.height + 92f) }
     var picked by remember(mem?.id, st.shown) { mutableStateOf(mem?.day ?: today) }; var month by remember(mem?.id, st.shown) { mutableStateOf(YearMonth.from(picked)) }; var step by remember(mem?.id, st.shown) { mutableIntStateOf(0) }
-    fun open(to: String) = st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> if (mem?.photos.isNullOrEmpty()) 172f else 224f; EDIT -> if (st.reel) 328f else 276f; ORDER -> 224f; LISTEN -> 224f; else -> if (mem?.voice == null) 224f else 276f })
+    fun open(to: String) = st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> if (mem?.photos.isNullOrEmpty()) 172f else 224f; EDIT -> if (st.reel) 380f else 328f; ORDER -> 224f; LISTEN -> 224f; else -> if (mem?.voice == null) 224f else 276f })
     fun save() { val it = mem ?: return; st.menu = false; if (picked != it.day) a.redate(it, picked) }
 
     Kid(st, "l-ps", 0, on = { on(it) && it.open?.ps?.isNotEmpty() == true }) {
@@ -99,6 +99,7 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
         val edit = listOfNotNull(
             Item("Words and P.S.", Icon.Pen) { st.menu = false; a.go("edit/${mem?.id}") },
             Item("Add photos", Icon.Plus) { st.menu = false; mem?.let { f.openMore(it.id) } },
+            Item("Add videos", Icon.Play) { st.menu = false; mem?.let { f.openVideos(it.id) } },
             if (st.reel) Item("Photo order", Icon.Photo, true) { open(ORDER) } else null,
             Item("Change the day", Icon.Calendar) { open(DATE) },
             Item(if (mem?.id in a.library.excluded) "Suggest again" else "Skip in rotation", Icon.Home) {

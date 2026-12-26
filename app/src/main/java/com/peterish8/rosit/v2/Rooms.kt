@@ -411,8 +411,9 @@ private var padRight: ((String) -> Unit)? = null
 internal data class MemoryFilters(
     val photos: Boolean = false, val voice: Boolean = false, val writing: Boolean = false,
     val unfiled: Boolean = false, val bucket: String? = null, val month: java.time.YearMonth? = null,
+    val videos: Boolean = false,
 ) {
-    fun accepts(m: Mem) = (!photos || m.photos.isNotEmpty()) && (!voice || m.voice != null) &&
+    fun accepts(m: Mem) = (!photos || m.photos.isNotEmpty()) && (!videos || m.videos.isNotEmpty()) && (!voice || m.voice != null) &&
         (!writing || m.letter.isNotBlank() || m.ps.isNotBlank()) && (!unfiled || m.buckets.isEmpty()) &&
         (bucket == null || m.buckets.any { it.id == bucket }) &&
         (month == null || java.time.YearMonth.from(m.at) == month)
@@ -480,6 +481,7 @@ internal data class MemoryFilters(
             }
             chip("All", filters == MemoryFilters()) { filters = MemoryFilters() }
             chip("Photos", filters.photos) { filters = filters.copy(photos = !filters.photos) }
+            chip("Videos", filters.videos) { filters = filters.copy(videos = !filters.videos) }
             chip("Voice", filters.voice) { filters = filters.copy(voice = !filters.voice) }
             chip("Writing", filters.writing) { filters = filters.copy(writing = !filters.writing) }
             chip("Unfiled", filters.unfiled) { filters = filters.copy(unfiled = !filters.unfiled, bucket = null) }
@@ -638,8 +640,9 @@ internal data class MemoryFilters(
         val summary = remember(memories) {
             val photos = memories.sumOf { it.photos.size }
             val recordings = memories.count { it.voice != null }
+            val clips = memories.sumOf { it.videos.size }
             val bytes = memories.flatMap { it.record.assets }.distinctBy { it.id }.sumOf { it.byteCount }
-            "${memories.size} memories, $photos photos, $recordings recordings. Media uses ${android.text.format.Formatter.formatFileSize(context, bytes)}."
+            "${memories.size} memories, $photos photos, ${if (clips == 0) "" else "$clips videos, "}$recordings recordings. Media uses ${android.text.format.Formatter.formatFileSize(context, bytes)}."
         }
         T(summary, 16f, 24f, Modifier.padding(top = 8.dp), color = NIGHT_META)
         T(quiet("One locked file with everything in it. *Restoring adds to what is here and removes nothing.*"), 22f, 30f, Modifier.padding(top = 10.dp), track = -.015f)

@@ -54,6 +54,8 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     var asking by mutableStateOf(false); private set
     private var answer: (() -> Unit)? = null
     var openMore: (String) -> Unit = {}
+    /** Asks the system picker for clips: for a kept memory, or for the one being made. */
+    var openVideos: (String?) -> Unit = {}
     var exportLetter: (String) -> Unit = {}
     private val handed = HashSet<String>()
     private var waiting: Job? = null
@@ -62,13 +64,14 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /* ---------- going round ---------- */
     fun back() {
         when {
+            st.showing != null -> st.showing = null
             st.view -> st.look(false)
             st.sure -> st.sure = false
             st.menu -> st.menu = false
             st.s == "letter" && st.tale.open -> st.tale.close()
             st.adding != null -> st.adding = null
             st.selecting && st.s == "bucket" -> { st.selecting = false; st.select = emptySet() }
-            st.s == "letter" && st.read > 1f && st.open?.photos?.isNotEmpty() == true -> st.glide(0f)
+            st.s == "letter" && st.read > 1f && st.open?.face?.isNotEmpty() == true -> st.glide(0f)
             st.s == "ring" -> { NightCall.hush(context); a.back() }
             st.s == "cam" && !quick || st.s == "how" -> a.back()
             st.s == "cam" && c.state.photos.isNotEmpty() -> a.swap("read")
@@ -139,6 +142,12 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         if (key !in st.chosen && st.chosen.size >= MOST_PHOTOS) { a.say("One memory holds $MOST_PHOTOS photos"); return }
         st.feel(Touch.Tick); st.chosen = if (key in st.chosen) st.chosen - key else st.chosen + key
     }
+    /** What came back from the phone's picker: photos join the choice, clips go straight into the draft. */
+    fun chosen(uris: List<Uri>) {
+        val (clips, photos) = uris.partition { context.contentResolver.getType(it)?.startsWith("video/") == true }
+        if (clips.isNotEmpty()) { c.addVideos(clips); st.feel(Touch.Land) }
+        picked(photos)
+    }
     fun picked(uris: List<Uri>) {
         if (uris.isEmpty()) return
         val room = MOST_PHOTOS - st.chosen.size; val fresh = uris.map { Shot(it.toString(), it) }.filter { n -> st.roll.none { it.key == n.key } }
@@ -161,7 +170,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         st.roll = st.roll.map { s -> val item = c.origin[s.key]; if (item != null && s.model is File && s.model != c.file(item)) s.copy(model = c.file(item)) else s }
     }
     fun pickDone() {
-        if (st.chosen.isEmpty() && !c.state.call && "read" !in a.stack) return
+        if (st.chosen.isEmpty() && c.state.videos.isEmpty() && c.state.adding == 0 && !c.state.call && "read" !in a.stack) return
         hand()
         when { "read" in a.stack.dropLast(1) -> a.back(); c.state.call -> letter(2.9, .35); else -> a.go("how") }
     }
@@ -343,7 +352,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
 
     fun keep() {
-        if (c.state.adding > 0) { a.say("Still adding a photo"); return }
+        if (c.state.adding > 0) { a.say("Still adding to this memory"); return }
         if (c.state.empty && c.state.said.isBlank()) { a.say("Add a photo or a few words first"); return }
         val first = st.chosen.firstOrNull()
         c.keep { id -> scope.launch {

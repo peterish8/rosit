@@ -156,7 +156,7 @@ import kotlin.math.min
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
     LaunchedEffect(today) { st.say = null }
     LaunchedEffect(st.s, st.last, st.say, a.library) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
-    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.tale.open || st.sure || st.adding != null || st.selecting)) { f.back() }
+    BackHandler(!locked && (quick || a.stack.size > 1 || st.showing != null || st.view || st.menu || st.tale.open || st.sure || st.adding != null || st.selecting)) { f.back() }
 
     /* ---------- the lock ---------- */
     val pad = remember(st) { Pad(scope, st, { V2Store.now(context).pinLength }, { RositPinStore(context).verify(it) }) { pin -> V2Store.update(context) { it.copy(pinLength = pin.length) }; enter(st, gateOf) } }
@@ -195,7 +195,7 @@ import kotlin.math.min
                 CamPage(f); ReadPage(f)
                 val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) { ShelfButton(f); AsideButton(f) }; PauseButton(st) { if (st.chooseWords) f.type() else if (st.s == "talk" || st.s == "call") f.pause() }
                 val n = st.chosen.size; val call = c.state.call
-                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (st.chooseWords) "Talk" else if (n <= 1) "Done" else "Done, $n photos"
+                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (st.chooseWords) "Talk" else if (n <= 1 || c.state.videos.isNotEmpty()) "Done" else "Done, $n photos"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
                 val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "how" -> "Talk"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "book" -> "Add a thought"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else "Keep it"; "file" -> "Done"; "update" -> updates.button; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
                 BigButton(st, name, !(st.s == "read" && (c.state.saving || st.tale.busy)) && !(st.s == "update" && updates.busy) && !st.sent, {
@@ -204,6 +204,7 @@ import kotlin.math.min
                 Ripples(st)
                 NoteBar(st)
                 SurePage(f)
+                if (!locked) ClipViewer(f, tape)
             }
         }
         // The shared page lies over the stage. In a conversation it clears, and the one sky and sea show through.
@@ -297,7 +298,7 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) f.record() else { a.say("The microphone is off for Rosit. You can write instead."); f.type() } }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { if (a.route != "cam") a.go("cam") } else { a.say("The camera is off for Rosit. You can allow it in Android’s settings."); if (f.quick) f.leave() } }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (f.canSee()) f.recent() else a.say("That is fine. “From your phone” still works.") }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { f.picked(it) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { f.chosen(it) }
     // The memory they are for is remembered, even if Android closes Rosit while the photos are being chosen.
     var into by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -323,12 +324,23 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
         }
     }
     val more = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { uris -> into?.let { a.addPhotos(it, uris) }; into = null }
+    // Clips are bound to where they were asked from, so they never land in whatever happens to be open later.
+    var clipsFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var forDraft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val clips = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { uris ->
+        val kept = clipsFor; val draft = forDraft; clipsFor = null; forDraft = null
+        if (uris.isNotEmpty()) when {
+            kept != null -> if (f.st.locked) a.say("Rosit locked before the video was added. Pick it again.") else a.addVideos(kept, uris)
+            draft != null -> f.c.addVideos(uris, draft)
+        }
+    }
     SideEffect {
         f.exportLetter = { id -> exportId = id; document.launch("Memory.txt") }
         f.openMore = { into = it; more.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         f.askMic = { mic.launch(Manifest.permission.RECORD_AUDIO) }; f.askCamera = { camera.launch(Manifest.permission.CAMERA) }
         f.askPhotos = { photos.launch(when { Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED); Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES); else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE) }) }
-        f.openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        f.openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+        f.openVideos = { memory -> clipsFor = memory; forDraft = if (memory == null) f.c.state.draft.id else null; clips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     }
     if (f.quick) LaunchedEffect(Unit) { if (!allowed(f.context, Manifest.permission.CAMERA)) f.askCamera() }
 }

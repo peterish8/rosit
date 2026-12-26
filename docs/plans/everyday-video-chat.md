@@ -157,3 +157,10 @@ These are proposals after the verified video and conversation work. They are not
 - Tests: `VideoImportTest` (silent and WebM clips, wrong types, the size limit and one byte over, a clip beside 20 photos).
 - The system picker entry points are in the Phase 3 commit.
 - Not verified: a real picker, revoked access, low storage, a backup of a large library on a phone.
+
+### Phase 3, playback and management
+
+- Entry points: "From your phone" takes photos and videos; "Add video" on the review page; "Add videos" in a letter's Edit menu; counts and "Watch" buttons on the pick, how, review and letter screens; a play mark on pictures with a clip; a Videos search filter.
+- `Player.kt`: play, pause, seek, elapsed and total time, previous and next, replay, remove with Undo, a retry state for a clip that cannot be played, and a screen reader value on the seek bar.
+- A video-only memory is shown by a still of its clip when the phone can make one.
+- Tests: `VideoScreensTest` opens, closes, removes, restores and filters. Robolectric has no decoder, so playback, stills, rotation, audio focus and headphone removal are not verified and need a phone.
