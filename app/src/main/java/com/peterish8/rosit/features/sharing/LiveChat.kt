@@ -1,5 +1,9 @@
 package com.peterish8.rosit.features.sharing
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -397,7 +401,7 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
             RositTextButton("Invite someone", { invite?.invoke() })
         } }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
+            LazyColumn(Modifier.fillMaxSize().fadingTop(), state = list, reverseLayout = true,
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom), contentPadding = PaddingValues(vertical = 12.dp)) {
                 if (syncing) item("syncing") { ChatNote { Text("Memory update waiting to sync") } }
                 itemsIndexed(waiting, key = { _, it -> it.first }) { i, (op, text) ->
@@ -438,7 +442,7 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
                 exit = fadeOut(tween(ms(140)))) {
                 val n = held(!atLatest, unread)
                 Tap(if (n == 0) "Go to the latest message" else "$n new. Go to the latest message", { scope.launch { list.toLatest(calm) } },
-                    Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp), FROST) {
+                    Modifier.heightIn(min = 48.dp).border(1.dp, RIM, RoundedCornerShape(24.dp)), RoundedCornerShape(24.dp), FROST) {
                     Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                         Text(if (n == 0) "Latest" else "$n new", color = Color.White, style = MaterialTheme.typography.labelLarge)
                         Drawn(Glyph.Down, 18f)
@@ -448,6 +452,12 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
         }
         ChatComposer(draft, ready, busy, change, pick, send, snap)
     }
+}
+
+/** Messages leave softly under the title instead of being cut off by it. */
+private fun Modifier.fadingTop() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, endY = 28.dp.toPx()), blendMode = BlendMode.DstIn)
 }
 
 @Composable

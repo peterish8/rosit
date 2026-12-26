@@ -94,16 +94,21 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
     Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) { T("Pick the moment", 35f, 44f, track = -.025f, lines = 1, most = 1f) }
     val dated = held(st.s == "pick", f.c.state.takeIf { it.dated }?.draft?.eventDate)
     Kid(st, "p-day", 1, Modifier.at(24f, 98f), on = { on(it) && it.c.state.dated }) { if (dated != null) T("For ${java.time.Instant.ofEpochMilli(dated).atZone(java.time.ZoneId.systemDefault()).format(day("EEEE d MMMM"))}", 18f, 26f, color = SOFT, lines = 1, most = 1.15f) }
-    Kid(st, "p-clips", 2, Modifier.at(24f, 684f + st.dy), on = { on(it) && !it.c.state.call && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0 && it.chosen.isEmpty()) }) { Clips(f, Color(4, 9, 34, 224)) }
+    Kid(st, "p-clips", 2, Modifier.at(0f, 696f + st.dy).width(390.dp), on = { on(it) && !it.c.state.call && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0 && it.chosen.isEmpty()) }) { Box(Modifier.align(Alignment.Center)) { Clips(f) } }
 
 }
 
 /** The number stays as it was while the button that says it leaves. */
 @Composable private fun clipCount(c: Create) = held(c.videos.isNotEmpty() || c.adding > 0, c.videos.size)
 /** The clips of the memory being made: how many there are, and the way into them. */
-@Composable private fun Clips(f: Flow, fill: Color = Color.White.copy(alpha = .16f)) {
+@Composable private fun Clips(f: Flow) {
     val n = clipCount(f.c.state)
-    Pill(if (n == 0) "Adding…" else if (n == 1) "Watch 1 video" else "Watch $n videos", fill = fill, enabled = n > 0) { f.watch(null) }
+    Tap(null, { f.watch(null) }, Modifier.heightIn(min = 48.dp), RoundedCornerShape(28.dp), Color(4, 9, 34, 158), enabled = n > 0) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Glyph(Icon.Play, 16f)
+            T(if (n == 0) "Adding…" else if (n == 1) "Watch 1 video" else "Watch $n videos", 17f, 24f, lines = 1, most = 1.2f)
+        }
+    }
 }
 
 /* ---------- the camera ---------- */
@@ -261,12 +266,11 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
             Tap(null, { f.openVideos(null) }, Modifier.height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f), enabled = !s.saving) { T("Add video", 16f, 22f, Modifier.padding(horizontal = 14.dp), lines = 1, most = 1.15f) }
         }
         // With photos the clips sit on their corner; without, they have a card of their own beside "Add a photo".
-        Kid(st, "r-clips", 3, on = { on(it) && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0) }) {
+        Kid(st, "r-clips", 3, on = { on(it) && it.chosen.isEmpty() && it.c.state.photos.isEmpty() && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0) }) {
             val n = clipCount(s)
-            if (s.photos.isEmpty() && st.chosen.isEmpty()) Tap(if (n == 0) "Adding…" else if (n == 1) "1 video. Watch or remove it" else "$n videos. Watch or remove them", { f.watch(null) },
+            Tap(if (n == 0) "Adding…" else if (n == 1) "1 video. Watch or remove it" else "$n videos. Watch or remove them", { f.watch(null) },
                 Modifier.at(178f, 128f).box(124f, 154f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f), enabled = s.videos.isNotEmpty()) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Play, 28f); T(if (n == 0) "Adding…" else if (n == 1) "1 video" else "$n videos", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
-            else Box(Modifier.at(46f, 232f)) { Clips(f, Color(7, 10, 30, 210)) }
         }
     }
     val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
@@ -302,7 +306,14 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     }
     val at = java.time.Instant.ofEpochMilli(s.draft.eventDate).atZone(java.time.ZoneId.systemDefault())
     Kid(st, "r-meta", 8, Modifier.at(36f, 590f + min(0f, st.dy).coerceAtLeast(-60f)).width(318.dp), on = { on(it) && keys == 0f }) { T(whenText(at) + if (s.voice != null) ", with your voice." else ".", 16f, 24f, color = NIGHT_META, lines = 1, most = 1.2f) }
-    if (!f.quick) Kid(st, "r-bucket", 4, Modifier.at(36f, 628f + min(0f, st.dy)), on = { on(it) && keys == 0f }) { Tap("Bucket: ${s.bucketName ?: "none"}. Change it", { f.a.go("file") }, Modifier.height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(s.bucketName?.take(24) ?: "No bucket", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } } }
+    if (!f.quick) Kid(st, "r-bucket", 4, Modifier.at(36f, 628f + min(0f, st.dy)).width(318.dp), on = { on(it) && keys == 0f }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tap("Bucket: ${s.bucketName ?: "none"}. Change it", { f.a.go("file") }, Modifier.weight(1f, false).height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Row(Modifier.padding(start = 18.dp, end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { T(s.bucketName?.take(24) ?: "No bucket", 17f, 24f, Modifier.weight(1f, false), lines = 1, most = 1.2f); Glyph(Icon.Down, 20f) } }
+            val n = clipCount(s)
+            if (s.videos.isNotEmpty() && (s.photos.isNotEmpty() || st.chosen.isNotEmpty())) Tap(if (n == 1) "1 video. Watch or remove it" else "$n videos. Watch or remove them", { f.watch(null) }, Modifier.height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) {
+                Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(Icon.Play, 16f); T(if (n == 1) "1 video" else "$n videos", 17f, 24f, lines = 1, most = 1.2f) } }
+        }
+    }
     Kid(st, "r-again", 9, Modifier.at(20f, 744f + st.dy), on = on) { Tap(null, { if (f.quick) f.camera() else f.talk() }, Modifier.box(126f, 60f), RoundedCornerShape(30.dp), enabled = !s.saving) { T(if (f.quick) "Another photo" else if (s.voice == null && s.said.isBlank()) "Say it" else "Say it again", 18f, 26f, lines = 1, most = 1f) } }
 }
 

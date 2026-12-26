@@ -187,3 +187,9 @@ These are proposals after the verified video and conversation work. They are not
 - Every choice chip is 48 dp high. The play button of a video-only letter sits in the visible picture on short phones and goes with it.
 - Tests: `VideoScreensTest.theViewerRisesInAndCanTurnRoundHalfway`, `ChatScreenTest.aNewMessageComesIntoViewOnlyForSomeoneAtTheLatest`.
 - Not verified: written without an Android SDK. The Kotlin was type-checked against the desktop build of Compose, but the app was not built, run or seen. The checks on the pull request are the first build.
+
+### Screen review
+
+- The screens were drawn by the screen tests with synthetic pictures at 390 by 844 and looked at. Fixed from what they showed: a video button lying on the review page's photos, weak video buttons over the sun, an empty viewer while a clip opens, the video pill showing through the letter's menu, chat messages cut off under the title, and the floating bar reading as part of a tile in "Everything you kept".
+- With large text the message field has its own row, with the buttons under it, as Phase 4 asks.
+- Not seen: playback pictures (no decoder off a phone), Android's own menus and dialogs, and anything on a device.

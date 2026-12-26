@@ -191,8 +191,11 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
             val shape = if (projector.width > 0 && projector.height > 0) projector.width / projector.height.toFloat() else 3f / 4
             val wide = min(390f, room * shape); val high = wide / shape
             Box(Modifier.at((390f - wide) / 2, top + (room - high) / 2).box(wide, high).pointerInput(clip.id) { detectTapGestures { projector.toggle() } }) {
+                // A still of the clip holds its place until the first frame is ready.
+                if (!failed) clip.still?.let { coil3.compose.AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit) }
                 AndroidView({ made ->
                     TextureView(made).apply {
+                        isOpaque = false
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) { projector.surface(Surface(s)) }
                             override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) = Unit

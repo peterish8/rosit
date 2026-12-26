@@ -211,6 +211,7 @@ private fun Modifier.falls(st: Stage, x: Float, y: Float): Modifier { val at = F
                     if (m.videos.isNotEmpty()) VideoBadge(Modifier.align(Alignment.TopStart))
                     Name(m.title) } }
         } }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((150 + st.foot).dp).background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color(0xC0100812), 1f to Color(0xF2100812))))
     }
     Kid(st, "a-back", 0, on = on) { Tap("Back to Home", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).glass()) { Glyph(Icon.Back) } }
 }
@@ -479,7 +480,7 @@ internal val GLASS = Color(30, 20, 40, 87)
     val clips = mem?.videos.orEmpty()
     Kid(st, "l-clips", 0, on = { on(it) && it.open?.videos?.isNotEmpty() == true }) {
         if (clips.isNotEmpty()) Tap(if (clips.size == 1) "Watch the video, ${clipTime(clips[0].millis)}" else "Watch ${clips.size} videos", { f.watch(mem?.id) },
-            Modifier.at(76f, 50f).box(118f, 48f).frost(st, { 76f }, { 50f }, { 24f }, GLASS), RoundedCornerShape(24.dp), enabled = !st.menu) {
+            Modifier.at(76f, 50f).box(118f, 48f).graphicsLayer { m.tick; alpha = (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 76f }, { 50f }, { 24f }, GLASS), RoundedCornerShape(24.dp), enabled = !st.menu) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(Icon.Play, 16f); T(if (clips.size == 1) clipTime(clips[0].millis) else "${clips.size} videos", 15f, 20f, lines = 1, most = 1.15f, tabular = true) } }
     }
