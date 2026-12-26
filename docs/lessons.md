@@ -1,5 +1,12 @@
 # Lessons
 
+## 2026-12-26 — Returning to a draft
+
+- Read capture context from the navigation stack when starting a memory. The animated stage can still describe the previous screen. Check the bucket before typing, after reopening, and after Keep.
+- A route change does not prove a control can be pressed. Reduced motion still uses Compose layout and semantics. Wait for the named control and verify the next route.
+- Privacy rules for the first suggestion must also apply to subsequent swipes. Test both omission and continued access from the library.
+
+
 *Paths were updated on 2026-12-22, when the app moved from `rosit-v2/` to the repository root.*
 
 Mistakes that happened or nearly shipped, with their cause and fix. Newest first. Rules that came out of them live in [AGENTS.md](../AGENTS.md); choices live in [decisions.md](decisions.md).

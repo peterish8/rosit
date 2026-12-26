@@ -88,6 +88,19 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             }
         }
     } }
+    /** Reorder existing links only. Reject stale edits, including Undo after a photo was added. */
+    suspend fun orderPhotos(id: String, expected: List<String>, next: List<String>) = db.withTransaction {
+        val all = dao.orderedAssets(id)
+        val photos = all.filter { it.mimeType.startsWith("image/") }.map { it.id }
+        require(photos == expected && next.size == photos.size && next.toSet() == photos.toSet())
+        check(dao.touch(id, System.currentTimeMillis()) == 1)
+        val ordered = next.iterator()
+        all.forEachIndexed { index, asset ->
+            val key = if (asset.mimeType.startsWith("image/")) ordered.next() else asset.id
+            check(dao.position(id, key, index) == 1)
+        }
+    }
+
     suspend fun removeMedia(id: String, assets: List<String>) = withContext(Dispatchers.IO) {
         PrivateMediaStore.mediaWriteLock.withLock { db.withTransaction { dao.unlinkAssets(id, assets); dao.touch(id, System.currentTimeMillis()); assets.filter { dao.assetReferenceCount(it) == 0 }.forEach { dao.clearCover(it); dao.deleteAsset(it) } } }
         reconcileMedia()

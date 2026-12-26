@@ -54,6 +54,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     var asking by mutableStateOf(false); private set
     private var answer: (() -> Unit)? = null
     var openMore: (String) -> Unit = {}
+    var exportLetter: (String) -> Unit = {}
     private val handed = HashSet<String>()
     private var waiting: Job? = null
     private var looking: Job? = null
@@ -79,7 +80,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
     /** Whatever was made so far stays in Drafts. */
     fun close() {
-        if (c.state.saving || c.state.finishing) return
+        if (c.state.saving || c.state.finishing || c.state.kept) return
         waiting?.cancel(); val working = st.s == "write" && answer == null
         c.saveDraft { saved -> clear(); if (quick) leave() else { a.reset(); if (working) a.say("Your letter will be waiting in Drafts") else if (saved) a.say("Saved in Drafts", "Open") { a.go("drafts") } } }
     }
@@ -88,7 +89,12 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** Starts a memory. On the calendar it belongs to the day that was chosen there. */
     fun plus(on: java.time.LocalDate? = if (st.s == "days" && st.picked) st.day else null) {
         if (st.adding == null) st.ripple(195f, 784f + st.dy)
-        c.begin(on = on); clear(); a.go("pick"); recent()
+        c.begin(on = on); clear()
+        if (a.route.startsWith("bucket/")) {
+            val id = a.route.substringAfter('/')
+            a.library.buckets.find { it.id == id }?.let { c.choose(it, null) }
+        }
+        a.go("pick"); recent()
     }
     /** From the home-screen widget: the page that asks "Talk or write?". It never listens by itself. */
     fun speak() { c.begin(); clear(); a.reset("how") }
@@ -155,7 +161,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         st.roll = st.roll.map { s -> val item = c.origin[s.key]; if (item != null && s.model is File && s.model != c.file(item)) s.copy(model = c.file(item)) else s }
     }
     fun pickDone() {
-        if (st.chosen.isEmpty() && !c.state.call) return
+        if (st.chosen.isEmpty() && !c.state.call && "read" !in a.stack) return
         hand()
         when { "read" in a.stack.dropLast(1) -> a.back(); c.state.call -> letter(2.9, .35); else -> a.go("how") }
     }
@@ -181,7 +187,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val to = if (c.state.call) "call" else "talk"; if (a.route == "pick" || a.route == "cam") a.go(to) else a.swap(to)
     }
     /** No microphone, or simply not in the mood: the same page, to be written by hand. */
-    fun type() { waiting?.cancel(); hand(); mute = false; typing = a.route == "how"; if (c.state.recording) c.doneTalking { a.swap("read") } else if (a.route == "pick") a.go("read") else a.swap("read") }
+    fun type() { waiting?.cancel(); hand(); mute = false; typing = a.route == "how" || a.route == "pick"; if (c.state.recording) c.doneTalking { a.swap("read") } else if (a.route == "pick") a.go("read") else a.swap("read") }
     /** Chosen to write: the page opens with the keyboard ready. */
     var typing = false
     fun pause() { st.hold = !st.hold; c.hold(st.hold) }
@@ -293,7 +299,12 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
 
     /** Photos sent to Rosit from another app. */
-    fun receive(photos: List<Uri>) { c.begin(); clear(); picked(photos); hand(); a.go("pick") }
+    fun receiveText(text: String) {
+        c.begin(); clear()
+        c.edit(letter = text)
+        a.reset("read")
+    }
+    fun receive(photos: List<Uri>) { c.begin(); clear(); picked(photos); hand(); a.reset("pick") }
 
     /** Fetches the speech pack if it is not here yet, then listens to the kept recording. Nothing leaves the phone. */
     fun hear() {
@@ -339,9 +350,26 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             if (quick) { android.widget.Toast.makeText(context, "Kept in Rosit", android.widget.Toast.LENGTH_SHORT).show(); leave(); return@launch }
             a.set { it.copy(onboardingStep = "done") }; a.reload()
             withTimeoutOrNull(4000) { snapshotFlow { a.library.memories.any { it.id == id } }.first { it } }
-            val kept = a.library.memories.firstOrNull { it.id == id } ?: run { clear(); a.reset(); return@launch }
+            val kept = a.library.memories.firstOrNull { it.id == id } ?: run {
+                clear(); a.reset(); a.say("Memory kept. Refresh to see it.", "Refresh") { a.reload() }
+                return@launch
+            }
             st.month = YearMonth.from(kept.at); st.day = kept.day; st.nth = maxOf(0, st.onDay(kept.day).indexOf(kept)); st.picked = false
-            st.adopt(first, id); a.reset("days"); st.route(a.route); clear()
+            val origin = a.stack.takeWhile { it !in MAKING }.lastOrNull()
+            st.adopt(first, id)
+            when {
+                origin == "days" || c.state.dated || c.state.call -> a.reset("days")
+                origin?.startsWith("bucket/") == true && kept.buckets.any { it.id == origin.substringAfter('/') } ->
+                    a.reset("buckets", origin)
+                origin == "all" -> a.reset("all")
+                else -> a.reset()
+            }
+            st.route(a.route); clear()
+            if (a.route != "days") {
+                st.feel(Touch.Kept)
+                a.say("Memory kept", "Open") { a.go("memory/$id") }
+                return@launch
+            }
             m.later(.75) { val (x, y) = st.cell(kept.day); st.ripple(x, y); st.feel(Touch.Kept) }
         } }
     }

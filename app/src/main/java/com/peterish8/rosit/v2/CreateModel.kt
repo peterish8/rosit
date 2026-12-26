@@ -260,7 +260,48 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         return true
     }
 
-    fun edit(title: String = state.draft.title.orEmpty(), letter: String = state.draft.story.orEmpty()) = set { it.copy(draft = it.draft.copy(title = title.ifEmpty { null }, story = letter.ifEmpty { null })) }
+    private data class Words(val title: String?, val story: String?)
+    private val before = ArrayDeque<Words>()
+    private val after = ArrayDeque<Words>()
+    private var lastEdit = 0L
+    private var editedTitle = false
+    var canUndo by mutableStateOf(false); private set
+    var canRedo by mutableStateOf(false); private set
+    private fun words() = Words(state.draft.title, state.draft.story)
+    private fun applyWords(next: Words) {
+        canUndo = before.isNotEmpty()
+        canRedo = after.isNotEmpty()
+        set { it.copy(draft = it.draft.copy(title = next.title, story = next.story)) }
+    }
+    fun undoWords() {
+        if (before.isEmpty() || state.saving || state.kept) return
+        after.addLast(words()); lastEdit = 0L
+        applyWords(before.removeLast())
+    }
+    fun redoWords() {
+        if (after.isEmpty() || state.saving || state.kept) return
+        before.addLast(words()); lastEdit = 0L
+        applyWords(after.removeLast())
+    }
+    fun edit(title: String = state.draft.title.orEmpty(), letter: String = state.draft.story.orEmpty()) {
+        if (state.saving || state.kept) return
+        val old = words()
+        val next = Words(title.ifEmpty { null }, letter.ifEmpty { null })
+        if (old == next) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val titleChange = old.title != next.title
+        val delta = if (titleChange) title.length - old.title.orEmpty().length else letter.length - old.story.orEmpty().length
+        // Keep a run of typing together. Pasting and replacing a letter get their own step.
+        val typing = kotlin.math.abs(delta) == 1
+        if (!typing || before.isEmpty() || editedTitle != titleChange || lastEdit == 0L || now - lastEdit > 800) {
+            if (before.size >= 30) before.removeFirst()
+            before.addLast(old)
+        }
+        editedTitle = titleChange
+        lastEdit = if (typing) now else 0L
+        after.clear()
+        applyWords(next)
+    }
 
     /* ---------- where it goes ---------- */
     fun choose(bucket: BucketEntity?, name: String?) = set { it.copy(bucket = bucket, newBucket = name?.ifBlank { null }, chosen = true) }
@@ -313,7 +354,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
 
     /** Says "kept" only after the memory is really in the library. */
     fun keep(done: (String) -> Unit) {
-        if (state.saving || state.adding>0 || writing?.isActive==true) return
+        if (state.kept || state.saving || state.adding>0 || writing?.isActive==true) return
         state = state.copy(saving = true, problem = null)
         viewModelScope.launch {
             try {
@@ -339,7 +380,9 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             if (store()) { val had = !state.empty; if (!had) V2Store.chooseDay(getApplication(), state.draft.id, false); begin(); handle.remove<String>("draft"); done(had) }
         }
     }
-    private fun leave() { capture?.abandon(); capture = null; autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
+    private fun leave() {
+        before.clear(); after.clear(); lastEdit = 0L; canUndo = false; canRedo = false
+        capture?.abandon(); capture = null; autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
     override fun onCleared() { capture?.abandon() }
 }
 

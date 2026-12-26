@@ -39,6 +39,15 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 **To add a screen:** add its place in `Stage.place`, a page built from `Kid`s, the page's line in `App.kt`, and an entry that calls `a.go`. A plain list page also goes in `LISTS` in `Stage.kt`. Then add it to `ScreensTest`.
 
+## Everyday workflows
+
+- `Stage.chooseWords` drives the picker and the existing Talk and Write controls. `Flow.plus` carries the selected day or bucket into `CreateModel`. `Flow.keep` waits for a storage receipt before navigation.
+- `CreateModel` keeps up to 30 undo steps for text edits. Undo and redo use the same autosave path as typing. Leaving the draft clears both stacks.
+- `Rooms.MemoryFilters` narrows word and meaning results. `FindSettings.kt` lists public destinations and routes queries back through the existing settings controls.
+- `AppModel` computes the eligible Home rotation alongside the first suggestion. `Stage` only cycles through the eligible set.
+- `LetterPanel` offers existing photo order, voice controls and text export. `MemoryRepository.orderPhotos` validates the old and proposed asset IDs inside one transaction. `Tape` keeps session positions for up to 32 files.
+- `EncryptedBackup.preview` and restore share the archive reader. Preview exits before any preference, database or library write and clears extracted temporary files.
+
 ## Making a memory
 
 1. Photos are copied into private storage. The draft is saved.

@@ -1,5 +1,19 @@
 # Decisions
 
+## 2026-12-26
+
+### Everyday capture and review
+
+- The picker offers Talk and Write while no photo is selected. It uses the same two moving controls as the page after Done. Choosing a photo keeps that page, with a separate option to keep only the photos.
+- A calendar date or a bucket belongs to the capture that started there. Ordinary saves return to Home with an Open action. A dated draft returns to its day. Keep the existing Quick Camera boundary.
+- Shared plain text, including URLs, opens as editable words behind the lock. There is no URL fetch or automatic Keep. An incoming intent cannot displace an active recording or a pending save.
+- Continue opens the newest draft. Its adjacent count opens all drafts. Editing history lives in memory for one draft. It never includes media files.
+- Search filters narrow direct matches and optional meaning matches alike. The first Home sentence and later swipes must use the same privacy rules. Omission from suggestions leaves the ordinary library and explicit pins alone.
+- The cover is the first photo in the existing order. Moving a photo changes only this memory's links. A stale order or stale Undo fails without removing media.
+- Playback bookmarks and conversation drafts last only for their session. They are never included in backups. Leaving a conversation keeps unsent words for the same account and thread during that visit.
+- A backup check opens and validates the archive up to the first restore write. Checking does not test the destination database or guarantee a future restore. Exporting a letter writes readable text to the chosen location and omits the recording and original transcript.
+
+
 Choices someone could undo by accident, with the reason. Newest first. Replace a decision by adding a new one that names it.
 
 ## 2026-12-25

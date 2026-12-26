@@ -199,9 +199,12 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
         onChat(chat)
         onDispose { onChat(false) }
     }
+    // Unsent words live only for this signed-in visit, separately for each conversation.
+    val drafts = remember(activeUid) { mutableMapOf<String, androidx.compose.runtime.MutableState<String>>() }
     val thread = bucketId
     if (chat && thread != null && activeUid != null) {
-        LiveChat(activeUid, thread, bucketName, { toList() }, onShut, notice = error, clearNotice = { error = null },
+        LiveChat(activeUid, thread, bucketName, { toList() }, onShut,
+            draftState = drafts.getOrPut(thread) { mutableStateOf("") }, notice = error, clearNotice = { error = null },
             actions = listOfNotNull(
                 ("Invite someone" to { invite() }).takeIf { role == "owner" },
                 "Members" to { showMembers() },

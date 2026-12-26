@@ -49,12 +49,17 @@ data class Mem(
     val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
 ) { val day: LocalDate get() = at.toLocalDate() }
 
+/** Only the words visible in the letter. Never include the recording or hidden transcript. */
+internal fun Mem.readableLetter() = listOf(title, day.toString(), letter.takeUnless { it == title }.orEmpty(),
+    if (ps.isBlank()) "" else "P.S. $ps").filter(String::isNotBlank).joinToString("\n\n")
+
 data class DraftCard(val draft: MemoryDraft, val photo: File?, val updatedAt: Long, val job: JobEntity?)
 data class Look(val memory: Mem, val since: String, val exact: Boolean)
 
 data class Library(
     val loaded: Boolean = false, val problem: String? = null, val memories: List<Mem> = emptyList(), val buckets: List<BucketEntity> = emptyList(),
     val drafts: List<DraftCard> = emptyList(), val look: Look? = null, val trash: List<Mem> = emptyList(),
+    val rotation: List<Mem> = emptyList(), val excluded: Set<String> = emptySet(),
 )
 
 /** A line at the bottom of the screen, with one way back when there is one. */
@@ -141,14 +146,18 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
             DraftCard(d, d.media.firstOrNull { it.mimeType.startsWith("image/") }?.let { media.stagedFile(it.stagingId) }, times[d.id] ?: d.eventDate, jobs.firstOrNull { it.draftId == d.id })
         }.sortedByDescending { it.updatedAt }
-        Library(true, null, memories, buckets, drafts, look(records, memories, zone), binned.map(::ui))
+        val hidden = try { KeepsakeRules.hidden(getApplication(), db) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val eligible = hidden?.let { KeepsakeRules.eligible(records, it, zone) }.orEmpty()
+        val ids = eligible.mapTo(hashSetOf()) { it.id }
+        Library(true, null, memories, buckets, drafts, hidden?.let { look(eligible, memories, zone, it) },
+            binned.map(::ui), memories.filter { it.id in ids }, hidden?.memoryIds.orEmpty())
     }
 
     /** What to bring back today. People, days and memories the owner hid stay hidden. */
-    private suspend fun look(records: List<MemoryRecord>, all: List<Mem>, zone: ZoneId): Look? {
-        val hidden = runCatching { KeepsakeRules.hidden(getApplication(), db) }.getOrNull() ?: return null
+    private fun look(open: List<MemoryRecord>, all: List<Mem>, zone: ZoneId,
+                     hidden: com.peterish8.rosit.data.ResurfacingExclusions): Look? {
         val today = LocalDate.now(zone)
-        val open = KeepsakeRules.eligible(records, hidden, zone)
         val byId = all.associateBy { it.id }
         KeepsakeRules.onThisDay(open, today, hidden.days, zone).mapNotNull { byId[it.id] }.maxByOrNull { it.photos.size }?.let {
             val years = ChronoUnit.YEARS.between(it.day, today).toInt()
@@ -171,6 +180,13 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     }
 
     /* ---------- changing things ---------- */
+    fun excludeFromRotation(id: String, exclude: Boolean) = change("Could not change the Home suggestion") {
+        val store = com.peterish8.rosit.data.ResurfacingExclusionStore(getApplication())
+        val current = store.current()
+        store.update(current.copy(memoryIds = if (exclude) current.memoryIds + id else current.memoryIds - id))
+        say(if (exclude) "Skipped in Home suggestions. Still in your library." else "Home preference restored")
+    }
+
     fun say(text: String, action: String? = null, run: (() -> Unit)? = null) { note = Note(text, action, run) }
     fun hush(old: Note) { if (note == old) note = null }
 
@@ -206,6 +222,18 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         say("Now on ${to.format(day("d MMMM yyyy"))}", "Undo") { change("The day was not changed.") { repo.setDay(m.id, before); say("Back where it was") } }
     }
     /** More photos for a memory that is already kept. All of them, or none. */
+    fun movePhoto(memory: Mem, from: Int, to: Int) {
+        val ids = memory.record.assets.filter { it.mimeType.startsWith("image/") }.map { it.id }
+        if (from == to || from !in ids.indices || to !in ids.indices || ids.size != memory.photos.size) return
+        val next = ids.toMutableList().apply { add(to, removeAt(from)) }
+        change("The photos changed. Open this memory again.") {
+            repo.orderPhotos(memory.id, ids, next)
+            say(if (to == 0) "Cover changed" else "Photo moved", "Undo") {
+                change("The photos changed again. Check their order.") { repo.orderPhotos(memory.id, next, ids) }
+            }
+        }
+    }
+
     fun addPhotos(id: String, uris: List<Uri>) { if (uris.isNotEmpty()) change("The photos were not added. The memory is as it was.") {
         val room = MOST_PHOTOS - (repo.memory(id) ?: error("Memory not found")).assets.count { it.mimeType.startsWith("image/") }
         if (room <= 0) { say("One memory holds $MOST_PHOTOS photos"); return@change }

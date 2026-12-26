@@ -96,6 +96,12 @@ class BackupTest {
         fresh();media.file("x").parentFile!!.deleteRecursively();media.file("books/x").parentFile!!.deleteRecursively();V2Store.chooseDay(ctx,draft.id,false);V2Store.update(ctx) { it.copy(pins=emptyList()) }
         try { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"not that one at all".toCharArray(),RestoreMode.ADDITIVE);fail("A wrong password opened it") } catch (_:IllegalArgumentException) { }
         ctx.getSharedPreferences("rosit_v2",0).edit().putLong("bin_since",1).commit()
+        val preview = EncryptedBackup(ctx, RositData.database(ctx)).preview(pack, "a made up one".toCharArray())
+        assertEquals(EncryptedBackup.Contents(1, 1, 1), preview)
+        assertEquals(1L, V2Store.binSince(ctx))
+        RositData.database(ctx).openHelper.readableDatabase.query("SELECT COUNT(*) FROM memories").use {
+            it.moveToFirst(); assertEquals(0, it.getInt(0))
+        }
         repeat(2) { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"a made up one".toCharArray(),RestoreMode.ADDITIVE) }
         assertEquals("What comes back into the bin gets its ten days",10,daysLeft(100,V2Store.binSince(ctx)))
         val db=RositData.database(ctx).openHelper.readableDatabase;fun count(t:String)=db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst();it.getInt(0) }

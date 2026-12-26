@@ -129,23 +129,38 @@ private const val PILL = "photo"
                 }
                 lib.problem != null && lib.memories.isEmpty() -> { append("Your library did not open. "); dim("Nothing in it was changed.") }
                 !lib.loaded -> Unit
-                lib.memories.isEmpty() -> { dim("Nothing here yet. "); append("Pick a photo, then just talk. "); dim("Rosit writes the letter.") }
+                lib.memories.isEmpty() -> { dim("Nothing here yet. "); append("Add a photo, talk or write. "); dim("Rosit writes the letter.") }
                 else -> { append("How was today? "); dim("Tell it while the light is still on.") }
             }
         }.toAnnotatedString()
         SideEffect { if (look == null) st.pill = null }
         val open = look?.memory
-        androidx.compose.runtime.key(open?.id) { BasicText(text, Modifier.padding(start = 24.dp).width(346.dp).graphicsLayer { st.m.tick; if (st.s == "home") { val x = st.m["dx"]; translationX = x * density; alpha = (1 - abs(x) / 130f).coerceIn(0f, 1f) } }.then(if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = LocalLive.current, onLongClickLabel = if (open.id in st.pins) "Take it off the top" else "Pin to the top of Home", onLongClick = { f.pin(open) }) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) { contentDescription = "${look.since}. ${open.title}"; if (lib.memories.size > 1) customActions = listOf(CustomAccessibilityAction("An older memory") { st.sayNext(1); true }, CustomAccessibilityAction("A newer memory") { st.sayNext(-1); true }) } },
+        androidx.compose.runtime.key(open?.id) { BasicText(text, Modifier.padding(start = 24.dp).width(346.dp).graphicsLayer { st.m.tick; if (st.s == "home") { val x = st.m["dx"]; translationX = x * density; alpha = (1 - abs(x) / 130f).coerceIn(0f, 1f) } }.then(if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = LocalLive.current, onLongClickLabel = if (open.id in st.pins) "Take it off the top" else "Pin to the top of Home", onLongClick = { f.pin(open) }) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) { contentDescription = "${look.since}. ${open.title}"; if (lib.rotation.size > 1) customActions = listOf(CustomAccessibilityAction("An older memory") { st.sayNext(1); true }, CustomAccessibilityAction("A newer memory") { st.sayNext(-1); true }) } },
             style(35f * k, 43f * k, track = -.025f), onTextLayout = { l -> l.placeholderRects.firstOrNull()?.let { r -> val d = st.density; st.pill = Pose(24 + r.left / d, r.top / d + (r.height / d - 36) / 2, 58f, 36f, 18f) } }, maxLines = 5,
             inlineContent = mapOf(PILL to InlineTextContent(Placeholder(58.sp, 40.sp, PlaceholderVerticalAlign.TextCenter)) { })) }
     }
     Kid(st, "h-retry", 3, Modifier.at(24f, 340f), on = { on(it) && it.lib.problem != null }) { Pill("Try again") { a.reload() } }
-    Kid(st, "h-lately", 3, Modifier.at(24f, 454f).box(350f, 44f), on = on) {
+    Kid(st, "h-lately", 3, Modifier.at(24f, 454f).box(350f, 48f), on = on) {
         if (lib.memories.isNotEmpty()) Box(follow.at(155f, -8f).box(40f, 5f).background(Color.White.copy(alpha = .28f), CircleShape))
         Row(follow.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (lib.memories.isEmpty()) T("Been here before?", 18f, 24f, Modifier.weight(1f), most = 1.2f)
             else Box(Modifier.weight(1f)) { Tap("Lately. See all memories", { a.go("all") }, Modifier.height(48.dp), RoundedCornerShape(16.dp)) { Row(Modifier.padding(end = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { T("Lately", 18f, 24f, most = 1.2f); Glyph(Icon.Down, 20f, META) } } }
-            if (lib.drafts.isNotEmpty()) Tap("Drafts, ${lib.drafts.size}", { a.go("drafts") }, Modifier.height(44.dp), RoundedCornerShape(22.dp), Color.White.copy(alpha = .12f)) { T("Drafts  ${lib.drafts.size}", 16f, 22f, Modifier.padding(horizontal = 16.dp), lines = 1, most = 1.15f) }
+            lib.drafts.maxByOrNull { it.updatedAt }?.let { latest ->
+                val label = when (latest.job?.state) {
+                    LetterJobs.WORKING -> "Writing..."
+                    LetterJobs.READY -> "Read draft"
+                    LetterJobs.FAILED -> "Review"
+                    else -> "Continue"
+                }
+                Row(Modifier.background(Color.White.copy(alpha = .12f), RoundedCornerShape(24.dp)), verticalAlignment = Alignment.CenterVertically) {
+                    Tap("$label, latest draft", { f.open(latest.draft.id) }, Modifier.height(48.dp), RoundedCornerShape(24.dp)) {
+                        T(label, 16f, 22f, Modifier.padding(horizontal = 12.dp), lines = 1, most = 1.15f)
+                    }
+                    Tap("Drafts, ${lib.drafts.size}", { a.go("drafts") }, Modifier.size(48.dp)) {
+                        T(lib.drafts.size.toString(), 16f, 22f, lines = 1, most = 1.15f)
+                    }
+                }
+            }
             if (lib.memories.isNotEmpty()) Tap("Search", { a.go("search") }, Modifier.size(48.dp)) { Glyph(Icon.Search) }
         }
     }
@@ -240,6 +255,13 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
         }) {
             Tap(null, { a.swap("days") }, Modifier.at(4f, 2f).box(75f, 48f), give = false, chosen = st.s == "days") { T("Days", 16f, 22f, color = if (st.s == "buckets") Color.White else NIGHT_INK, lines = 1, most = 1.1f) }
             Tap(null, { a.swap("buckets") }, Modifier.at(79f, 2f).box(96f, 48f), give = false, chosen = st.s == "buckets") { T("Buckets", 16f, 22f, color = if (st.s == "buckets") NIGHT_INK else Color.White, lines = 1, most = 1.1f) }
+        }
+    }
+    Kid(st, "d-today", 1, Modifier.at(268f, 118f), on = { days(it) && it.day != today && it.adding == null }) {
+        Tap("Go to today", {
+            st.month = YearMonth.from(today); st.day = today; st.nth = 0; st.picked = true
+        }, Modifier.box(98f, 48f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) {
+            T("Today", 16f, 22f, most = 1.2f)
         }
     }
     Kid(st, "d-grid", 2, Modifier.fillMaxSize(), on = days) {
@@ -434,11 +456,21 @@ internal val GLASS = Color(30, 20, 40, 87)
     Kid(st, "l-gone", 2, Modifier.at(24f, 320f).width(342.dp), on = { gone }) { T(quiet("This memory is not here any more. *It may be in the bin.*"), 28f, 36f, track = -.02f) }
 
     Kid(st, "l-photo", 0, Modifier.fillMaxSize(), on = { on(it) && it.view }) { if (st.view) Viewer(st) }
-    Kid(st, "l-many", 0, Modifier.fillMaxWidth().padding(top = (st.h - 60).dp), on = { on(it) && it.view && (it.open?.photos?.size ?: 0) > 1 }) { Box(Modifier.align(Alignment.Center).background(Color(30, 20, 40, 120), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) { T("${st.frame + 1} of ${mem?.photos?.size ?: 1}", 16f, 22f, most = 1.2f) } }
+    Kid(st, "l-many", 0, Modifier.at(0f, st.h - 68f).width(390.dp), on = { on(it) && it.view && it.reel }) {
+        Row(Modifier.align(Alignment.Center).background(Color(15, 12, 30, 195), RoundedCornerShape(26.dp)),
+            verticalAlignment = Alignment.CenterVertically) {
+            Tap("Previous photo", { st.turn(-1) }, Modifier.size(48.dp)) { Glyph(Icon.Back, 20f) }
+            T("${st.frame + 1} of ${mem?.photos?.size ?: 1}", 16f, 22f, most = 1.2f)
+            Tap("Next photo", { st.turn(1) }, Modifier.size(48.dp)) { Glyph(Icon.Next, 20f) }
+            if (!st.still) Tap(if (st.reelPaused) "Play slideshow" else "Pause slideshow", st::toggleReel, Modifier.size(48.dp)) {
+                Glyph(if (st.reelPaused) Icon.Play else Icon.Pause, 20f)
+            }
+        }
+    }
 
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
-    LetterPanel(f, today)
+    LetterPanel(f, today, tape)
 }
 
 internal val RED = Color(214, 48, 58, 150)

@@ -96,6 +96,7 @@ private fun List<JSONObject>.keepingEarlier(shown: List<JSONObject>) =
 
 @Composable
 internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Unit, shut: () -> Unit,
+    draftState: androidx.compose.runtime.MutableState<String>,
     notice: String? = null, clearNotice: () -> Unit = {}, actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null) {
     val app = LocalContext.current.applicationContext
     val sync = remember(uid) { ChatSync(app, uid) }
@@ -109,7 +110,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     var started by remember { mutableStateOf(false) }
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
     var tried by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by draftState
     var picking by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     var moments by remember { mutableStateOf<List<JSONObject>?>(null) }
@@ -190,6 +191,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
             val said = (e as? ConvexError)?.data.orEmpty() + e.message.orEmpty()
             if ("Access denied" in said || "Password required" in said || (e as? SharedRequestException)?.reason in listOf("access", "password")) {
                 rows = emptyList()
+                draft = ""
                 sync.dao.remove(uid, cacheKey)
                 moments = null
                 MomentWidget.clear(app)

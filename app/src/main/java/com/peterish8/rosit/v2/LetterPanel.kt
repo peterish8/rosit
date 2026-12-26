@@ -63,7 +63,9 @@ import kotlinx.coroutines.launch
 
 /** What the glass can turn into. */
 const val MENU = "menu"; const val SHARE = "share"; const val EDIT = "edit"; const val DATE = "date"; const val DIAL = "dial"; const val PS = "ps"
-internal val MENUS = setOf(MENU, SHARE, EDIT)
+private const val ORDER = "order"
+private const val LISTEN = "listen"
+internal val MENUS = setOf(MENU, SHARE, EDIT, LISTEN, ORDER)
 private const val WIDE = 358f
 private const val DIAL_TALL = 236f
 private const val FIRST_YEAR = 1950
@@ -71,31 +73,38 @@ private fun weeksOf(m: YearMonth) = (m.atDay(1).dayOfWeek.value - 1 + m.lengthOf
 private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
 
 /** The three dots, and the glass they open into. The same glass grows into the calendar and the slider, and lets the P.S. out of its own small button. */
-@Composable fun LetterPanel(f: Flow, today: LocalDate) {
+@Composable fun LetterPanel(f: Flow, today: LocalDate, tape: Tape) {
     val st = f.st; val a = f.a; val m = st.m; val mem = st.open; val on = { s: Stage -> s.s == "letter" }
     val ps = held(mem?.ps?.isNotEmpty() == true, mem?.ps).orEmpty(); val k = min(LocalText.current, 1.4f)
     val measurer = rememberTextMeasurer(2)
     val psTall = remember(ps, k) { min(440f, measurer.measure(ps, style(18f * k, 27f * k, 500), constraints = Constraints(maxWidth = 310), density = Density(1f, 1f)).size.height + 92f) }
     var picked by remember(mem?.id, st.shown) { mutableStateOf(mem?.day ?: today) }; var month by remember(mem?.id, st.shown) { mutableStateOf(YearMonth.from(picked)) }; var step by remember(mem?.id, st.shown) { mutableIntStateOf(0) }
-    fun open(to: String) = st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> 172f; EDIT -> 224f; else -> 224f })
+    fun open(to: String) = st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> if (mem?.photos.isNullOrEmpty()) 172f else 224f; EDIT -> if (st.reel) 328f else 276f; ORDER -> 224f; LISTEN -> 224f; else -> if (mem?.voice == null) 224f else 276f })
     fun save() { val it = mem ?: return; st.menu = false; if (picked != it.day) a.redate(it, picked) }
 
     Kid(st, "l-ps", 0, on = { on(it) && it.open?.ps?.isNotEmpty() == true }) {
         Tap("P.S. Read what was added later", { open(PS) }, Modifier.at(250f, 50f).box(64f, 48f).graphicsLayer { m.tick; alpha = if (st.panel == PS) (1 - m["mn"] * 4).coerceIn(0f, 1f) else 1f }.frost(st, { 250f }, { 50f }, { 24f }, GLASS), RoundedCornerShape(24.dp), enabled = !st.menu) { T("P.S.", 16f, 22f, lines = 1, most = 1.15f) } }
     Kid(st, "l-share", 0, on = { on(it) && it.open != null }) {
         val card = { st.menu = false; st.solo = false; a.go("share/${mem?.id}") }; val pictured = mem?.photos?.isNotEmpty() == true
-        val menu = listOf(
-            Item("Share", Icon.Share, pictured) { if (pictured) open(SHARE) else card() },
+        val menu = listOfNotNull(
+            Item("Share", Icon.Share, true) { open(SHARE) },
             Item("Edit", Icon.Pen, true) { open(EDIT) },
             Item("Move or copy", Icon.Bucket) { st.menu = false; a.go("file/${mem?.id}") },
+            if (mem?.voice != null) Item("Listen", Icon.Play, true) { open(LISTEN) } else null,
             Item("Delete", Icon.Trash, ink = Color(0xFFFF7A72)) { st.menu = false; st.sure = true })
-        val share = listOf(
-            Item("Just the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem?.id}") },
-            Item("As a card", Icon.Card, go = card))
-        val edit = listOf(
+        val share = listOfNotNull(
+            if (pictured) Item("Just the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem?.id}") } else null,
+            Item("As a card", Icon.Card, go = card),
+            Item("Save text file", Icon.Pen) { st.menu = false; mem?.let { f.exportLetter(it.id) } })
+        val edit = listOfNotNull(
             Item("Words and P.S.", Icon.Pen) { st.menu = false; a.go("edit/${mem?.id}") },
             Item("Add photos", Icon.Plus) { st.menu = false; mem?.let { f.openMore(it.id) } },
-            Item("Change the day", Icon.Calendar) { open(DATE) })
+            if (st.reel) Item("Photo order", Icon.Photo, true) { open(ORDER) } else null,
+            Item("Change the day", Icon.Calendar) { open(DATE) },
+            Item(if (mem?.id in a.library.excluded) "Suggest again" else "Skip in rotation", Icon.Home) {
+                st.menu = false
+                mem?.let { a.excludeFromRotation(it.id, it.id !in a.library.excluded) }
+            })
         Tap("More", { open(MENU) }, Modifier.at(326f, 50f).box(48f, 48f).graphicsLayer { m.tick; alpha = if (st.panel == PS) 1f else (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 326f }, { 50f }, { 24f }, GLASS), enabled = !st.menu) { Glyph(Icon.More) }
         if (m.seen { m["mn"] > .01f } || st.menu) {
             fun n() = max(0f, m["mn"])
@@ -112,6 +121,26 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
                         Tap("Close", { st.menu = false }, Modifier.at(304f, 6f).box(48f, 48f), enabled = st.menu) { Glyph(Icon.Close) }
                         Box(Modifier.at(24f, 62f).size(310.dp, (psTall - 86).dp).verticalScroll(rememberScrollState())) { T(ps, 18f, 27f, weight = 500, most = 1.4f) }
                     }
+                    ORDER -> {
+                        val index = st.frame
+                        val end = (mem?.photos?.size ?: 1) - 1
+                        fun move(to: Int) {
+                            st.menu = false
+                            st.touch()
+                            mem?.let { a.movePhoto(it, index, to) }
+                            st.frame = to.coerceIn(0, end.coerceAtLeast(0))
+                        }
+                        Rows("Photo ${index + 1}", listOfNotNull(
+                            if (index > 0) Item("Use as cover", Icon.Photo) { move(0) } else null,
+                            if (index > 1) Item("Move earlier", Icon.Back) { move(index - 1) } else null,
+                            if (index < end) Item("Move later", Icon.Next) { move(index + 1) } else null
+                        ), st.menu) { open(EDIT) }
+                    }
+                    LISTEN -> Rows("Listen", listOf(
+                        Item("Back 10 sec", Icon.Back) { tape.skip(-10) },
+                        Item("Ahead 10 sec", Icon.Next) { tape.skip(10) },
+                        Item("Speed ${tape.speed}x", Icon.Play) { tape.changeSpeed() }
+                    ), st.menu) { open(MENU) }
                     SHARE -> Rows("Share", share, st.menu) { open(MENU) }
                     EDIT -> Rows("Edit", edit, st.menu) { open(MENU) }
                     else -> Column(Modifier.padding(8.dp)) {

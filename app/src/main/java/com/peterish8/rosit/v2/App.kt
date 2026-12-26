@@ -122,7 +122,13 @@ import kotlin.math.min
             incoming.action == Intent.ACTION_SEND || incoming.action == Intent.ACTION_SEND_MULTIPLE -> {
                 val reader = ShareImportCoordinator(context, RositData.database(context), RositData.repository(context))
                 val photos = runCatching { reader.sharedUris(incoming).filter { reader.isAllowedExternalUri(it) } }.getOrDefault(emptyList())
-                if (photos.isEmpty()) a.say("Those could not be opened. Choose them from your phone instead.") else f.receive(photos)
+                val text = if (incoming.action == Intent.ACTION_SEND && incoming.type == "text/plain")
+                    runCatching { incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull() else null
+                when {
+                    !text.isNullOrBlank() -> f.receiveText(text)
+                    photos.isNotEmpty() -> f.receive(photos)
+                    else -> a.say("That could not be opened. Try sharing it again.")
+                }
             }
             uri?.scheme != "rosit" -> Unit
             uri.host == "keepsakes" -> a.tab("days")
@@ -133,9 +139,12 @@ import kotlin.math.min
             uri.host == "call" -> if (NightCall.placed(context, incoming)) { a.reset("ring"); f.answer() } else f.ring()
         } }
         // Already talking: what is being said goes on, and nothing starts over it.
-        if (uri?.host == "talk" && (c.state.recording || c.state.finishing)) return@LaunchedEffect
+        if (c.state.recording || c.state.finishing || c.state.saving || c.state.adding > 0) {
+            a.say("Finish this memory before opening another.")
+            return@LaunchedEffect
+        }
         // Whatever is being made is safe in Drafts before anything else opens.
-        if (a.route in Flow.MAKING && !c.state.empty) c.saveDraft { go() } else go()
+        if (a.route in Flow.MAKING && (!c.state.empty || c.state.said.isNotBlank())) c.saveDraft { go() } else go()
     }
     // Reads what is new for finding by meaning, only while Rosit is open and unlocked, and only once a model is here.
     val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
@@ -184,13 +193,13 @@ import kotlin.math.min
                     }
                 }
                 CamPage(f); ReadPage(f)
-                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) { ShelfButton(f); AsideButton(f) }; PauseButton(st) { if (st.s == "how") f.type() else f.pause() }
+                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) { ShelfButton(f); AsideButton(f) }; PauseButton(st) { if (st.chooseWords) f.type() else if (st.s == "talk" || st.s == "call") f.pause() }
                 val n = st.chosen.size; val call = c.state.call
-                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (n == 0) "Pick a photo first" else if (n == 1) "Done" else "Done, $n photos"
+                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (st.chooseWords) "Talk" else if (n <= 1) "Done" else "Done, $n photos"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
                 val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "how" -> "Talk"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "book" -> "Add a thought"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else "Keep it"; "file" -> "Done"; "update" -> updates.button; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
-                BigButton(st, name, !(st.s == "pick" && n == 0 && !call) && !(st.s == "read" && (c.state.saving || st.tale.busy)) && !(st.s == "update" && updates.busy) && !st.sent, {
-                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "how" -> f.talk(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "book" -> st.id?.let { a.shelf.think(it); a.go("bookedit/$it") }; "file" -> a.back(); "update" -> updates.press(context); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
+                BigButton(st, name, !(st.s == "read" && (c.state.saving || st.tale.busy)) && !(st.s == "update" && updates.busy) && !st.sent, {
+                    when (st.s) { "pick" -> if (st.chooseWords) f.talk() else f.pickDone(); "cam" -> f.shoot(); "how" -> f.talk(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "book" -> st.id?.let { a.shelf.think(it); a.go("bookedit/$it") }; "file" -> a.back(); "update" -> updates.press(context); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
                 }, books, remember(pick, add, updates.button) { labels(st, c, pick, add, updates.button) })
                 Ripples(st)
                 NoteBar(st)
@@ -291,8 +300,31 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { f.picked(it) }
     // The memory they are for is remembered, even if Android closes Rosit while the photos are being chosen.
     var into by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var exportId by remember { mutableStateOf<String?>(null) }
+    val document = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val id = exportId
+        exportId = null
+        if (uri != null) {
+            val memory = a.library.memories.find { it.id == id }
+            if (f.st.locked || memory == null || f.st.s != "letter" || f.st.open?.id != id) {
+                a.say("Open the memory and try saving the text again.")
+            } else scope.launch {
+                try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        checkNotNull(f.context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                            it.write(memory.readableLetter())
+                        }
+                    }
+                    a.say("Text file saved")
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { a.say("Could not save the file. Try another folder.") }
+            }
+        }
+    }
     val more = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { uris -> into?.let { a.addPhotos(it, uris) }; into = null }
     SideEffect {
+        f.exportLetter = { id -> exportId = id; document.launch("Memory.txt") }
         f.openMore = { into = it; more.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         f.askMic = { mic.launch(Manifest.permission.RECORD_AUDIO) }; f.askCamera = { camera.launch(Manifest.permission.CAMERA) }
         f.askPhotos = { photos.launch(when { Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED); Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES); else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE) }) }

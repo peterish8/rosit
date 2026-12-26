@@ -94,7 +94,7 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
     Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) { T("Pick the moment", 35f, 44f, track = -.025f, lines = 1, most = 1f) }
     val dated = held(st.s == "pick", f.c.state.takeIf { it.dated }?.draft?.eventDate)
     Kid(st, "p-day", 1, Modifier.at(24f, 98f), on = { on(it) && it.c.state.dated }) { if (dated != null) T("For ${java.time.Instant.ofEpochMilli(dated).atZone(java.time.ZoneId.systemDefault()).format(day("EEEE d MMMM"))}", 18f, 26f, color = SOFT, lines = 1, most = 1.15f) }
-    Kid(st, "p-type", 2, Modifier.at(0f, 690f + st.dy).width(390.dp), on = { on(it) && it.roll.isEmpty() && !it.c.state.call }) { Pill("Write without a photo", Modifier.align(Alignment.Center)) { f.type() } }
+
 }
 
 /* ---------- the camera ---------- */
@@ -195,6 +195,9 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
         }
     }
     Kid(st, "t-first", 2, Modifier.at(28f, top).width(334.dp), on = { on(it) && (it.c.state.said + it.c.state.forming).isBlank() && (it.c.state.recording || it.c.state.finishing) }) { T(if (st.hold) "Take your time." else "Go on, I’m listening.", 22f, 30f, Modifier.fillMaxWidth(), color = DIM, track = -.015f, align = TextAlign.Center) }
+    Kid(st, "t-photo-only", 3, Modifier.at(24f, 390f).width(342.dp), on = { it.s == "how" && it.chosen.isNotEmpty() }) {
+        Pill(if (st.chosen.size == 1) "Keep just the photo" else "Keep just the photos", Modifier.align(Alignment.Center), enabled = !c.state.saving && c.state.adding == 0) { f.keep() }
+    }
     Kid(st, "t-how", 2, Modifier.at(28f, 318f).width(334.dp), on = { it.s == "how" }) { T("Talk or write?", 27f, 36f, Modifier.fillMaxWidth(), track = -.02f, align = TextAlign.Center, most = 1.2f) }
     Kid(st, "t-type", 3, on = on) { Round(Icon.Pen, "Write it instead", 16f) { f.type() } }
     Kid(st, "t-stop", 1, Modifier.at(28f, if (c.state.call) 500f + .6f * st.dy else 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
@@ -223,6 +226,19 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     val st = f.st; val c = f.c; val on = { s: Stage -> s.s == "read" }; val s = held(st.s == "read" || st.s == "file", c.state); val context = LocalContext.current
     val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density; val low = if (keys > 0) max(110f, st.h + st.foot - keys - 356 - 10) else 210f + min(0f, st.dy).coerceAtLeast(-60f)
     Kid(st, "r-close", 0, on = on) { Round(Icon.Close, "Leave it in Drafts", 326f) { f.close() } }
+    Kid(st, "r-history", 0, Modifier.at(24f, 50f), on = on) {
+        if (c.canUndo || c.canRedo) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            fun active(available: Boolean) = available && !s.saving && !st.tale.busy && !st.tale.moving
+            @Composable fun action(name: String, available: Boolean, run: () -> Unit) {
+                Tap(null, run, Modifier.height(48.dp), RoundedCornerShape(24.dp),
+                    Color.White.copy(alpha = .12f), enabled = active(available)) {
+                    T(name, 16f, 22f, Modifier.padding(horizontal = 14.dp), color = if (active(available)) Color.White else NIGHT_META, most = 1.2f)
+                }
+            }
+            action("Undo", c.canUndo, c::undoWords)
+            action("Redo", c.canRedo, c::redoWords)
+        }
+    }
     Kid(st, "r-photos", 2, on = on) {
         if (s.photos.isEmpty() && st.chosen.isEmpty()) Tap(null, { if (f.quick) f.camera() else { f.recent(); f.a.go("pick") } }, Modifier.at(40f, 128f).box(124f, 154f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Photo, 28f); T("Add a photo", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
         else Tap(max(s.photos.size, st.chosen.size).let { if (it == 1) "1 photo. Change it" else "$it photos. Change them" }, { if (f.quick) f.camera() else { f.recent(); f.a.go("pick") } }, Modifier.at(36f, 122f).box(318f, 168f), RoundedCornerShape(24.dp), give = false) {
