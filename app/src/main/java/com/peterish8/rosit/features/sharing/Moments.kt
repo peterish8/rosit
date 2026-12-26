@@ -154,7 +154,9 @@ internal fun Moment(message: JSONObject, service: SharedService, media: SessionM
             Text(all.joinToString("") { it.getString("emoji") }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
         }
     }
-    else Text(if (failed) "This photo didn’t open." else "Opening photo…", Modifier.padding(16.dp, 10.dp))
+    else if (failed) Text("This photo didn’t open.", Modifier.padding(16.dp, 10.dp))
+    // A square is held for it until its own shape is known.
+    else Box(Modifier.fillMaxWidth().aspectRatio(1f), Alignment.Center) { Text("Opening photo…") }
     message.optString("text").takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) }
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val mine = all.firstOrNull { it.getBoolean("mine") }?.getString("emoji")

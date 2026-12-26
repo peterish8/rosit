@@ -12,6 +12,7 @@ import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,6 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import com.peterish8.rosit.v2.EASE
+import com.peterish8.rosit.v2.Glyph as Drawn
+import com.peterish8.rosit.v2.Tap
 import com.peterish8.rosit.v2.NIGHT_INK
 import com.peterish8.rosit.v2.ms
 import dev.convex.android.ConvexError
@@ -327,6 +330,7 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
     actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null,
     card: @Composable (String) -> Unit) {
     val appear = tween<Float>(ms(260)); val leave = tween<Float>(ms(160)); val place = tween<IntOffset>(ms(360), easing = EASE)
+    val lastMine = if (waiting.isEmpty()) rows.indexOfFirst { it.getBoolean("mine") } else -1
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         RositHeader(name, RositTint.Buckets, Glyph.Chat, back) {
             RositIconButton(Glyph.Photo, "Moments", history)
@@ -343,30 +347,34 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
             Text("Only you are here so far.")
             RositTextButton("Invite someone", invite)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom), contentPadding = PaddingValues(vertical = 12.dp)) {
-            if (syncing) item("syncing") { ChatNote { Text("Memory update waiting to sync") } }
-            items(waiting, key = { it.first }) { (_, text) ->
-                Box(Modifier.animateItem(appear, place, leave)) {
-                    ChatBubble(true) { Text(text); Text("Waiting to send", style = MaterialTheme.typography.labelSmall) }
-                }
-            }
-            if (ready && rows.isEmpty() && waiting.isEmpty()) item("empty") { ChatNote { Text("Send a few words or tap + to share a memory.") } }
-            itemsIndexed(rows, key = { _, it -> it.getLong("seq") }) { i, message ->
-                val mine = message.getBoolean("mine")
-                // Newest first: the one above is the next row, the one below the row before.
-                val starts = rows.getOrNull(i + 1)?.getBoolean("mine") != mine
-                val ends = rows.getOrNull(i - 1)?.getBoolean("mine") != mine
-                val picture = message.optBoolean("moment") || !message.has("text")
-                Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 9.dp else 0.dp)) {
-                    ChatBubble(mine, ends, picture) {
-                        if (message.optBoolean("moment")) moment(message)
-                        else if (message.has("text")) Text(message.getString("text")) else card(message.getString("card"))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom), contentPadding = PaddingValues(vertical = 12.dp)) {
+                if (syncing) item("syncing") { ChatNote { Text("Memory update waiting to sync") } }
+                items(waiting, key = { it.first }) { (_, text) ->
+                    Box(Modifier.animateItem(appear, place, leave)) {
+                        ChatBubble(true) { Text(text); Text(if (ready && issue == null) "Sending…" else "Waiting to send", style = MaterialTheme.typography.labelSmall) }
                     }
                 }
-            }
-            if (ready && (rows.lastOrNull()?.getLong("seq") ?: 1L) > 1) item("earlier") {
-                ChatNote { RositTextButton("Earlier messages", earlier, enabled = !busy) }
+                if (ready && rows.isEmpty() && waiting.isEmpty()) item("empty") { ChatNote { Text("Send a few words or tap + to share a memory.") } }
+                itemsIndexed(rows, key = { _, it -> it.getLong("seq") }) { i, message ->
+                    val mine = message.getBoolean("mine")
+                    // Newest first: the one above is the next row, the one below the row before.
+                    val starts = rows.getOrNull(i + 1)?.getBoolean("mine") != mine
+                    val ends = rows.getOrNull(i - 1)?.getBoolean("mine") != mine
+                    val picture = message.optBoolean("moment") || !message.has("text")
+                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp)) {
+                        ChatBubble(mine, ends, picture, head = starts) {
+                            if (message.optBoolean("moment")) moment(message)
+                            else if (message.has("text")) Text(message.getString("text")) else card(message.getString("card"))
+                            if (i == lastMine) Text("Sent", if (picture) Modifier.padding(horizontal = 16.dp, vertical = 6.dp) else Modifier,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                if (ready && (rows.lastOrNull()?.getLong("seq") ?: 1L) > 1) item("earlier") {
+                    ChatNote { RositTextButton(if (busy) "Loading…" else "Earlier messages", earlier, enabled = !busy) }
+                }
             }
         }
         ChatComposer(draft, ready, busy, change, pick, send, snap)
@@ -403,40 +411,71 @@ private fun ChatMenu(sky: Int?, setSky: (Int) -> Unit, actions: List<Pair<String
 @Composable
 internal fun ChatComposer(draft: String, ready: Boolean, loading: Boolean, change: (String) -> Unit,
     pick: () -> Unit, send: () -> Unit, snap: () -> Unit = {}) {
-    Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), RoundedCornerShape(28.dp), GLASS, Color.White,
-        border = BorderStroke(1.dp, RIM)) {
-        // With large text the words get a line of their own, above the buttons.
-        val tall = LocalDensity.current.fontScale > 1.3f
-        val field: @Composable (Modifier) -> Unit = { modifier ->
+    // With large text the words get a line of their own, above the buttons.
+    val tall = LocalDensity.current.fontScale > 1.3f
+    val typing = draft.isNotBlank()
+    var cut by remember { mutableStateOf(false) }
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        Surface(modifier, RoundedCornerShape(26.dp), GLASS, Color.White, border = BorderStroke(1.dp, RIM)) {
             // Always enabled: a field that is switched off, even for a moment, loses the keyboard.
-            TextField(draft, { if (it.length <= 500) change(it) }, modifier,
-                placeholder = { Text("Message") }, maxLines = 4,
+            TextField(draft, {
+                if (it.length <= MOST_WORDS) { cut = false; change(it) }
+                // A long paste keeps its beginning and says so. One letter too many is simply not taken.
+                else if (it.length - draft.length > 1) { cut = true; change(it.take(MOST_WORDS).let { kept -> if (kept.last().isHighSurrogate()) kept.dropLast(1) else kept }) }
+            }, Modifier.fillMaxWidth(), placeholder = { Text("Message") }, maxLines = 5,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                     cursorColor = Color.White, focusedPlaceholderColor = Color.White.copy(alpha = .6f), unfocusedPlaceholderColor = Color.White.copy(alpha = .6f)))
         }
-        Column(Modifier.padding(4.dp)) {
-            if (tall) field(Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RositIconButton(Glyph.Plus, "Share a memory", pick, ready && !loading)
-                RositIconButton(Glyph.Camera, "Take a photo", snap, ready && !loading)
-                if (tall) Spacer(Modifier.weight(1f)) else field(Modifier.weight(1f))
-                AnimatedVisibility(draft.isNotBlank(), enter = fadeIn(tween(ms(160))) + scaleIn(tween(ms(160))),
-                    exit = fadeOut(tween(ms(120))) + scaleOut(tween(ms(120)))) {
-                    RositPrimaryButton("Send", send, enabled = !loading)
-                }
+    }
+    val attach: @Composable () -> Unit = {
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            // While words are being written the camera moves in here, beside sharing a memory.
+            RositIconButton(Glyph.Plus, if (typing) "Add to message" else "Share a memory", { if (typing) menu = true else pick() }, ready && !loading)
+            DropdownMenu(menu && typing, { menu = false }, shape = RoundedCornerShape(20.dp), containerColor = FROST) {
+                DropdownMenuItem({ Text("Share a memory", color = Color.White) }, { menu = false; pick() })
+                DropdownMenuItem({ Text("Take a photo", color = Color.White) }, { menu = false; snap() })
             }
+        }
+    }
+    val move = ms(180)
+    val last: @Composable () -> Unit = {
+        // One place, two jobs: the camera until there is something to send.
+        AnimatedContent(typing, Modifier.size(48.dp), label = "send", transitionSpec = {
+            (fadeIn(tween(move)) + scaleIn(tween(move, easing = EASE), .7f)) togetherWith (fadeOut(tween(move / 2)) + scaleOut(tween(move), .7f))
+        }) { words ->
+            if (words) Tap("Send", send, Modifier.size(48.dp), CircleShape, Color.White, enabled = !loading) { Drawn(Glyph.Send, 22f, NIGHT_INK) }
+            else RositIconButton(Glyph.Camera, "Take a photo", snap, ready && !loading)
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (cut || draft.length >= MOST_WORDS - 50) Surface(Modifier.align(Alignment.End), RoundedCornerShape(14.dp), FROST, Color.White) {
+            Text(if (cut) "Cut to $MOST_WORDS characters" else "${draft.length} of $MOST_WORDS",
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelMedium)
+        }
+        if (tall) {
+            field(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { attach(); last() }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.padding(bottom = 4.dp)) { attach() }
+            field(Modifier.weight(1f))
+            Box(Modifier.padding(bottom = 4.dp)) { last() }
         }
     }
 }
 
-/** [tail] marks the last of a run from one person; [flush] lets a photo reach the edges. */
+private const val MOST_WORDS = 500
+
+/** [head] and [tail] mark the ends of a run from one person; [flush] lets a photo reach the edges. */
 @Composable
-internal fun ChatBubble(mine: Boolean, tail: Boolean = true, flush: Boolean = false, wide: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val corner = if (tail) 6.dp else 22.dp
+internal fun ChatBubble(mine: Boolean, tail: Boolean = true, flush: Boolean = false, wide: Boolean = false, head: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    // Corners close up inside a run, and the last one turns in toward whoever spoke.
+    val top = if (head) 22.dp else 10.dp
+    val bottom = if (tail) 6.dp else 10.dp
     Box(Modifier.fillMaxWidth(), contentAlignment = if (wide) Alignment.Center else if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface((if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 290.dp)).semantics { stateDescription = if (mine) "From you" else "From them" },
-            shape = RoundedCornerShape(22.dp, 22.dp, if (mine) corner else 22.dp, if (mine) 22.dp else corner),
+            shape = RoundedCornerShape(if (mine) 22.dp else top, if (mine) top else 22.dp, if (mine) bottom else 22.dp, if (mine) 22.dp else bottom),
             color = if (mine) Color.White.copy(alpha = .9f) else GLASS, contentColor = if (mine) NIGHT_INK else Color.White,
             border = if (mine) null else BorderStroke(1.dp, RIM)) {
             Column(if (flush) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -514,11 +553,15 @@ internal fun CardLabel(title: String, day: Long, photos: Int, voices: Int, cover
         }
     }
     val tap = if (open == null) Modifier else Modifier.clickable(onClickLabel = "Open memory", onClick = open)
-    if (cover == null) words(tap.fillMaxWidth())
+    if (cover == null && photos == 0) words(tap.fillMaxWidth())
+    // The cover's room is held while it is on its way, so the conversation does not jump when it lands.
     else Box(tap.fillMaxWidth().height(220.dp)) {
-        Image(cover, "Cover photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(.45f to Color.Transparent, 1f to Color(0xE6070A1E))))
-        CompositionLocalProvider(LocalContentColor provides Color.White) { words(Modifier.align(Alignment.BottomStart)) }
+        if (cover == null) words(Modifier.align(Alignment.BottomStart))
+        else {
+            Image(cover, "Cover photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(.45f to Color.Transparent, 1f to Color(0xE6070A1E))))
+            CompositionLocalProvider(LocalContentColor provides Color.White) { words(Modifier.align(Alignment.BottomStart)) }
+        }
     }
 }
 

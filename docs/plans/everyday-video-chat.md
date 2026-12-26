@@ -164,3 +164,11 @@ These are proposals after the verified video and conversation work. They are not
 - `Player.kt`: play, pause, seek, elapsed and total time, previous and next, replay, remove with Undo, a retry state for a clip that cannot be played, and a screen reader value on the seek bar.
 - A video-only memory is shown by a still of its clip when the phone can make one.
 - Tests: `VideoScreensTest` opens, closes, removes, restores and filters. Robolectric has no decoder, so playback, stills, rotation, audio focus and headphone removal are not verified and need a phone.
+
+### Phase 4, conversation layout
+
+- Groups are 12 dp apart and 4 dp within a run, with inner corners closed up.
+- The composer is an attachment button, a rounded field and one trailing control (camera, then send). A count appears from 450 of 500 characters, and a long paste is cut and says so.
+- Cards with photos and photo moments hold their room while loading.
+- Delivery is stated in words.
+- Not verified: keyboard, split screen, cutouts and TalkBack on a device.
