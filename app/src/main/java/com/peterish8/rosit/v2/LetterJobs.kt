@@ -122,6 +122,8 @@ fun plainProblem(e: Throwable): String {
     return when {
         "ENOSPC" in chain || "No space" in chain || "SQLITE_FULL" in chain || "SQLiteFullException" in chain -> "Your phone is full. Free some space, then try again. Everything so far is still here."
         "exceeds the allowed size" in chain -> "That file is over 100 MB, so it was left out."
+        "Unsupported video" in chain -> "That is not a video Rosit can open."
+        "Unplayable video" in chain -> "This phone can’t play that video, so it was left out."
         "Unsupported media" in chain -> "That is not a photo Rosit can open."
         "no longer available" in chain || "FileNotFound" in chain || "SecurityException" in chain -> "That photo could not be read. Pick it again."
         "is empty" in chain -> "That photo is empty, so it was left out."

@@ -24,6 +24,8 @@ interface MemoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAsset(entity: AssetEntity): Long
     @Query("SELECT * FROM assets WHERE sha256=:sha256 LIMIT 1") suspend fun assetByHash(sha256: String): AssetEntity?
     @Query("SELECT * FROM assets WHERE id=:id LIMIT 1") suspend fun asset(id: String): AssetEntity?
+    @Query("UPDATE memory_assets SET position=:position WHERE memoryId=:id AND assetId=:asset")
+    suspend fun position(id: String, asset: String, position: Int): Int
     @Query("SELECT a.* FROM assets a JOIN memory_assets ma ON ma.assetId=a.id WHERE ma.memoryId=:memoryId ORDER BY ma.position") suspend fun orderedAssets(memoryId: String): List<AssetEntity>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun linkAsset(entity: MemoryAssetEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun linkBucket(entity: MemoryBucketEntity)

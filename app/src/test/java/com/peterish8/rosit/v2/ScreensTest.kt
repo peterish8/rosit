@@ -105,6 +105,11 @@ abstract class Screens {
     protected fun run(seconds: Double) { repeat((seconds * 60).toInt().coerceAtLeast(1)) { rule.runOnUiThread { st.step(1 / 60f) }; rule.mainClock.advanceTimeByFrame() }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
     protected fun go(route: String) { rule.runOnUiThread { if (route == "home") st.a.reset() else st.a.go(route) } }
     /** Presses what a person would press, found by its words or its spoken name. */
+    protected fun tapReady(label: String) {
+        val matcher = (hasContentDescription(label) or hasText(label)) and hasClickAction()
+        wait { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        tap(label)
+    }
     protected fun tap(label: String, seconds: Double = .1) {
         val found = rule.onAllNodes((hasContentDescription(label) or hasText(label)) and hasClickAction()); found[0].performSemanticsAction(SemanticsActions.OnClick); run(seconds)
     }
@@ -128,6 +133,47 @@ abstract class Screens {
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
 class LookingScreensTest : Screens() {
     /** Several photos play by themselves, stop for a finger, and go on from the same photo fifteen seconds later. */
+    @Test fun orderKeepsAssets() {
+        open(still = true)
+        val media = PrivateMediaStore(app)
+        val repo = RositData.repository(app)
+        val id = runBlocking { repo.save(MemoryDraft(title = "An afternoon", media = listOf("sea", "chai", "rain").map {
+            media.stage(app.contentResolver, Uri.fromFile(photos[it]!!), "image/jpeg")
+        })).memoryId }
+        wait { st.mem(id) != null }
+        val before = st.mem(id)!!.photos
+        go("memory/$id"); wait { st.s == "letter" }; rule.runOnUiThread { st.turn(2) }; run(.5)
+        tapReady("More"); tapReady("Edit"); tapReady("Photo order"); run(.5); shot("order-photos")
+        tap("Use as cover")
+        wait { st.mem(id)?.photos == listOf(before[2], before[0], before[1]) }
+        tap("Undo"); wait { st.mem(id)?.photos == before }
+        assertTrue(before.all { it.exists() })
+    }
+
+    @Test fun rotationRespectsExclusions() {
+        open(still = true)
+        val memory = st.saying()!!.memory
+        val id = memory.id
+        val text = memory.copy(letter = "A walk", ps = "Again tomorrow", record = memory.record.copy(transcript = "private voice")).readableLetter()
+        assertTrue(text.contains("A walk") && text.contains("Again tomorrow"))
+        assertFalse(text.contains("private voice"))
+        go("memory/$id"); wait { st.s == "letter" }; tapReady("More"); tapReady("Edit"); tapReady("Skip in rotation")
+        wait { id in st.lib.excluded }
+        assertTrue(st.lib.rotation.none { it.id == id })
+        assertTrue(st.lib.memories.any { it.id == id })
+        rule.runOnUiThread { st.a.excludeFromRotation(id, false) }
+        wait { st.lib.rotation.any { it.id == id } }
+    }
+
+    @Test fun searchFilters() {
+        open(); go("search"); run(1.5)
+        tap("Photos"); run(2.5); shot("filter-photos")
+        assertEquals(st.lib.memories.filter { it.photos.isNotEmpty() }, st.found)
+        tap("Voice"); run(.5)
+        assertEquals(st.lib.memories.filter { it.photos.isNotEmpty() && it.voice != null }, st.found)
+        tap("All"); run(.5)
+        assertEquals(st.lib.memories.take(40), st.found)
+    }
     @Test fun reel() {
         open()
         val id = runBlocking { val media = PrivateMediaStore(app); RositData.repository(app).save(MemoryDraft(title = "Three of the day", story = "Dear Diary, three photos and one walk.", eventDate = System.currentTimeMillis(), media = listOf("sea", "chai", "rain").map { media.stage(app.contentResolver, Uri.fromFile(photos[it]!!), "image/jpeg") })).memoryId }
@@ -140,6 +186,11 @@ class LookingScreensTest : Screens() {
         val stopped = st.drift; run(12.0); assertEquals("It waits", 2, st.frame); assertEquals(stopped, st.drift, .001f)
         run(4.0); assertTrue("It goes on from this photo", st.frame == 2 && st.drift > stopped); run(5.0); assertEquals(0, st.frame); seen()
         rule.runOnUiThread { st.look(true) }; run(6.0); assertEquals("It plays in the full view", 1, st.frame); seen(); shot("reel-full")
+        tap("Pause slideshow"); val paused = st.drift; run(6.0)
+        assertEquals(paused, st.drift, .001f)
+        tap("Next photo"); assertEquals(2, st.frame)
+        tap("Previous photo"); assertEquals(1, st.frame)
+        tap("Play slideshow")
         swipe(.3f, .8f); assertEquals(0, st.frame); seen(); assertTrue(st.view); run(12.0); assertEquals(0, st.frame)
     }
     /** A real finger: down opens the photo, up puts it back, up again opens the whole letter, however short. */
@@ -191,6 +242,13 @@ class SharingScreensTest : Screens() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
 class RoomsScreensTest : Screens() {
+    @Test fun findSettings() {
+        assertEquals("Small touches", matchingSettings("Haptic").single().name)
+        assertTrue(matchingSettings("private").isEmpty())
+        open(); go("settings"); run(1.5); tap("Find a setting", 1.5); shot("find-setting")
+        tap("Small touches", 1.5); assertEquals("settings", st.a.route)
+        assertTrue(rule.onAllNodes(hasText("Small touches")).fetchSemanticsNodes().isNotEmpty())
+    }
     @Test fun settings() {
         open(settings = RositPreferences(appLockEnabled = true))
         tap("Settings", 3.0); shot("settings-00")
@@ -214,6 +272,73 @@ class MakingScreensTest : Screens() {
     }
     private fun roll() = rule.runOnUiThread { st.roll = listOf("sea", "walk", "chai", "train", "candles", "auto", "rain", "tree").map { Shot(it, Uri.fromFile(photos[it]!!)) } }
 
+    @Test fun incomingTextWaitsForKeep() {
+        open()
+        val count = st.lib.memories.size
+        val words = "A path through the woods https://example.org/walk"
+        rule.runOnUiThread {
+            sent.value = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, words)
+            }
+        }
+        wait { st.s == "read" }
+        assertEquals(words, st.c.state.draft.story)
+        assertEquals(count, st.lib.memories.size)
+        assertFalse(st.c.state.recording)
+        run(1.0); tap("Keep it"); wait { st.a.route == "home" }
+        assertEquals(1, st.lib.memories.count { it.letter == words })
+    }
+
+    @Test fun photoOnlyInBucket() {
+        open()
+        val bucket = st.lib.buckets.first().id
+        go("bucket/$bucket"); run(1.5); tap("New memory"); roll(); run(1.5)
+        tap("Photo 1", .5); tap("Done", 1.5)
+        wait { st.c.state.photos.size == 1 && st.c.state.adding == 0 }
+        val count = st.of(bucket).size
+        shot("only-photo"); tap("Keep just the photo")
+        wait { st.a.route == "bucket/$bucket" && st.of(bucket).size == count + 1 }
+        assertFalse(st.c.state.recording)
+    }
+
+    @Test fun directDraftAndBucket() {
+        open(still = true)
+        val bucket = st.a.library.buckets.first().id
+        go("bucket/$bucket"); wait { st.s == "bucket" && st.id == bucket }
+        tapReady("New memory")
+        wait { st.s == "pick" }
+        assertEquals(bucket, st.c.state.bucket?.id)
+        assertEquals("pick", st.a.route)
+        assertTrue(st.chooseWords)
+        shot("bucket-write")
+        tapReady("Write")
+        assertEquals("read", st.a.route)
+        wait { st.s == "read" }
+        shot("bucket-read")
+        rule.runOnUiThread { st.c.edit(letter = "Finish later") }
+        tapReady("Leave it in Drafts")
+        wait { st.a.route == "home" && st.a.library.drafts.any { it.draft.story == "Finish later" } }
+        run(.5); shot("continue-home"); tap("Continue, latest draft")
+        wait { st.a.route == "read" }
+        assertEquals("Finish later", st.c.state.draft.story)
+        assertEquals(bucket, st.c.state.bucket?.id)
+    }
+
+    @Test fun writeFromRecentPhotos() {
+        open(); tap("New memory"); roll(); run(2.0); shot("capture-choices")
+        tap("Write", 1.5)
+        assertEquals("read", st.a.route)
+        assertFalse(st.c.state.recording)
+        rule.runOnUiThread { st.c.edit(letter = "A few words."); st.c.edit(letter = "A change.") }
+        run(.5); tap("Undo"); assertEquals("A few words.", st.c.state.draft.story)
+        tap("Redo"); assertEquals("A change.", st.c.state.draft.story)
+        tap("Undo"); shot("capture-undo")
+        tap("Keep it")
+        wait { st.a.route == "home" && st.a.library.memories.any { it.letter == "A few words." } }
+        assertTrue(st.a.library.memories.single { it.letter == "A few words." }.photos.isEmpty())
+    }
+
     @Test fun making() {
         open()
         tap("New memory"); roll(); run(3.0); tap("Photo 6", 3.0); shot("pick-00")
@@ -233,7 +358,7 @@ class MakingScreensTest : Screens() {
         go("file"); wait { st.s == "file" }; run(3.0); shot("file-00")
         tap("On the way"); wait { st.a.route == "read" && st.c.state.bucketName == "On the way" }
         run(2.0)
-        tap("Keep it"); wait { st.a.route == "days" }; run(3.0); shot("kept-00")
+        tap("Keep it"); wait { st.a.route == "home" }; run(3.0); shot("kept-00")
         assertEquals(1, st.a.library.memories.count { it.photos.size == 2 && it.voice != null })
         assertTrue(st.a.library.drafts.isEmpty())
     }

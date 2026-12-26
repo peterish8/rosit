@@ -49,10 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -122,7 +125,13 @@ import kotlin.math.min
             incoming.action == Intent.ACTION_SEND || incoming.action == Intent.ACTION_SEND_MULTIPLE -> {
                 val reader = ShareImportCoordinator(context, RositData.database(context), RositData.repository(context))
                 val photos = runCatching { reader.sharedUris(incoming).filter { reader.isAllowedExternalUri(it) } }.getOrDefault(emptyList())
-                if (photos.isEmpty()) a.say("Those could not be opened. Choose them from your phone instead.") else f.receive(photos)
+                val text = if (incoming.action == Intent.ACTION_SEND && incoming.type == "text/plain")
+                    runCatching { incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull() else null
+                when {
+                    !text.isNullOrBlank() -> f.receiveText(text)
+                    photos.isNotEmpty() -> f.receive(photos)
+                    else -> a.say("That could not be opened. Try sharing it again.")
+                }
             }
             uri?.scheme != "rosit" -> Unit
             uri.host == "keepsakes" -> a.tab("days")
@@ -133,9 +142,12 @@ import kotlin.math.min
             uri.host == "call" -> if (NightCall.placed(context, incoming)) { a.reset("ring"); f.answer() } else f.ring()
         } }
         // Already talking: what is being said goes on, and nothing starts over it.
-        if (uri?.host == "talk" && (c.state.recording || c.state.finishing)) return@LaunchedEffect
+        if (c.state.recording || c.state.finishing || c.state.saving || c.state.adding > 0) {
+            a.say("Finish this memory before opening another.")
+            return@LaunchedEffect
+        }
         // Whatever is being made is safe in Drafts before anything else opens.
-        if (a.route in Flow.MAKING && !c.state.empty) c.saveDraft { go() } else go()
+        if (a.route in Flow.MAKING && (!c.state.empty || c.state.said.isNotBlank())) c.saveDraft { go() } else go()
     }
     // Reads what is new for finding by meaning, only while Rosit is open and unlocked, and only once a model is here.
     val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
@@ -146,8 +158,8 @@ import kotlin.math.min
     if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
     LaunchedEffect(today) { st.say = null }
-    LaunchedEffect(st.s, st.last, st.say, a.library) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
-    BackHandler(!locked && (quick || a.stack.size > 1 || st.view || st.menu || st.tale.open || st.sure || st.adding != null || st.selecting)) { f.back() }
+    LaunchedEffect(st.s, st.last, st.say, a.library, st.guest) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
+    BackHandler(!locked && (quick || a.stack.size > 1 || st.showing != null || st.view || st.menu || st.tale.open || st.sure || st.ask != null || st.adding != null || st.selecting)) { f.back() }
 
     /* ---------- the lock ---------- */
     val pad = remember(st) { Pad(scope, st, { V2Store.now(context).pinLength }, { RositPinStore(context).verify(it) }) { pin -> V2Store.update(context) { it.copy(pinLength = pin.length) }; enter(st, gateOf) } }
@@ -160,15 +172,16 @@ import kotlin.math.min
     var save by remember { mutableStateOf({}) }
     fun send() = share(st, context, scope)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0B0509))) {
+    CompositionLocalProvider(LocalStage provides st) { BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0B0509))) {
         val real = LocalDensity.current; val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
         // Drawn in the units of the design. On a wide screen the stage stays a phone in the middle and only the sky widens.
         val k = min(w / 390f, h / 690f).coerceAtLeast(.1f); val foot = max(0f, WindowInsets.navigationBars.getBottom(real) / k - 24)
-        st.density = k; SideEffect { st.size(h / k - foot, foot) }
-        CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still, LocalPace provides m.pace) {
+        st.density = k; st.edge = (w - 390 * k) / 2; SideEffect { st.size(h / k - foot, foot) }
+        val units: @Composable (@Composable () -> Unit) -> Unit = { CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still, LocalPace provides m.pace, content = it) }
+        units {
             Placer(st, locked); Decode(st)
             World(st); Listening(st)
-            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st)) {
+            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st).then(if (st.ask != null) Modifier.clearAndSetSemantics { } else Modifier)) {
                 SheetLayer(st); DayRing(st)
                 PlayerBar(st, tape); TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() } == true, tape, f::tellAgain, f::tell)
                 PhotoLayer(st)
@@ -184,26 +197,30 @@ import kotlin.math.min
                     }
                 }
                 CamPage(f); ReadPage(f)
-                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) { ShelfButton(f); AsideButton(f) }; PauseButton(st) { if (st.s == "how") f.type() else f.pause() }
+                val books = { a.go("books") }; NavPill(st, { a.tab("home") }, { a.tab("days") }, books); if (!quick) { ShelfButton(f); AsideButton(f) }; PauseButton(st) { if (st.chooseWords) f.type() else if (st.s == "talk" || st.s == "call") f.pause() }
                 val n = st.chosen.size; val call = c.state.call
-                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (n == 0) "Pick a photo first" else if (n == 1) "Done" else "Done, $n photos"
+                val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (st.chooseWords) "Talk" else if (n <= 1 || c.state.videos.isNotEmpty()) "Done" else "Done, $n photos"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
                 val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "how" -> "Talk"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "book" -> "Add a thought"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else "Keep it"; "file" -> "Done"; "update" -> updates.button; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
-                BigButton(st, name, !(st.s == "pick" && n == 0 && !call) && !(st.s == "read" && (c.state.saving || st.tale.busy)) && !(st.s == "update" && updates.busy) && !st.sent, {
-                    when (st.s) { "pick" -> f.pickDone(); "cam" -> f.shoot(); "how" -> f.talk(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "book" -> st.id?.let { a.shelf.think(it); a.go("bookedit/$it") }; "file" -> a.back(); "update" -> updates.press(context); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
+                BigButton(st, name, !(st.s == "read" && (c.state.saving || st.tale.busy)) && !(st.s == "update" && updates.busy) && !st.sent, {
+                    when (st.s) { "pick" -> if (st.chooseWords) f.talk() else f.pickDone(); "cam" -> f.shoot(); "how" -> f.talk(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "book" -> st.id?.let { a.shelf.think(it); a.go("bookedit/$it") }; "file" -> a.back(); "update" -> updates.press(context); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
                 }, books, remember(pick, add, updates.button) { labels(st, c, pick, add, updates.button) })
                 Ripples(st)
                 NoteBar(st)
                 SurePage(f)
+                if (!locked) ClipViewer(f, tape)
             }
         }
         // The shared page lies over the stage. In a conversation it clears, and the one sky and sea show through.
-        if (st.s == "shared" && !quick && !locked) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, surfaceContainer = SHARED_RAISED, surfaceContainerHigh = SHARED_RAISED, primary = Color.White, onPrimary = NIGHT_INK), typography = SHARED_TYPE, shapes = SHARED_SHAPES) {
-            Surface(Modifier.fillMaxSize().drawBehind {
+        // What it opens is a page of the stage: the conversation then waits, whole but unseen, until that page is left.
+        if ((st.s == "shared" || st.aside && st.s in setOf("letter", "search")) && !quick && !locked) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, surfaceContainer = SHARED_RAISED, surfaceContainerHigh = SHARED_RAISED, primary = Color.White, onPrimary = NIGHT_INK), typography = SHARED_TYPE, shapes = SHARED_SHAPES) {
+            val live = st.s == "shared" && st.ask == null && !st.menu; val seen = m.seen { m["aside"] < .98f }
+            Surface(Modifier.fillMaxSize().layout { what, room -> val p = what.measure(room); layout(p.width, p.height) { if (seen) p.place(0, 0) } }.graphicsLayer { m.tick; alpha = (1 - m["aside"]).coerceIn(0f, 1f) }
+                .then(if (live) Modifier else Modifier.clearAndSetSemantics { }).drawBehind {
                 m.tick; val open = m["chat"].coerceIn(0f, 1f)
                 drawRect(Color.Black, alpha = .34f * open)
             }, color = Color.Transparent, contentColor = Color.White) {
-                CompositionLocalProvider(LocalCalm provides still, LocalPace provides m.pace) {
+                CompositionLocalProvider(LocalCalm provides still, LocalPace provides m.pace, LocalLive provides live) {
                     Box(Modifier.safeDrawingPadding()) {
                         CompositionLocalProvider(com.peterish8.rosit.features.sharing.LocalChatSky provides { st.chatSky = it }) {
                             LocalShared.current({ st.chatting = it }) { a.back() }
@@ -212,12 +229,14 @@ import kotlin.math.min
                 }
             }
         }
-    }
+        // Its menus and its questions are the app's own, and lie over it.
+        if (!locked) units { Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize()) { OptionsPage(st); AskPage(st) } }
+    } }
 }
 private var gateOf: Gate? = null
 /** The shared page is built from Android’s own controls; they are given the app’s letters. */
 private val SHARED_TYPE = androidx.compose.material3.Typography().run {
-    fun androidx.compose.ui.text.TextStyle.ours() = copy(fontFamily = hanken)
+    fun androidx.compose.ui.text.TextStyle.ours() = copy(fontFamily = hanken, fontWeight = androidx.compose.ui.text.font.FontWeight(if (fontSize.value > 17) 600 else 500), letterSpacing = 0.sp)
     copy(headlineSmall = headlineSmall.ours(), titleLarge = titleLarge.ours(), titleMedium = titleMedium.ours(), bodyLarge = bodyLarge.ours(),
         bodyMedium = bodyMedium.ours(), bodySmall = bodySmall.ours(), labelLarge = labelLarge.ours(), labelMedium = labelMedium.ours(), labelSmall = labelSmall.ours())
 }
@@ -271,7 +290,8 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
 /** One line at the foot of the screen, with one way back. It waits longer when there is something to press. */
 @Composable private fun NoteBar(st: Stage) {
     val a = st.a; val problem = a.library.problem; val fault = remember(problem) { problem?.let { Note(it, "Try again", { a.reload() }) } }
-    val now = if (st.locked) null else a.note ?: fault; val shown = held(now != null, now)
+    // Under a conversation it could not be read, so it waits.
+    val now = if (st.locked || st.s == "shared") null else a.note ?: fault; val shown = held(now != null, now)
     LaunchedEffect(now) { if (now != null && now !== fault) { delay(if (now.action != null) 4500 else 2100 + 30L * max(0, now.text.length - 30)); a.hush(now) } }
     Kid(st, "note", 0, Modifier.width(390.dp).offset(y = (672 + st.dy).dp), on = { now != null }) {
         if (shown != null) Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).background(Color(6, 9, 28, 240), RoundedCornerShape(28.dp)).padding(start = 22.dp, end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
@@ -288,15 +308,49 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) f.record() else { a.say("The microphone is off for Rosit. You can write instead."); f.type() } }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { if (a.route != "cam") a.go("cam") } else { a.say("The camera is off for Rosit. You can allow it in Android’s settings."); if (f.quick) f.leave() } }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (f.canSee()) f.recent() else a.say("That is fine. “From your phone” still works.") }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { f.picked(it) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { f.chosen(it) }
     // The memory they are for is remembered, even if Android closes Rosit while the photos are being chosen.
     var into by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var exportId by remember { mutableStateOf<String?>(null) }
+    val document = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val id = exportId
+        exportId = null
+        if (uri != null) {
+            val memory = a.library.memories.find { it.id == id }
+            if (f.st.locked || memory == null || f.st.s != "letter" || f.st.open?.id != id) {
+                a.say("Open the memory and try saving the text again.")
+            } else scope.launch {
+                try {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        checkNotNull(f.context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                            it.write(memory.readableLetter())
+                        }
+                    }
+                    a.say("Text file saved")
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { a.say("Could not save the file. Try another folder.") }
+            }
+        }
+    }
     val more = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { uris -> into?.let { a.addPhotos(it, uris) }; into = null }
+    // Clips are bound to where they were asked from, so they never land in whatever happens to be open later.
+    var clipsFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var forDraft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val clips = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS)) { uris ->
+        val kept = clipsFor; val draft = forDraft; clipsFor = null; forDraft = null
+        if (uris.isNotEmpty()) when {
+            kept != null -> if (f.st.locked) a.say("Rosit locked before the video was added. Pick it again.") else a.addVideos(kept, uris)
+            draft != null -> f.c.addVideos(uris, draft)
+        }
+    }
     SideEffect {
+        f.exportLetter = { id -> exportId = id; document.launch("Memory.txt") }
         f.openMore = { into = it; more.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         f.askMic = { mic.launch(Manifest.permission.RECORD_AUDIO) }; f.askCamera = { camera.launch(Manifest.permission.CAMERA) }
         f.askPhotos = { photos.launch(when { Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED); Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES); else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE) }) }
-        f.openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        f.openGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+        f.openVideos = { memory -> clipsFor = memory; forDraft = if (memory == null) f.c.state.draft.id else null; clips.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
     }
     if (f.quick) LaunchedEffect(Unit) { if (!allowed(f.context, Manifest.permission.CAMERA)) f.askCamera() }
 }

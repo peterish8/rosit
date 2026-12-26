@@ -1,0 +1,73 @@
+package com.peterish8.rosit.v2
+
+import android.net.Uri
+import androidx.compose.ui.test.hasContentDescription
+import com.peterish8.rosit.data.MemoryDraft
+import com.peterish8.rosit.data.PrivateMediaStore
+import com.peterish8.rosit.data.RositData
+import com.peterish8.rosit.data.VideoFacts
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** Finding, opening and taking out a kept clip. Playback itself needs a real phone. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
+class VideoScreensTest : Screens() {
+    private fun keep(title: String, withPhoto: Boolean): String = runBlocking {
+        val media = PrivateMediaStore(app)
+        val clip = File(app.cacheDir, "clip.mp4").apply { writeBytes(VideoScreensTest::class.java.getResourceAsStream("/media/clip.mp4")!!.use { it.readBytes() }) }
+        val photo = if (withPhoto) listOf(media.stage(app.contentResolver, Uri.fromFile(photos["sea"]!!), "image/jpeg")) else emptyList()
+        val staged = photo + media.stageVideo(app.contentResolver, Uri.fromFile(clip), facts = { VideoFacts(64, 48, 500) })
+        RositData.repository(app).save(MemoryDraft(title = title, media = staged)).memoryId
+    }
+
+    @Test fun aMemoryThatIsOnlyVideoOpensAndCloses() {
+        open(still = true)
+        val id = keep("Just the clip", false)
+        wait { st.mem(id)?.videos?.size == 1 }
+        go("memory/$id"); wait { st.s == "letter" }; run(1.0); shot("video-only")
+        tapReady("Watch the video, 0:00"); run(.5); shot("video-viewer")
+        assertEquals(id, st.showing?.source)
+        tapReady("Close video"); run(.5)
+        assertNull(st.showing); assertEquals("letter", st.s)
+    }
+
+    @Test fun theViewerRisesInAndCanTurnRoundHalfway() {
+        open()
+        val id = keep("Coming and going", true)
+        wait { st.mem(id)?.videos?.size == 1 }
+        go("memory/$id"); wait { st.s == "letter" }; run(1.5)
+        tapReady("Watch the video, 0:00")
+        assertTrue("Still on its way in: ${st.m["cl"]}", st.m["cl"] > 0f && st.m["cl"] < 1f)
+        tapReady("Close video"); run(1.0)
+        assertEquals(0f, st.m["cl"], 0f)
+        assertTrue(rule.onAllNodes(hasContentDescription("Close video")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun aClipCanBeTakenOutAndPutBack() {
+        open(still = true)
+        val id = keep("By the water", true)
+        wait { st.mem(id)?.videos?.size == 1 }
+        go("memory/$id"); wait { st.s == "letter" }; run(1.0); shot("video-letter")
+        tapReady("Watch the video, 0:00"); tapReady("Remove video")
+        wait { st.mem(id)?.videos?.isEmpty() == true }
+        assertNull(st.showing); assertEquals(1, st.mem(id)!!.photos.size)
+        tapReady("Undo")
+        wait { st.mem(id)?.videos?.size == 1 }
+        assertTrue(st.mem(id)!!.videos[0].file.exists())
+    }
+
+    @Test fun searchCanShowOnlyMemoriesWithVideo() {
+        open(still = true)
+        val id = keep("Clip for searching", false)
+        wait { st.mem(id) != null }
+        go("search"); run(1.5); tapReady("Videos"); wait { st.found.map { it.id } == listOf(id) }
+    }
+}

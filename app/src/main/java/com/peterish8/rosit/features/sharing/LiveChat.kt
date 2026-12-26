@@ -1,5 +1,9 @@
 package com.peterish8.rosit.features.sharing
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -11,7 +15,10 @@ import java.io.File
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -19,26 +26,22 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
-import com.peterish8.rosit.v2.EASE
-import com.peterish8.rosit.v2.NIGHT_INK
-import com.peterish8.rosit.v2.ms
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.peterish8.rosit.v2.*
+import com.peterish8.rosit.v2.Glyph as Drawn
 import dev.convex.android.ConvexError
 import dev.convex.android.MobileConvexClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -55,13 +58,14 @@ import com.peterish8.rosit.v2.Icon as Glyph
 import dev.convex.android.AuthProvider
 import dev.convex.android.ConvexClientWithAuth
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.DateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
 
 /** Tells the stage which time of day this conversation wants behind it. */
 internal val LocalChatSky = staticCompositionLocalOf<(Int?) -> Unit> { {} }
@@ -96,7 +100,8 @@ private fun List<JSONObject>.keepingEarlier(shown: List<JSONObject>) =
 
 @Composable
 internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Unit, shut: () -> Unit,
-    notice: String? = null, clearNotice: () -> Unit = {}, actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null) {
+    draftState: androidx.compose.runtime.MutableState<String>,
+    notice: String? = null, clearNotice: () -> Unit = {}, actions: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null) {
     val app = LocalContext.current.applicationContext
     val sync = remember(uid) { ChatSync(app, uid) }
     val api = remember(uid) { backendFor(app, uid) }
@@ -109,8 +114,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     var started by remember { mutableStateOf(false) }
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
     var tried by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
-    var picking by remember { mutableStateOf(false) }
+    var draft by draftState
     var history by remember { mutableStateOf(false) }
     var moments by remember { mutableStateOf<List<JSONObject>?>(null) }
     var shot by rememberSaveable { mutableStateOf<String?>(null) }
@@ -122,12 +126,14 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     var sky by remember(bucket) { mutableStateOf(skies.getInt(bucket, -1).takeIf { it in SKIES.indices }) }
     val showSky = LocalChatSky.current
     DisposableEffect(sky) { showSky(sky); onDispose { showSky(null) } }
-    var selected by remember { mutableStateOf<String?>(null) }
+    val stage = LocalStage.current
+    var opened by remember { mutableStateOf<Opening?>(null) }
     var ready by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val calm = LocalCalm.current
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val path = shot ?: return@rememberLauncherForActivityResult
         shot = null
@@ -147,9 +153,9 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     val outbox by remember { sync.dao.watch(uid, "out:$bucket:") }.collectAsState(initial = emptyList())
     val links by remember { sync.dao.watch(uid, "link:$bucket:") }.collectAsState(initial = emptyList())
     val errors by ChatUpdates.errors.collectAsState()
-    val sendingMemory = links.any { JSONObject(it.payload).let { p -> p.optBoolean("post") || p.optBoolean("stop") || p.has("op") } }
+    val sendingMemory = links.any { JSONObject(it.payload).let { p -> p.optBoolean("post") || p.optBoolean("stop") || p.optBoolean("empty") || p.has("op") } }
     fun drop() { if (!loading) { taken?.let { File(it).delete() }; taken = null } }
-    BackHandler { if (taken != null) drop() else if (picking) picking = false else if (selected != null) selected = null else if (history) history = false else back() }
+    BackHandler(LocalLive.current) { if (taken != null) drop() else if (history) history = false else back() }
     LifecycleStartEffect(Unit) {
         started = true
         onStopOrDispose { started = false; ready = false; media.evictAll() }
@@ -176,10 +182,8 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                 val missing = if (first > last + 1) page(first, last) else emptyList()
                 val batch = head + missing
                 val contiguous = (batch.lastOrNull()?.getLong("seq") ?: 1L) <= last + 1
-                val follow = list.firstVisibleItemIndex == 0
                 rows = if (contiguous && head.isNotEmpty()) cached.mergeChat(batch) else batch
                 ready = true
-                if (follow && rows.isNotEmpty()) list.scrollToItem(0)
                 val data = JSONArray(rows.take(30)).toString()
                 if (sync.dao.get(uid, cacheKey)?.payload != data)
                     sync.dao.put(SharedCacheEntity(uid, cacheKey, data, System.currentTimeMillis()))
@@ -190,12 +194,14 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
             val said = (e as? ConvexError)?.data.orEmpty() + e.message.orEmpty()
             if ("Access denied" in said || "Password required" in said || (e as? SharedRequestException)?.reason in listOf("access", "password")) {
                 rows = emptyList()
+                draft = ""
                 sync.dao.remove(uid, cacheKey)
                 moments = null
+                stage?.origin = null
+                opened = null
                 MomentWidget.clear(app)
             }
             if ("Password required" in said || (e as? SharedRequestException)?.reason == "password") shut()
-            selected = null
             problem = if (e is SharedRequestException) sharedErrorMessage(e.reason)
                 else "Chat couldn’t connect. Check your access or sign in again."
         } finally {
@@ -234,14 +240,24 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
         rows = rows.renewed(fresh)
         moments = moments?.renewed(fresh)
     }
+    /** The same thing touched again while it is still going back is simply opened again. */
+    fun view(next: Opening) { if (opened?.id != next.id) opened = next else if (stage?.guest?.id == next.id) stage.a.go("$GUEST/${next.id}") }
+    fun removing(message: JSONObject) = stage?.sureRemove { change("chat:removePhoto", message) }
+    fun photo(message: JSONObject, from: Pose?) { view(photoOpening(stage ?: return, message, from, snapshotFlow { rows + moments.orEmpty() }, { now, mark -> change("chat:react", now, mark) }) { removing(it) }) }
+    fun memory(card: String, now: JSONObject, from: Pose?) { view(memoryOpening(stage ?: return, card, now, from, snapshotFlow { client }.map { it?.cards(bucket) }) { link -> run { sync.unshare(bucket, link) } }) }
+    DisposableEffect(stage) { onDispose { stage?.ask = null } }
+    opened?.let { key(it.id) { SharedCopy(it, { name -> media.load(service, name) }) { if (opened === it) opened = null } } }
+    fun pick() { stage?.chooseFor(app, scope, name) { id -> run { sync.share(bucket, id) } } }
     val moment: @Composable (JSONObject) -> Unit = { message ->
-        Moment(message, service, media, { change("chat:react", message, it) }, { change("chat:removePhoto", message) })
+        Moment(message, service, media, { photo(message, it) }, { change("chat:react", message, it) }, { removing(message) })
     }
     val live = client
-    val pane = if (taken != null) TAKEN else if (picking) PICK else selected ?: if (history) HISTORY else THREAD
+    val cards = remember(live) { live?.cards(bucket) }
+    val pane = if (taken != null) TAKEN else if (history) HISTORY else THREAD
     ChatPanes(pane) { shown ->
         when (shown) {
-            TAKEN -> taken?.let { path ->
+            // The photo stays in its place while its page leaves.
+            TAKEN -> held(taken != null, taken)?.let { path ->
                 NewMoment(File(path), loading, sendIssue, { drop() }) { bytes, caption ->
                     // ponytail: not queued like messages; the page stays with Retry until the server has it.
                     if (!loading) { loading = true; sendIssue = null; scope.launch {
@@ -257,9 +273,8 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
             }
             HISTORY -> Moments(moments, { history = false }, {
                 moments?.lastOrNull()?.let { last -> run { val more = older(last.getLong("seq")); moments = (moments.orEmpty() + more).distinctBy { it.getLong("seq") } } }
-            }, moment)
-            PICK -> MemoryPicker(name, { picking = false }) { id -> run { sync.share(bucket, id); picking = false } }
-            THREAD -> ChatThread(
+            }, service, media) { message, from -> photo(message, from) }
+            else -> ChatThread(
                 name = name, rows = rows,
                 waiting = outbox.asReversed().map { JSONObject(it.payload) }.map { it.getString("operationId") to it.getString("text") }
                     .filter { (op, _) -> rows.none { it.optString("op") == op } },
@@ -270,32 +285,25 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                     if (SharedAccount(app).renew(activity)) { problem = null; clearNotice(); retry++ }
                 } },
                 actions = actions, invite = invite,
-                change = { draft = it }, pick = { picking = true },
-                send = { val words = draft; run { sync.send(bucket, words); draft = draft.removePrefix(words); list.scrollToItem(0) } },
+                change = { draft = it }, pick = { pick() },
+                send = { val words = draft; if (words.isNotBlank()) run { sync.send(bucket, words); draft = draft.removePrefix(words); scope.launch { list.toLatest(calm) } } },
                 earlier = { run { rows = rows.mergeChat(page(rows.last().getLong("seq"))) } },
                 snap = { snap() }, history = { history = true }, moment = moment,
                 sky = sky, setSky = { sky = it; skies.edit().putInt(bucket, it).apply() },
             ) { card ->
-                if (live == null) Text("A shared memory. It opens when connected.")
-                else LiveMemory(live, bucket, card, service, media, false, { selected = card }) {}
-            }
-            else -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                RositHeader(name, RositTint.Buckets, Glyph.Chat, { selected = null }) {}
-                Surface(Modifier.fillMaxWidth().weight(1f, false).padding(bottom = 12.dp), RoundedCornerShape(28.dp), FROST, Color.White) {
-                    Box(Modifier.padding(18.dp)) {
-                        if (live == null) Text("Connecting…")
-                        else LiveMemory(live, bucket, shown, service, media, true, { selected = null }) { link ->
-                            run { sync.unshare(bucket, link); selected = null }
-                        }
-                    }
-                }
+                if (cards == null) Text("A shared memory. It opens when connected.", Modifier.padding(16.dp, 10.dp))
+                else LiveMemory(cards, card, service, media) { now, from -> memory(card, now, from) }
             }
         }
     }
 }
 
+private fun ConvexClientWithAuth<String>.cards(bucket: String): Cards {
+    fun ask(path: String, card: String): Flow<JSONObject> = flow { subscribe<JsonObject>(path, mapOf("bucketId" to bucket, "cardId" to card)).collect { emit(JSONObject(it.getOrThrow().toString())) } }
+    return Cards({ ask("chat:preview", it) }) { ask("chat:read", it).first() }
+}
+
 private const val THREAD = "thread"
-private const val PICK = "pick"
 private const val TAKEN = "taken"
 private const val HISTORY = "moments"
 /** Night glass: words stay readable over the sun, the water and the moon. */
@@ -312,7 +320,28 @@ internal fun ChatPanes(pane: String, content: @Composable (String) -> Unit) {
         val deeper = targetState != THREAD
         (fadeIn(tween(fade)) + slideInVertically(tween(move, easing = EASE)) { if (deeper) it / 6 else -it / 12 })
             .togetherWith(fadeOut(tween(fade)) + slideOutVertically(tween(move, easing = EASE)) { if (deeper) -it / 12 else it / 6 })
-    }) { content(it) }
+    }) { CompositionLocalProvider(LocalLive provides (it == pane && LocalLive.current)) { content(it) } }
+}
+
+/** Down to the newest words, in one movement or at once. */
+private suspend fun LazyListState.toLatest(calm: Boolean) = if (calm) scrollToItem(0) else animateScrollToItem(0)
+
+/** Something between the lines of a conversation makes its own room as it comes, and gives it back as it goes. */
+@Composable
+internal fun Appear(on: Boolean, content: @Composable () -> Unit) = AnimatedVisibility(on,
+    enter = fadeIn(tween(ms(260))) + expandVertically(tween(ms(260), easing = EASE)),
+    exit = fadeOut(tween(ms(120))) + shrinkVertically(tween(ms(200), easing = EASE))) { content() }
+
+/** A new message comes up from the side of whoever said it. One that was already there simply stands. */
+@Composable
+private fun Modifier.arrives(new: Boolean, mine: Boolean): Modifier {
+    val calm = LocalCalm.current; val time = ms(280)
+    val u = remember { Animatable(if (new && !calm) 0f else 1f) }
+    LaunchedEffect(u) { if (u.value < 1f) u.animateTo(1f, tween(time, easing = EASE)) }
+    return graphicsLayer {
+        val left = 1 - u.value
+        alpha = u.value; translationY = left * 18.dp.toPx(); translationX = left * (if (mine) 14 else -14).dp.toPx()
+    }
 }
 
 /** The conversation itself, drawn from what it is given. */
@@ -322,53 +351,108 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
     signIn: () -> Unit, change: (String) -> Unit, pick: () -> Unit, send: () -> Unit, earlier: () -> Unit,
     snap: () -> Unit = {}, history: () -> Unit = {}, moment: @Composable (JSONObject) -> Unit = {},
     sky: Int? = null, setSky: (Int) -> Unit = {},
-    actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null,
+    actions: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null,
     card: @Composable (String) -> Unit) {
     val appear = tween<Float>(ms(260)); val leave = tween<Float>(ms(160)); val place = tween<IntOffset>(ms(360), easing = EASE)
+    val calm = LocalCalm.current
+    val scope = rememberCoroutineScope()
+    val newest = rows.firstOrNull()?.getLong("seq") ?: 0L
+    // Rows already there when the conversation opened are history, and arrive without ceremony.
+    var floor by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(ready) { if (ready && floor == null) floor = newest }
+    val played = remember { HashSet<Any>() }
+    // A message that waited here already made its entrance; its sent form only changes its words.
+    val queued = remember { HashSet<String>() }.apply { waiting.forEach { add(it.first) } }
+    val atLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 80 } }
+    // Coming back to a place further up, what was there before is not news.
+    var seen by remember { mutableLongStateOf(newest) }
+    LaunchedEffect(atLatest, newest) { if (atLatest) seen = newest }
+    val unread = if (atLatest) 0 else rows.count { it.getLong("seq") > seen && !it.getBoolean("mine") }
+    // Only someone already reading the newest words follows; anyone further back keeps their place. Asked for before
+    // the new row is laid out, because the list would otherwise hold on to the old one and leave the new one below the edge.
+    val top = Triple(syncing, waiting.firstOrNull()?.first, newest)
+    val shownTop = remember { arrayOf(top) }
+    SideEffect { if (shownTop[0] != top) { shownTop[0] = top; if (atLatest) list.requestScrollToItem(0) } }
+    val lastMine = if (waiting.isEmpty()) rows.indexOfFirst { it.getBoolean("mine") } else -1
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         RositHeader(name, RositTint.Buckets, Glyph.Chat, back) {
             RositIconButton(Glyph.Photo, "Moments", history)
             ChatMenu(sky, setSky, actions)
         }
-        if (issue != null) ChatNote {
-            Text(issue)
-            Row {
-                RositTextButton("Retry", retry)
-                RositTextButton("Sign in again", signIn)
-            }
-        } else if (connecting) ChatNote { Text("Connecting…") }
-        if (invite != null && rows.all { it.getBoolean("mine") }) ChatNote {
-            Text("Only you are here so far.")
-            RositTextButton("Invite someone", invite)
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom), contentPadding = PaddingValues(vertical = 12.dp)) {
-            if (syncing) item("syncing") { ChatNote { Text("Memory update waiting to sync") } }
-            items(waiting, key = { it.first }) { (_, text) ->
-                Box(Modifier.animateItem(appear, place, leave)) {
-                    ChatBubble(true) { Text(text); Text("Waiting to send", style = MaterialTheme.typography.labelSmall) }
+        val note = issue ?: if (connecting) "Connecting…" else null
+        Appear(note != null) {
+            val said = held(note != null, note).orEmpty(); val stuck = held(note != null, issue != null)
+            ChatNote {
+                Text(said)
+                if (stuck) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    RositTextButton("Retry", retry)
+                    RositTextButton("Sign in again", signIn)
                 }
             }
-            if (ready && rows.isEmpty() && waiting.isEmpty()) item("empty") { ChatNote { Text("Send a few words or tap + to share a memory.") } }
-            itemsIndexed(rows, key = { _, it -> it.getLong("seq") }) { i, message ->
-                val mine = message.getBoolean("mine")
-                // Newest first: the one above is the next row, the one below the row before.
-                val starts = rows.getOrNull(i + 1)?.getBoolean("mine") != mine
-                val ends = rows.getOrNull(i - 1)?.getBoolean("mine") != mine
-                val picture = message.optBoolean("moment") || !message.has("text")
-                Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 9.dp else 0.dp)) {
-                    ChatBubble(mine, ends, picture) {
-                        if (message.optBoolean("moment")) moment(message)
-                        else if (message.has("text")) Text(message.getString("text")) else card(message.getString("card"))
+        }
+        Appear(invite != null && rows.all { it.getBoolean("mine") }) { ChatNote {
+            Text("Only you are here so far.")
+            RositTextButton("Invite someone", { invite?.invoke() })
+        } }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize().fadingTop(), state = list, reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom), contentPadding = PaddingValues(vertical = 12.dp)) {
+                if (syncing) item("syncing") { ChatNote { Text("Memory update waiting to sync") } }
+                itemsIndexed(waiting, key = { _, it -> it.first }) { i, (op, text) ->
+                    val starts = i == waiting.lastIndex && rows.firstOrNull()?.getBoolean("mine") != true
+                    val new = floor != null && op !in played
+                    LaunchedEffect(op) { played += op }
+                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp).arrives(new, true)) {
+                        ChatBubble(true, i == 0, head = starts) { Text(text); Text(if (ready && issue == null) "Sending…" else "Waiting to send", style = MaterialTheme.typography.labelSmall) }
                     }
                 }
+                if (ready && rows.isEmpty() && waiting.isEmpty()) item("empty") { ChatNote { Text("Send a few words or tap + to share a memory.") } }
+                // What was waiting keeps its key when it is sent, so it stays where it is and only its words change.
+                itemsIndexed(rows, key = { _, it -> it.optString("op").takeIf { op -> op in queued } ?: it.getLong("seq") }) { i, message ->
+                    val mine = message.getBoolean("mine")
+                    val seq = message.getLong("seq")
+                    // Newest first: the one above is the next row, the one below the row before.
+                    val starts = rows.getOrNull(i + 1)?.getBoolean("mine") != mine
+                    val ends = (if (i == 0 && waiting.isNotEmpty()) true else rows.getOrNull(i - 1)?.getBoolean("mine")) != mine
+                    val picture = message.optBoolean("moment") || !message.has("text")
+                    val since = floor
+                    val new = since != null && seq > since && seq !in played && message.optString("op") !in queued
+                    LaunchedEffect(seq) { played += seq }
+                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp).arrives(new, mine)) {
+                        Column { ChatBubble(mine, ends, picture, head = starts) {
+                            if (message.optBoolean("moment")) moment(message)
+                            else if (message.has("text")) Text(message.getString("text")) else card(message.getString("card"))
+                            if (i == lastMine && !picture) Text("Sent", style = MaterialTheme.typography.labelSmall)
+                        }
+                            // Under a picture, never over it.
+                            if (i == lastMine && picture) Text("Sent", Modifier.align(Alignment.End).padding(end = 8.dp, top = 4.dp), Color.White, style = MaterialTheme.typography.labelSmall.copy(shadow = LIFT)) }
+                    }
+                }
+                if (ready && (rows.lastOrNull()?.getLong("seq") ?: 1L) > 1) item("earlier") {
+                    ChatNote { RositTextButton(if (busy) "Loading…" else "Earlier messages", earlier, enabled = !busy) }
+                }
             }
-            if (ready && (rows.lastOrNull()?.getLong("seq") ?: 1L) > 1) item("earlier") {
-                ChatNote { RositTextButton("Earlier messages", earlier, enabled = !busy) }
+            androidx.compose.animation.AnimatedVisibility(!atLatest, Modifier.align(Alignment.BottomEnd).padding(bottom = 8.dp),
+                enter = fadeIn(tween(ms(200))) + slideInVertically(tween(ms(260), easing = EASE)) { it / 2 },
+                exit = fadeOut(tween(ms(140)))) {
+                val n = held(!atLatest, unread)
+                Tap(if (n == 0) "Go to the latest message" else "$n new. Go to the latest message", { scope.launch { list.toLatest(calm) } },
+                    Modifier.heightIn(min = 48.dp).border(1.dp, RIM, RoundedCornerShape(24.dp)), RoundedCornerShape(24.dp), FROST) {
+                    Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Text(if (n == 0) "Latest" else "$n new", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        Drawn(Glyph.Down, 18f)
+                    }
+                }
             }
         }
         ChatComposer(draft, ready, busy, change, pick, send, snap)
     }
+}
+
+/** Messages leave softly under the title instead of being cut off by it. */
+private fun Modifier.fadingTop() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, endY = 28.dp.toPx()), blendMode = BlendMode.DstIn)
 }
 
 @Composable
@@ -381,60 +465,90 @@ private fun ChatNote(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** A round button that opens into the app's own glass, wherever it is on the screen. */
 @Composable
-private fun ChatMenu(sky: Int?, setSky: (Int) -> Unit, actions: List<Pair<String, () -> Unit>>) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        RositIconButton(Glyph.More, "Chat options", { open = true })
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = FROST) {
-            actions.forEach { (label, act) -> DropdownMenuItem({ Text(label, color = Color.White) }, { open = false; act() }) }
-            Text("Sky", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), Color.White.copy(alpha = .7f), style = MaterialTheme.typography.labelMedium)
-            SKIES.forEachIndexed { i, name ->
-                DropdownMenuItem({ Text(name, color = Color.White) }, { open = false; setSky(i) },
-                    Modifier.semantics { selected = (sky ?: 0) == i },
-                    trailingIcon = { if ((sky ?: 0) == i) Icon(Glyph.Check, null, tint = Color.White) })
-            }
-        }
-    }
+internal fun GlassButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, rows: List<Item>, enabled: Boolean = true) {
+    val stage = LocalStage.current
+    var at by remember { mutableStateOf<Pose?>(null) }
+    Box(Modifier.onGloballyPositioned { at = stage?.where(it, 24f) }) { RositIconButton(icon, label, { at?.let { stage?.offer(it, rows) } }, enabled) }
+}
+
+/** Every line closes the glass and then does what it says. */
+@Composable
+internal fun lines(actions: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>): List<Item> {
+    val stage = LocalStage.current
+    return actions.map { (label, icon, act) -> Item(label, icon, ink = if (label == LEAVE) ROSE else Color.White) { stage?.menu = false; act() } }
+}
+internal const val LEAVE = "Leave bucket"
+
+@Composable
+private fun ChatMenu(sky: Int?, setSky: (Int) -> Unit, actions: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>) {
+    val stage = LocalStage.current
+    GlassButton(Glyph.More, "Chat options", lines(actions) + Item("Sky", Glyph.Sky, rows = SKIES.mapIndexed { i, name -> Item(name, chosen = (sky ?: 0) == i) { stage?.menu = false; setSky(i) } }))
 }
 
 @Composable
 internal fun ChatComposer(draft: String, ready: Boolean, loading: Boolean, change: (String) -> Unit,
     pick: () -> Unit, send: () -> Unit, snap: () -> Unit = {}) {
-    Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), RoundedCornerShape(28.dp), GLASS, Color.White,
-        border = BorderStroke(1.dp, RIM)) {
-        // With large text the words get a line of their own, above the buttons.
-        val tall = LocalDensity.current.fontScale > 1.3f
-        val field: @Composable (Modifier) -> Unit = { modifier ->
+    // With large text the words get a line of their own, above the buttons.
+    val tall = LocalDensity.current.fontScale > 1.3f
+    val typing = draft.isNotBlank()
+    var cut by remember { mutableStateOf(false) }
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        Surface(modifier, RoundedCornerShape(26.dp), GLASS, Color.White, border = BorderStroke(1.dp, RIM)) {
             // Always enabled: a field that is switched off, even for a moment, loses the keyboard.
-            TextField(draft, { if (it.length <= 500) change(it) }, modifier,
-                placeholder = { Text("Message") }, maxLines = 4,
+            TextField(draft, {
+                if (it.length <= MOST_WORDS) { cut = false; change(it) }
+                // A long paste keeps its beginning and says so. One letter too many is simply not taken.
+                else if (it.length - draft.length > 1) { cut = true; change(it.take(MOST_WORDS).let { kept -> if (kept.last().isHighSurrogate()) kept.dropLast(1) else kept }) }
+            }, Modifier.fillMaxWidth(), placeholder = { Text("Message") }, maxLines = 5,
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                     cursorColor = Color.White, focusedPlaceholderColor = Color.White.copy(alpha = .6f), unfocusedPlaceholderColor = Color.White.copy(alpha = .6f)))
         }
-        Column(Modifier.padding(4.dp)) {
-            if (tall) field(Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RositIconButton(Glyph.Plus, "Share a memory", pick, ready && !loading)
-                RositIconButton(Glyph.Camera, "Take a photo", snap, ready && !loading)
-                if (tall) Spacer(Modifier.weight(1f)) else field(Modifier.weight(1f))
-                AnimatedVisibility(draft.isNotBlank(), enter = fadeIn(tween(ms(160))) + scaleIn(tween(ms(160))),
-                    exit = fadeOut(tween(ms(120))) + scaleOut(tween(ms(120)))) {
-                    RositPrimaryButton("Send", send, enabled = !loading)
-                }
-            }
+    }
+    val attach: @Composable () -> Unit = {
+        // While words are being written the camera moves in here, beside sharing a memory.
+        if (typing) GlassButton(Glyph.Plus, "Add to message", lines(listOf(Triple("Share a memory", Glyph.Photo, pick), Triple("Take a photo", Glyph.Camera, snap))), ready && !loading)
+        else RositIconButton(Glyph.Plus, "Share a memory", pick, ready && !loading)
+    }
+    val move = ms(180)
+    val last: @Composable () -> Unit = {
+        // One place, two jobs: the camera until there is something to send.
+        AnimatedContent(typing, Modifier.size(48.dp), label = "send", transitionSpec = {
+            (fadeIn(tween(move)) + scaleIn(tween(move, easing = EASE), .7f)) togetherWith (fadeOut(tween(move / 2)) + scaleOut(tween(move), .7f))
+        }) { words ->
+            CompositionLocalProvider(LocalLive provides (words == typing && LocalLive.current)) { if (words) Tap("Send", send, Modifier.size(48.dp), CircleShape, Color.White, enabled = !loading) { Drawn(Glyph.Send, 22f, NIGHT_INK) }
+            else RositIconButton(Glyph.Camera, "Take a photo", snap, ready && !loading) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (draft.isNotEmpty() && (cut || draft.length >= MOST_WORDS - 50)) Surface(Modifier.align(Alignment.End), RoundedCornerShape(14.dp), FROST, Color.White) {
+            Text(if (cut) "Cut to $MOST_WORDS characters" else "${draft.length} of $MOST_WORDS",
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelMedium)
+        }
+        if (tall) {
+            field(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { attach(); last() }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.padding(bottom = 4.dp)) { attach() }
+            field(Modifier.weight(1f))
+            Box(Modifier.padding(bottom = 4.dp)) { last() }
         }
     }
 }
 
-/** [tail] marks the last of a run from one person; [flush] lets a photo reach the edges. */
+private const val MOST_WORDS = 500
+
+/** [head] and [tail] mark the ends of a run from one person; [flush] lets a photo reach the edges. */
 @Composable
-internal fun ChatBubble(mine: Boolean, tail: Boolean = true, flush: Boolean = false, wide: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val corner = if (tail) 6.dp else 22.dp
+internal fun ChatBubble(mine: Boolean, tail: Boolean = true, flush: Boolean = false, wide: Boolean = false, head: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    // Corners close up inside a run, and the last one turns in toward whoever spoke.
+    val top = if (head) 22.dp else 10.dp
+    val bottom = if (tail) 6.dp else 10.dp
     Box(Modifier.fillMaxWidth(), contentAlignment = if (wide) Alignment.Center else if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Surface((if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 290.dp)).semantics { stateDescription = if (mine) "From you" else "From them" },
-            shape = RoundedCornerShape(22.dp, 22.dp, if (mine) corner else 22.dp, if (mine) 22.dp else corner),
+            shape = RoundedCornerShape(if (mine) 22.dp else top, if (mine) top else 22.dp, if (mine) bottom else 22.dp, if (mine) 22.dp else bottom),
             color = if (mine) Color.White.copy(alpha = .9f) else GLASS, contentColor = if (mine) NIGHT_INK else Color.White,
             border = if (mine) null else BorderStroke(1.dp, RIM)) {
             Column(if (flush) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -443,136 +557,80 @@ internal fun ChatBubble(mine: Boolean, tail: Boolean = true, flush: Boolean = fa
     }
 }
 
-@Composable
-private fun MemoryPicker(name: String, close: () -> Unit, share: (String) -> Unit) {
-    val app = LocalContext.current.applicationContext
-    var library by remember { mutableStateOf<List<MemoryRecord>?>(null) }
-    var chosen by remember { mutableStateOf<MemoryRecord?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    BackHandler { if (chosen != null) chosen = null else close() }
-    LaunchedEffect(Unit) {
-        try { library = RositData.repository(app).timeline() }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) { failed = true }
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        RositHeader("Choose a memory", RositTint.Buckets, Glyph.Photo, close) {}
-        if (failed) ChatNote { Text("Couldn’t open your diary. Go back and try again.") }
-        else if (library == null) ChatNote { Text("Opening your diary…") }
-        else if (library!!.isEmpty()) ChatNote { Text("Keep a memory first.") }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(library.orEmpty(), key = { it.id }) { m ->
-                Surface({ chosen = m }, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(20.dp), color = FROST, contentColor = Color.White) {
-                    Text(m.label(), Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
-                }
-            }
-        }
-    }
-    chosen?.let { m ->
-        val blocked = shareBlock(m)
-        if (blocked != null) AlertDialog(onDismissRequest = { chosen = null }, title = { Text("This one can’t be shared yet") },
-            text = { Text(sharedErrorMessage(blocked)) }, confirmButton = { RositTextButton("OK", { chosen = null }) })
-        else AlertDialog(onDismissRequest = { chosen = null }, title = { Text("Share with $name?") },
-            text = { Text(m.label() + "\n\nEveryone in this bucket can see the photos, recordings, text, letter and transcript. Photos go as they are, including any place and time saved in them. Future edits sync while Rosit is open and signed in. Moving it to the bin stops sharing when connected.", Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { RositTextButton("Share and sync", { chosen = null; share(m.id) }) },
-            dismissButton = { RositTextButton("Cancel", { chosen = null }) })
-    }
+/** "2 photos, 1 recording and your words will go." */
+internal fun goingLine(memory: MemoryRecord, share: Shareable): String {
+    val parts = listOfNotNull(
+        share.photos.size.takeIf { it > 0 }?.let { "$it " + if (it == 1) "photo" else "photos" },
+        share.voices.size.takeIf { it > 0 }?.let { "$it " + if (it == 1) "recording" else "recordings" },
+        "your words".takeIf { memory.hasWords() },
+    )
+    val list = if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+    return "$list will go.".replaceFirstChar(Char::uppercase)
 }
-
-private fun MemoryRecord.label() = title.orEmpty().ifBlank { body.orEmpty().take(40).ifBlank { "Memory" } } +
-    " · " + DateFormat.getDateInstance().format(Date(eventDate))
 
 /** A shared memory as a keepsake: its cover, with the name written over the foot of it. */
 @Composable
-internal fun CardLabel(title: String, day: Long, photos: Int, voices: Int, cover: ImageBitmap? = null, open: (() -> Unit)? = null) {
+internal fun CardLabel(title: String, day: Long, photos: Int, voices: Int, cover: ImageBitmap? = null, id: String = "", open: (Pose?) -> Unit = {}) {
     val words: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(title.ifBlank { "Memory" }, style = MaterialTheme.typography.titleLarge)
+            Text(title.ifBlank { "Memory" }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             val parts = listOfNotNull(
-                DateFormat.getDateInstance().format(Date(day)),
+                Instant.ofEpochMilli(day).atZone(ZoneId.systemDefault()).format(day("d MMMM yyyy")),
                 if (photos > 0) "$photos " + if (photos == 1) "photo" else "photos" else null,
                 if (voices > 0) "$voices " + if (voices == 1) "recording" else "recordings" else null,
             )
-            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            Text(parts.joinToString(", "), style = MaterialTheme.typography.bodySmall)
         }
     }
-    val tap = if (open == null) Modifier else Modifier.clickable(onClickLabel = "Open memory", onClick = open)
-    if (cover == null) words(tap.fillMaxWidth())
+    val tap = Modifier.opens(id, "Open memory", 22f, open)
+    if (cover == null && photos == 0) words(tap.fillMaxWidth())
+    // The cover's room is held while it is on its way, so the conversation does not jump when it lands.
     else Box(tap.fillMaxWidth().height(220.dp)) {
-        Image(cover, "Cover photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(.45f to Color.Transparent, 1f to Color(0xE6070A1E))))
-        CompositionLocalProvider(LocalContentColor provides Color.White) { words(Modifier.align(Alignment.BottomStart)) }
+        if (cover == null) words(Modifier.align(Alignment.BottomStart))
+        else {
+            Image(cover, "Cover photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(.45f to Color.Transparent, 1f to Color(0xE6070A1E))))
+            CompositionLocalProvider(LocalContentColor provides Color.White) { words(Modifier.align(Alignment.BottomStart)) }
+        }
     }
 }
 
+/** The card of one shared memory, always as it is now. */
 @Composable
-private fun LiveMemory(live: ConvexClientWithAuth<String>, bucket: String, id: String, service: SharedService,
-    media: SessionMedia, expanded: Boolean, tap: () -> Unit, stop: (String) -> Unit) {
+internal fun LiveMemory(cards: Cards, id: String, service: SharedService, media: SessionMedia, open: (JSONObject, Pose?) -> Unit) {
     var card by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var confirm by remember { mutableStateOf(false) }
-    LaunchedEffect(live, id, attempt) {
+    LaunchedEffect(cards, id, attempt) {
         failed = false
-        try {
-            live.subscribe<JsonObject>("chat:preview", mapOf("bucketId" to bucket, "cardId" to id)).collect {
-                card = JSONObject(it.getOrThrow().toString())
-            }
-        } catch (e: CancellationException) { throw e }
+        try { cards.preview(id).collect { card = it } }
+        catch (e: CancellationException) { throw e }
         catch (_: Exception) { card = null; failed = true; media.evictAll() }
     }
-    if (expanded) RositTextButton("Back to chat", tap)
     val current = card
-    if (failed) { Text("This memory didn’t open.", Modifier.padding(16.dp, 10.dp)); TextButton({ attempt++ }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("Try again") }; return }
-    if (current == null) { Text("Opening memory…", Modifier.padding(16.dp, 10.dp)); return }
-    if (current.optBoolean("removed")) {
+    if (failed) Column(Modifier.padding(16.dp, 10.dp), Arrangement.spacedBy(6.dp)) { Text("This memory didn’t open."); BubbleButton("Try again") { attempt++ } }
+    else if (current == null) Text("Opening memory…", Modifier.padding(16.dp, 10.dp))
+    else if (current.optBoolean("removed")) {
         LaunchedEffect(Unit) { media.evictAll() }
         Text("This memory is no longer shared.", Modifier.padding(16.dp, 10.dp))
-        return
-    }
-    val photos = current.getInt("photos")
-    val voices = current.getInt("voices")
-    Column(if (expanded) Modifier.fillMaxWidth().verticalScroll(rememberScrollState()) else Modifier,
-        verticalArrangement = Arrangement.spacedBy(if (expanded) 8.dp else 0.dp)) {
+    } else {
         val cover = current.optString("cover")
         val image = if (cover.isEmpty()) null else key(cover) { rememberPhoto(service, media, cover).first }
-        CardLabel(current.optString("title"), current.getLong("day"), photos, voices, image, tap.takeIf { !expanded })
-        if (expanded) {
-            if (current.optBoolean("mine")) RositTextButton("Stop sharing", { confirm = true })
-            if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Stop sharing this memory?") },
-                text = { Text("Every copy in this chat will close. Your diary stays on this phone.") },
-                confirmButton = { RositTextButton("Stop sharing", { confirm = false; stop(current.getString("link")) }) },
-                dismissButton = { RositTextButton("Cancel", { confirm = false }) })
-            key(current.getLong("revision"), attempt) {
-                var detail by remember { mutableStateOf<JSONObject?>(null) }
-                var viewing by remember { mutableStateOf<SharedContribution?>(null) }
-                LaunchedEffect(Unit) {
-                    try {
-                        val snapshot = live.subscribe<JsonObject>("chat:read", mapOf("bucketId" to bucket, "cardId" to id)).first().getOrThrow()
-                        val value = JSONObject(snapshot.toString())
-                        if (value.getLong("revision") == current.getLong("revision")) detail = value
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { failed = true }
-                }
-                if (detail == null) Text("Opening…")
-                detail?.let { d ->
-                    val files = d.getJSONArray("files")
-                    repeat(files.length()) { i ->
-                        val file = files.getString(i)
-                        val photo = i < photos
-                        RositSecondaryButton(if (photo) "Photo ${i + 1}" else "Recording ${i - photos + 1}",
-                            { viewing = SharedContribution(file, if (photo) "photo" else "voice", "", null, file) }, Modifier.fillMaxWidth())
-                    }
-                    for ((field, label) in listOf("body" to "Note", "story" to "Letter", "transcript" to "Transcript")) {
-                        val value = d.optString(field)
-                        if (value.isNotBlank()) {
-                            Text(label, style = MaterialTheme.typography.titleMedium)
-                            Text(value)
-                        }
-                    }
-                }
-                viewing?.let { SharedMediaDialog(service, it, media) { viewing = null } }
-            }
-        }
+        CardLabel(current.optString("title"), current.getLong("day"), current.getInt("photos"), current.getInt("voices"), image, "$GUEST:$id") { open(current, it) }
     }
+}
+
+/** A quiet button inside a bubble, in the ink of that bubble. */
+@Composable
+internal fun BubbleButton(label: String, modifier: Modifier = Modifier, open: () -> Unit) =
+    Tap(null, open, modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp), LocalContentColor.current.copy(alpha = .1f)) {
+        Text(label, Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.labelLarge)
+    }
+
+/** Knows where it is on the screen, so what it opens can grow out of it and come back to it. */
+@Composable
+internal fun Modifier.opens(id: String, label: String, r: Float, open: (Pose?) -> Unit): Modifier {
+    val stage = LocalStage.current; val at = remember { arrayOfNulls<Pose>(1) }
+    return onGloballyPositioned { at[0] = stage?.where(it, r); if (stage?.guest?.id == id) stage.origin = at[0] }
+        .clickable(enabled = LocalLive.current, onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button) { open(at[0]) }
 }

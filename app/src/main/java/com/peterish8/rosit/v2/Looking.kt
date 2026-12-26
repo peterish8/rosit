@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.peterish8.rosit.data.clipTime
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.Job
@@ -91,7 +92,7 @@ fun number(n: Int) = SMALL.getOrNull(n) ?: "$n"
 internal fun company(names: List<String>): Pair<String, String?> = names.first() to when (names.size) { 1 -> null; 2 -> names[1]; else -> "${names.size - 1} others" }
 private fun count(n: Int) = if (n == 1) "1 memory" else "$n memories"
 private fun String.short(n: Int) = if (length <= n) this else take(n).substringBeforeLast(' ').trimEnd(',', '.', ' ') + "…"
-private val LIFT = Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 1f), 8f)
+internal val LIFT = Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 1f), 8f)
 /** What a screen last showed, so it keeps its words while it leaves. */
 @Composable fun <V> held(live: Boolean, now: V): V { val kept = remember { arrayOfNulls<Any>(1).also { it[0] = now } }; if (live) kept[0] = now; @Suppress("UNCHECKED_CAST") return kept[0] as V }
 
@@ -129,23 +130,38 @@ private const val PILL = "photo"
                 }
                 lib.problem != null && lib.memories.isEmpty() -> { append("Your library did not open. "); dim("Nothing in it was changed.") }
                 !lib.loaded -> Unit
-                lib.memories.isEmpty() -> { dim("Nothing here yet. "); append("Pick a photo, then just talk. "); dim("Rosit writes the letter.") }
+                lib.memories.isEmpty() -> { dim("Nothing here yet. "); append("Add a photo, talk or write. "); dim("Rosit writes the letter.") }
                 else -> { append("How was today? "); dim("Tell it while the light is still on.") }
             }
         }.toAnnotatedString()
         SideEffect { if (look == null) st.pill = null }
         val open = look?.memory
-        androidx.compose.runtime.key(open?.id) { BasicText(text, Modifier.padding(start = 24.dp).width(346.dp).graphicsLayer { st.m.tick; if (st.s == "home") { val x = st.m["dx"]; translationX = x * density; alpha = (1 - abs(x) / 130f).coerceIn(0f, 1f) } }.then(if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = LocalLive.current, onLongClickLabel = if (open.id in st.pins) "Take it off the top" else "Pin to the top of Home", onLongClick = { f.pin(open) }) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) { contentDescription = "${look.since}. ${open.title}"; if (lib.memories.size > 1) customActions = listOf(CustomAccessibilityAction("An older memory") { st.sayNext(1); true }, CustomAccessibilityAction("A newer memory") { st.sayNext(-1); true }) } },
+        androidx.compose.runtime.key(open?.id) { BasicText(text, Modifier.padding(start = 24.dp).width(346.dp).graphicsLayer { st.m.tick; if (st.s == "home") { val x = st.m["dx"]; translationX = x * density; alpha = (1 - abs(x) / 130f).coerceIn(0f, 1f) } }.then(if (open != null) Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(enabled = LocalLive.current, onLongClickLabel = if (open.id in st.pins) "Take it off the top" else "Pin to the top of Home", onLongClick = { f.pin(open) }) { a.go("memory/${open.id}") } else Modifier).semantics { if (open != null) { contentDescription = "${look.since}. ${open.title}"; if (lib.rotation.size > 1) customActions = listOf(CustomAccessibilityAction("An older memory") { st.sayNext(1); true }, CustomAccessibilityAction("A newer memory") { st.sayNext(-1); true }) } },
             style(35f * k, 43f * k, track = -.025f), onTextLayout = { l -> l.placeholderRects.firstOrNull()?.let { r -> val d = st.density; st.pill = Pose(24 + r.left / d, r.top / d + (r.height / d - 36) / 2, 58f, 36f, 18f) } }, maxLines = 5,
             inlineContent = mapOf(PILL to InlineTextContent(Placeholder(58.sp, 40.sp, PlaceholderVerticalAlign.TextCenter)) { })) }
     }
     Kid(st, "h-retry", 3, Modifier.at(24f, 340f), on = { on(it) && it.lib.problem != null }) { Pill("Try again") { a.reload() } }
-    Kid(st, "h-lately", 3, Modifier.at(24f, 454f).box(350f, 44f), on = on) {
+    Kid(st, "h-lately", 3, Modifier.at(24f, 454f).box(350f, 48f), on = on) {
         if (lib.memories.isNotEmpty()) Box(follow.at(155f, -8f).box(40f, 5f).background(Color.White.copy(alpha = .28f), CircleShape))
         Row(follow.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (lib.memories.isEmpty()) T("Been here before?", 18f, 24f, Modifier.weight(1f), most = 1.2f)
             else Box(Modifier.weight(1f)) { Tap("Lately. See all memories", { a.go("all") }, Modifier.height(48.dp), RoundedCornerShape(16.dp)) { Row(Modifier.padding(end = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { T("Lately", 18f, 24f, most = 1.2f); Glyph(Icon.Down, 20f, META) } } }
-            if (lib.drafts.isNotEmpty()) Tap("Drafts, ${lib.drafts.size}", { a.go("drafts") }, Modifier.height(44.dp), RoundedCornerShape(22.dp), Color.White.copy(alpha = .12f)) { T("Drafts  ${lib.drafts.size}", 16f, 22f, Modifier.padding(horizontal = 16.dp), lines = 1, most = 1.15f) }
+            lib.drafts.maxByOrNull { it.updatedAt }?.let { latest ->
+                val label = when (latest.job?.state) {
+                    LetterJobs.WORKING -> "Writing…"
+                    LetterJobs.READY -> "Read draft"
+                    LetterJobs.FAILED -> "Review"
+                    else -> "Continue"
+                }
+                Row(Modifier.background(Color.White.copy(alpha = .12f), RoundedCornerShape(24.dp)), verticalAlignment = Alignment.CenterVertically) {
+                    Tap("$label, latest draft", { f.open(latest.draft.id) }, Modifier.height(48.dp), RoundedCornerShape(24.dp)) {
+                        T(label, 16f, 22f, Modifier.padding(horizontal = 12.dp), lines = 1, most = 1.15f)
+                    }
+                    Tap("Drafts, ${lib.drafts.size}", { a.go("drafts") }, Modifier.size(48.dp)) {
+                        T(lib.drafts.size.toString(), 16f, 22f, lines = 1, most = 1.15f)
+                    }
+                }
+            }
             if (lib.memories.isNotEmpty()) Tap("Search", { a.go("search") }, Modifier.size(48.dp)) { Glyph(Icon.Search) }
         }
     }
@@ -190,13 +206,17 @@ private fun Modifier.falls(st: Stage, x: Float, y: Float): Modifier { val at = F
             T(quiet("Everything you kept.\n*${count(all.size)}.*"), 26f, 32f, Modifier.at(76f, 42f).width(290.dp), track = -.025f, align = TextAlign.End, lines = 2, most = 1.05f)
             val wall = st.wall()
             all.forEachIndexed { j, m -> val p = wall.getOrNull(j) ?: return@forEachIndexed; if (!st.near(p[1])) return@forEachIndexed; val kept = m.id in st.pins
-                Tap("${m.title}, ${whenText(m.at)}" + if (kept) ", pinned" else "", { a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(26.dp), hold = { f.pin(m) }, holdLabel = if (kept) "Take it off the top" else "Pin to the top of Home") {
+                Tap("${m.title}, ${whenText(m.at)}" + (if (m.videos.isNotEmpty()) ", with video" else "") + if (kept) ", pinned" else "", { a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(26.dp), hold = { f.pin(m) }, holdLabel = if (kept) "Take it off the top" else "Pin to the top of Home") {
                     if (kept) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(30.dp).background(Color.White, CircleShape), Alignment.Center) { Glyph(Icon.Pin, 18f, WHITE_INK) }
+                    if (m.videos.isNotEmpty()) VideoBadge(Modifier.align(Alignment.TopStart))
                     Name(m.title) } }
         } }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((150 + st.foot).dp).background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color(0xC0100812), 1f to Color(0xF2100812))))
     }
     Kid(st, "a-back", 0, on = on) { Tap("Back to Home", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).glass()) { Glyph(Icon.Back) } }
 }
+/** Marks a picture that has a clip behind it. */
+@Composable private fun VideoBadge(modifier: Modifier) = Box(modifier.padding(10.dp).size(30.dp).background(Color(7, 10, 30, 170), CircleShape), Alignment.Center) { Glyph(Icon.Play, 16f) }
 @Composable private fun androidx.compose.foundation.layout.BoxScope.Name(text: String) = BasicText(text, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 12.dp, bottom = 13.dp), style(16f, 22f).copy(shadow = LIFT), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 /** Dark frost for what floats over photos and dates where there is no single photo to blur. */
 private val FROST = Color(34, 38, 74, 236)
@@ -242,11 +262,18 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
             Tap(null, { a.swap("buckets") }, Modifier.at(79f, 2f).box(96f, 48f), give = false, chosen = st.s == "buckets") { T("Buckets", 16f, 22f, color = if (st.s == "buckets") NIGHT_INK else Color.White, lines = 1, most = 1.1f) }
         }
     }
+    Kid(st, "d-today", 1, Modifier.at(268f, 118f), on = { days(it) && it.day != today && it.adding == null }) {
+        Tap("Go to today", {
+            st.month = YearMonth.from(today); st.day = today; st.nth = 0; st.picked = true
+        }, Modifier.box(98f, 48f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f)) {
+            T("Today", 16f, 22f, most = 1.2f)
+        }
+    }
     Kid(st, "d-grid", 2, Modifier.fillMaxSize(), on = days) {
         Box(Modifier.at(0f, 184f).box(390f, 300f).pointerInput(st.month) { var x = 0f; detectHorizontalDragGestures(onDragStart = { x = 0f }, onDragEnd = { if (abs(x) > 56 * density) turn(if (x < 0) 1 else -1) }) { _, by -> x += by } })
         val month = st.inMonth().groupBy { it.day }
         for (n in 1..st.month.lengthOfMonth()) {
-            val d = st.month.atDay(n); val (x, y) = st.cell(d); val here = month[d].orEmpty(); val pictured = here.any { it.photos.isNotEmpty() }; val chosen = d == st.day
+            val d = st.month.atDay(n); val (x, y) = st.cell(d); val here = month[d].orEmpty(); val pictured = here.any { it.face.isNotEmpty() }; val chosen = d == st.day
             Tap(d.format(day("d MMMM")) + ", " + if (here.isEmpty()) "nothing kept" else if (here.size == 1) here[0].title else count(here.size), { st.adding = null; st.day = d; st.nth = 0; st.picked = true }, Modifier.at(x - 24, y - 24).falls(st, x, y).box(48f, 48f), chosen = chosen,
                 hold = { st.day = d; st.nth = 0; st.picked = true; st.adding = d }, holdLabel = "Add to this day") { if (here.isNotEmpty()) {
                 Box(Modifier.size(38.dp).then(if (pictured || chosen) Modifier else Modifier.border(2.dp, hue(here[0].at.hour), CircleShape)), Alignment.Center) { if (!pictured || chosen) T("$n", 17f, 22f, weight = if (pictured) 600 else 500, most = 1.05f) }
@@ -294,8 +321,9 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
             T(if (all.isEmpty()) "Nothing in here yet" else "${number(all.size).replaceFirstChar(Char::uppercase)} ${if (all.size == 1) "memory" else "memories"}, the last ${all[0].at.format(day("'in' MMMM"))}", 32f, 39f, Modifier.at(24f, 151f).width(342.dp), color = DIM, track = -.025f, lines = 2, most = 1f)
             fun flip(m: Mem) { st.selecting = true; st.select = if (m.id in st.select) st.select - m.id else st.select + m.id }
             all.forEachIndexed { j, m -> val p = st.tile(j); val on = m.id in st.select
-                Tap("${m.title}, ${whenText(m.at)}", { if (st.selecting) flip(m) else a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(28.dp), chosen = if (st.selecting) on else null, hold = { flip(m) }, holdLabel = "Choose several") {
+                Tap("${m.title}, ${whenText(m.at)}" + if (m.videos.isNotEmpty()) ", with video" else "", { if (st.selecting) flip(m) else a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(28.dp), chosen = if (st.selecting) on else null, hold = { flip(m) }, holdLabel = "Choose several") {
                     if (st.selecting) Box(Modifier.align(Alignment.TopEnd).padding(14.dp).size(30.dp).then(if (on) Modifier.background(Color.White, CircleShape) else Modifier.background(Color(30, 20, 40, 120), CircleShape).border(2.dp, Color.White, CircleShape)), Alignment.Center) { if (on) Glyph(Icon.Check, 20f, WHITE_INK) }
+                    if (m.videos.isNotEmpty()) VideoBadge(Modifier.align(Alignment.TopStart))
                     Name(m.title) } }
         } }
     }
@@ -324,7 +352,7 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
     }
     Kid(st, "m-axis", 2, on = whole) { val from = 301f * st.h / 844; val to = 699f * st.h / 844
         for ((text, u) in listOf("6 am" to 0f, "Noon" to 1 / 3f, "Midnight" to 1f)) BasicText(text, Modifier.at(24f, from + (to - from) * u - 11), style(15f, 22f).copy(shadow = Shadow(Color(8, 20, 50, 140), Offset.Zero, 10f))) }
-    Kid(st, "m-dots", 3, on = whole) { st.inMonth().forEach { m -> val (x, y) = st.hourSpot(m); if (m.photos.isNotEmpty()) Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.at(x - 24, y - 24).box(48f, 48f)) { } else Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.at(x - 24, y - 24).box(48f, 48f)) { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) } } }
+    Kid(st, "m-dots", 3, on = whole) { st.inMonth().forEach { m -> val (x, y) = st.hourSpot(m); if (m.face.isNotEmpty()) Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.at(x - 24, y - 24).box(48f, 48f)) { } else Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.at(x - 24, y - 24).box(48f, 48f)) { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) } } }
 }
 
 /* ---------- the letter ---------- */
@@ -336,7 +364,7 @@ internal val GLASS = Color(30, 20, 40, 87)
         awaitEachGesture {
             val pass = PointerEventPass.Initial
             val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
-            if (st.s != "letter" || st.view || st.menu) return@awaitEachGesture
+            if (st.s != "letter" || st.view || st.menu || st.showing != null) return@awaitEachGesture
             fling?.cancel()
             st.grab()
             val velocity = VelocityTracker()
@@ -394,7 +422,7 @@ internal val GLASS = Color(30, 20, 40, 87)
         val fits = max(1, ((178f + st.dy - st.ly + if (st.dy > 0) st.dy - st.ly else 0f) / line).toInt()); val long = made.lineCount > fits + 1; val shown = if (long) fits else made.lineCount
         // Cut at the end of a word, with room for the three dots after it.
         val cut = remember(made, shown, long) { if (!long) 0f else { val from = made.getLineStart(shown - 1); var at = made.getLineEnd(shown - 1, true); while (at > from && made.getHorizontalPosition(at, true) > 326) at = text.lastIndexOf(' ', at - 1).coerceAtLeast(from); while (at > from && text[at - 1] in ".,") at--; made.getHorizontalPosition(at, true) } }
-        val opens = long || text.isNotEmpty() && mem?.photos?.isNotEmpty() == true
+        val opens = long || text.isNotEmpty() && mem?.face?.isNotEmpty() == true
         SideEffect { st.long = long; st.opens = opens; st.pageHeight = 166 + made.size.height + 24 + under.size.height + 56f }
         val base = 456f + st.ly
         Canvas(Modifier.box(390f, 738f + st.dy).semantics { contentDescription = text }.clearAndSetSemantics { contentDescription = "$text $meta"; if (opens) onClick("Read it all") { st.glide(290f); true }; if ((mem?.photos?.size ?: 0) > 1) customActions = listOf(CustomAccessibilityAction("Next photo") { st.turn(1); true }, CustomAccessibilityAction("Photo before") { st.turn(-1); true }) }
@@ -406,7 +434,7 @@ internal val GLASS = Color(30, 20, 40, 87)
             }
             .pointerInput(Unit) { detectTapGestures { if (st.menu) st.menu = false else if (it.y / density < 390 + st.ly && st.read < 4) st.look(true) } }) {
             m.tick; m.beat
-            val r = if (mem?.photos?.isEmpty() == true) 1f else st.read / 290f; val first = r.coerceAtMost(1f); val hint = max(0f, 1 - first * 7); val e = ((first - .13f) / .42f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            val r = if (mem?.face?.isEmpty() == true) 1f else st.read / 290f; val first = r.coerceAtMost(1f); val hint = max(0f, 1 - first * 7); val e = ((first - .13f) / .42f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
             val y = base - first * (290 + st.ly) - max(0f, st.read - 290)
             scale(density, density, Offset.Zero) { translate(24f, y) {
                 if (tale.moving && st.s == "letter") retelling(tale, m, was, made, if (st.read > 60) 99 else fits) else if (!long) drawText(made) else {
@@ -434,11 +462,33 @@ internal val GLASS = Color(30, 20, 40, 87)
     Kid(st, "l-gone", 2, Modifier.at(24f, 320f).width(342.dp), on = { gone }) { T(quiet("This memory is not here any more. *It may be in the bin.*"), 28f, 36f, track = -.02f) }
 
     Kid(st, "l-photo", 0, Modifier.fillMaxSize(), on = { on(it) && it.view }) { if (st.view) Viewer(st) }
-    Kid(st, "l-many", 0, Modifier.fillMaxWidth().padding(top = (st.h - 60).dp), on = { on(it) && it.view && (it.open?.photos?.size ?: 0) > 1 }) { Box(Modifier.align(Alignment.Center).background(Color(30, 20, 40, 120), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) { T("${st.frame + 1} of ${mem?.photos?.size ?: 1}", 16f, 22f, most = 1.2f) } }
+    Kid(st, "l-many", 0, Modifier.at(0f, st.h - 68f).width(390.dp), on = { on(it) && it.view && it.reel }) {
+        Row(Modifier.align(Alignment.Center).background(Color(15, 12, 30, 195), RoundedCornerShape(26.dp)),
+            verticalAlignment = Alignment.CenterVertically) {
+            Tap("Previous photo", { st.turn(-1) }, Modifier.size(48.dp)) { Glyph(Icon.Back, 20f) }
+            T("${st.frame + 1} of ${mem?.photos?.size ?: 1}", 16f, 22f, most = 1.2f)
+            Tap("Next photo", { st.turn(1) }, Modifier.size(48.dp)) { Glyph(Icon.Next, 20f) }
+            if (!st.still) Tap(if (st.reelPaused) "Play slideshow" else "Pause slideshow", st::toggleReel, Modifier.size(48.dp)) {
+                Glyph(if (st.reelPaused) Icon.Play else Icon.Pause, 20f)
+            }
+        }
+    }
 
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
-    LetterPanel(f, today)
+    // Clips are found by name at the top, and by a large button on the picture when the memory is only video.
+    val clips = mem?.videos.orEmpty()
+    Kid(st, "l-clips", 0, on = { on(it) && it.open?.videos?.isNotEmpty() == true }) {
+        if (clips.isNotEmpty()) Tap(if (clips.size == 1) "Watch the video, ${clipTime(clips[0].millis)}" else "Watch ${clips.size} videos", { f.watch(mem?.id) },
+            Modifier.at(76f, 50f).box(118f, 48f).graphicsLayer { m.tick; alpha = (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 76f }, { 50f }, { 24f }, GLASS), RoundedCornerShape(24.dp), enabled = !st.menu) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(Icon.Play, 16f); T(if (clips.size == 1) clipTime(clips[0].millis) else "${clips.size} videos", 15f, 20f, lines = 1, most = 1.15f, tabular = true) } }
+    }
+    // In the middle of what is seen of the picture, and gone with it: a clear button would still take the touch of the words.
+    Kid(st, "l-play", 2, Modifier.at(159f, 215f + st.ly / 2), true, on = { on(it) && it.open?.let { e -> e.photos.isEmpty() && e.face.isNotEmpty() } == true }) {
+        if (m.seen { m["sc"] < .25f }) Tap("Play video", { f.watch(mem?.id) }, Modifier.size(72.dp).graphicsLayer { m.tick; m.beat; alpha = max(0f, 1 - m["sc"] * 4) }, fill = Color(7, 10, 30, 170)) { Glyph(Icon.Play, 30f) }
+    }
+    LetterPanel(f, today, tape)
 }
 
 internal val RED = Color(214, 48, 58, 150)
@@ -451,9 +501,7 @@ internal val RED = Color(214, 48, 58, 150)
     val fill by androidx.compose.animation.core.animateFloatAsState(if (st.sure) 1f else 0f, androidx.compose.animation.core.tween(if (st.sure && !st.still) 2000 else 0, easing = androidx.compose.animation.core.LinearEasing), label = "wait")
     Kid(st, "sure-veil", 0, Modifier.fillMaxSize(), on = here) { Box(Modifier.fillMaxSize().background(Color(4, 6, 20, 120)).pointerInput(Unit) { detectTapGestures { st.sure = false } }) }
     Kid(st, "sure", 0, Modifier.at(24f, 300f + st.dy / 2).width(342.dp), on = here) {
-        Column(Modifier.fillMaxWidth().background(Color(34, 24, 44, 252), RoundedCornerShape(30.dp)).pointerInput(Unit) { detectTapGestures { } }.padding(24.dp)) {
-            T(if (book) "Delete this book?" else "Delete this memory?", 25f, 33f, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, track = -.02f, most = 1.2f)
-            T("It waits in the bin for $BIN_DAYS days. You can put it back until then.", 17f, 25f, Modifier.padding(top = 8.dp), color = SOFT, most = 1.4f)
+        AskCard(if (book) "Delete this book?" else "Delete this memory?", "It waits in the bin for $BIN_DAYS days. You can put it back until then.") {
             Row(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                 Tap(null, { st.sure = false }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), Color.White.copy(alpha = .14f)) { T("Keep it", 18f, 26f, lines = 1, most = 1.2f) }
                 Tap(if (ready) "Yes, delete" else "Yes, delete. Wait two seconds", { val m = st.mem(st.id); st.sure = false; if (book) { if (st.id?.let(a.shelf::trash) == true) a.reset("books") } else if (m != null) { a.trash(m); a.reset() } }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), RED.copy(alpha = .32f), enabled = ready) {

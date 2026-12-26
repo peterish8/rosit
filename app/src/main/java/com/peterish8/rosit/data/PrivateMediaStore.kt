@@ -21,9 +21,38 @@ class PrivateMediaStore(context: Context) {
     private val books = File(root, "books")
 
     suspend fun stage(resolver: ContentResolver, uri: Uri, declaredMime: String? = null, maxBytes: Long = DEFAULT_MAX_BYTES): StagedMedia = withContext(Dispatchers.IO) {
+        val trusted = if (uri.scheme == ContentResolver.SCHEME_FILE) declaredMime?.substringBefore(';')?.lowercase() else null
+        copyIn(resolver, uri, maxBytes) { target, provider ->
+            val sniffed = sniffMime(target) ?: provider ?: trusted ?: "application/octet-stream"
+            // A video is never filed as sound or as a picture, whatever its container calls itself.
+            val mime = if (MediaBytes.inside(target) == Inside.Moving) videoMime(target, provider) else sniffed
+            require(mime.startsWith("image/") || mime.startsWith("audio/")) { "Unsupported media type" }
+            mime
+        }
+    }
+
+    /**
+     * A clip the owner picked. It is copied once, in small pieces, and kept only if it really holds a video
+     * this phone can read. Nothing is transcoded or cut short.
+     */
+    suspend fun stageVideo(resolver: ContentResolver, uri: Uri, facts: (File) -> VideoFacts? = ::videoFacts, maxBytes: Long = DEFAULT_MAX_BYTES): StagedMedia = withContext(Dispatchers.IO) {
+        copyIn(resolver, uri, maxBytes) { target, provider ->
+            require(MediaBytes.inside(target) == Inside.Moving) { "Unsupported video" }
+            require(facts(target) != null) { "Unplayable video" }
+            videoMime(target, provider)
+        }
+    }
+
+    /** Sets a kept file aside, so taking it out of a memory can be undone. */
+    internal suspend fun stageKept(file: File, mimeType: String, sha256: String): StagedMedia = withContext(Dispatchers.IO) {
+        val id = newId()
+        publishCopy(file, stagedFile(id))
+        StagedMedia(id, mimeType, file.length(), sha256)
+    }
+
+    private fun copyIn(resolver: ContentResolver, uri: Uri, maxBytes: Long, accept: (File, String?) -> String): StagedMedia {
         require(uri.scheme == ContentResolver.SCHEME_CONTENT || uri.scheme == ContentResolver.SCHEME_FILE) { "Only local content and file URIs are supported" }
         val providerMime = resolver.getType(uri)?.substringBefore(';')?.lowercase()
-        val trustedLocalMime = if (uri.scheme == ContentResolver.SCHEME_FILE) declaredMime?.substringBefore(';')?.lowercase() else null
         val id = newId()
         val target = File(staging, "$id.part")
         val digest = MessageDigest.getInstance("SHA-256")
@@ -43,11 +72,12 @@ class PrivateMediaStore(context: Context) {
                 sink.fd.sync()
             } }
             require(count > 0) { "The selected item is empty" }
-            val mime = sniffMime(target) ?: providerMime ?: trustedLocalMime ?: "application/octet-stream"
-            require(mime.startsWith("image/") || mime.startsWith("audio/")) { "Unsupported media type" }
-            StagedMedia(id, mime, count, digest.digest().toHex())
+            return StagedMedia(id, accept(target, providerMime), count, digest.digest().toHex())
         } catch (e: Exception) { target.delete(); throw e }
     }
+
+    /** Stills made from clips. See [poster]. */
+    val posters: File get() = File(root, "posters")
 
     suspend fun promote(item: StagedMedia): File = promote(item, media)
     suspend fun promoteBook(item: StagedMedia): File = promote(item, books)
@@ -98,6 +128,8 @@ class PrivateMediaStore(context: Context) {
 
     suspend fun reconcile(referencedPaths: Set<String>, retainedStageIds: Set<String>): Unit = withContext(Dispatchers.IO) {
         media.listFiles()?.filter { it.isFile && relativePath(it) !in referencedPaths }?.forEach { it.delete() }
+        val kept = referencedPaths.mapTo(HashSet()) { File(it).nameWithoutExtension }
+        posters.listFiles()?.filter { it.isFile && it.nameWithoutExtension !in kept }?.forEach { it.delete() }
         val staleBefore = System.currentTimeMillis() - STALE_STAGE_GRACE_MS
         staging.listFiles()?.filter { f -> f.isFile && f.nameWithoutExtension !in retainedStageIds && f.lastModified() < staleBefore }?.forEach { it.delete() }
     }

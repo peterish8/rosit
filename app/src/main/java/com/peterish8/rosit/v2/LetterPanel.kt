@@ -1,20 +1,12 @@
 package com.peterish8.rosit.v2
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -26,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -63,7 +53,11 @@ import kotlinx.coroutines.launch
 
 /** What the glass can turn into. */
 const val MENU = "menu"; const val SHARE = "share"; const val EDIT = "edit"; const val DATE = "date"; const val DIAL = "dial"; const val PS = "ps"
-internal val MENUS = setOf(MENU, SHARE, EDIT)
+private const val ORDER = "order"
+private const val LISTEN = "listen"
+private const val SAID = "said"
+/** Everything else is a list of short lines, and narrow. */
+internal val WIDES = setOf(DATE, DIAL, PS, SAID)
 private const val WIDE = 358f
 private const val DIAL_TALL = 236f
 private const val FIRST_YEAR = 1950
@@ -71,73 +65,86 @@ private fun weeksOf(m: YearMonth) = (m.atDay(1).dayOfWeek.value - 1 + m.lengthOf
 private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
 
 /** The three dots, and the glass they open into. The same glass grows into the calendar and the slider, and lets the P.S. out of its own small button. */
-@Composable fun LetterPanel(f: Flow, today: LocalDate) {
+@Composable fun LetterPanel(f: Flow, today: LocalDate, tape: Tape) {
     val st = f.st; val a = f.a; val m = st.m; val mem = st.open; val on = { s: Stage -> s.s == "letter" }
     val ps = held(mem?.ps?.isNotEmpty() == true, mem?.ps).orEmpty(); val k = min(LocalText.current, 1.4f)
     val measurer = rememberTextMeasurer(2)
-    val psTall = remember(ps, k) { min(440f, measurer.measure(ps, style(18f * k, 27f * k, 500), constraints = Constraints(maxWidth = 310), density = Density(1f, 1f)).size.height + 92f) }
+    // A shared copy offers only what may be done with somebody else's memory.
+    val guest = held(st.s == "letter", mem?.guest); val said = guest?.said.orEmpty()
+    fun read(text: String) = min(440f, measurer.measure(text, style(18f * k, 27f * k, 500), constraints = Constraints(maxWidth = 310), density = Density(1f, 1f)).size.height + 92f)
+    val psTall = remember(ps, k) { read(ps) }; val saidTall = remember(said, k) { read(said) }; val voices = guest?.voices.orEmpty()
     var picked by remember(mem?.id, st.shown) { mutableStateOf(mem?.day ?: today) }; var month by remember(mem?.id, st.shown) { mutableStateOf(YearMonth.from(picked)) }; var step by remember(mem?.id, st.shown) { mutableIntStateOf(0) }
-    fun open(to: String) = st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> 172f; EDIT -> 224f; else -> 224f })
+    lateinit var open: (String) -> Unit
+    val listen = if (mem?.voice != null) Item("Listen", Icon.Play, true) { open(LISTEN) } else null
+    val menu = if (guest != null) guest.menu + listOfNotNull(listen, if (said.isNotEmpty()) Item("What was said", Icon.Mic, true) { open(SAID) } else null) else listOfNotNull(
+        Item("Share", Icon.Share, true) { open(SHARE) },
+        Item("Edit", Icon.Pen, true) { open(EDIT) },
+        Item("Move or copy", Icon.Bucket) { st.menu = false; a.go("file/${mem?.id}") },
+        listen,
+        Item("Delete", Icon.Trash, ink = ROSE) { st.menu = false; st.sure = true })
+    open = { to -> st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> if (mem?.photos.isNullOrEmpty()) 172f else 224f; EDIT -> if (st.reel) 380f else 328f; ORDER -> 224f; LISTEN -> if (voices.size > 1) 276f else 224f; SAID -> saidTall; else -> tallOf(menu.size) }) }
     fun save() { val it = mem ?: return; st.menu = false; if (picked != it.day) a.redate(it, picked) }
 
     Kid(st, "l-ps", 0, on = { on(it) && it.open?.ps?.isNotEmpty() == true }) {
         Tap("P.S. Read what was added later", { open(PS) }, Modifier.at(250f, 50f).box(64f, 48f).graphicsLayer { m.tick; alpha = if (st.panel == PS) (1 - m["mn"] * 4).coerceIn(0f, 1f) else 1f }.frost(st, { 250f }, { 50f }, { 24f }, GLASS), RoundedCornerShape(24.dp), enabled = !st.menu) { T("P.S.", 16f, 22f, lines = 1, most = 1.15f) } }
-    Kid(st, "l-share", 0, on = { on(it) && it.open != null }) {
+    Kid(st, "l-share", 0, on = { on(it) && it.open != null && menu.isNotEmpty() }) {
         val card = { st.menu = false; st.solo = false; a.go("share/${mem?.id}") }; val pictured = mem?.photos?.isNotEmpty() == true
-        val menu = listOf(
-            Item("Share", Icon.Share, pictured) { if (pictured) open(SHARE) else card() },
-            Item("Edit", Icon.Pen, true) { open(EDIT) },
-            Item("Move or copy", Icon.Bucket) { st.menu = false; a.go("file/${mem?.id}") },
-            Item("Delete", Icon.Trash, ink = Color(0xFFFF7A72)) { st.menu = false; st.sure = true })
-        val share = listOf(
-            Item("Just the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem?.id}") },
-            Item("As a card", Icon.Card, go = card))
-        val edit = listOf(
+        val share = listOfNotNull(
+            if (pictured) Item("Just the photo", Icon.Photo) { st.menu = false; st.solo = true; a.go("share/${mem?.id}") } else null,
+            Item("As a card", Icon.Card, go = card),
+            Item("Save text file", Icon.Pen) { st.menu = false; mem?.let { f.exportLetter(it.id) } })
+        val edit = listOfNotNull(
             Item("Words and P.S.", Icon.Pen) { st.menu = false; a.go("edit/${mem?.id}") },
             Item("Add photos", Icon.Plus) { st.menu = false; mem?.let { f.openMore(it.id) } },
-            Item("Change the day", Icon.Calendar) { open(DATE) })
+            Item("Add videos", Icon.Play) { st.menu = false; mem?.let { f.openVideos(it.id) } },
+            if (st.reel) Item("Photo order", Icon.Photo, true) { open(ORDER) } else null,
+            Item("Change the day", Icon.Calendar) { open(DATE) },
+            Item(if (mem?.id in a.library.excluded) "Suggest again" else "Skip in rotation", Icon.Home) {
+                st.menu = false
+                mem?.let { a.excludeFromRotation(it.id, it.id !in a.library.excluded) }
+            })
         Tap("More", { open(MENU) }, Modifier.at(326f, 50f).box(48f, 48f).graphicsLayer { m.tick; alpha = if (st.panel == PS) 1f else (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 326f }, { 50f }, { 24f }, GLASS), enabled = !st.menu) { Glyph(Icon.More) }
         if (m.seen { m["mn"] > .01f } || st.menu) {
             fun n() = max(0f, m["mn"])
             fun small() = if (st.panel == PS) 64f else 48f
-            fun w() = small() + (m["mw"] - small()) * n()
-            fun left() = 374f - (if (st.panel == PS) 60f * (1 - n()) else 0f) - w()
-            Box(Modifier.spot(m, ::left, { 50f }, ::w, { 48 + (m["mh"] - 48) * n() }).graphicsLayer { m.tick; alpha = (n() * 6).coerceIn(0f, 1f); clip = true; shape = RoundedCornerShape((24 + 4 * n()) * density) }
-                .background(Color(st.open?.tint ?: DEFAULT_TINT)).frost(st, ::left, { 50f }, { 24 + 4 * n() }, Color(30, 20, 40, 130))) {
-                CompositionLocalProvider(LocalLive provides st.menu) { Turn(st.panel, st.still, Modifier.graphicsLayer { m.tick; alpha = ((n() - .45f) * 2.4f).coerceIn(0f, 1f) }) { panel -> when (panel) {
-                    DATE -> Calendar(month, picked, today, picked != mem?.day, { month = it; st.show(DATE, tall(it)) }, { picked = it }, { open(EDIT) }, { step = 0; open(DIAL) }, ::save)
-                    DIAL -> Dials(step, picked, today, st.still, { picked = it }, { if (step == 0) { month = YearMonth.from(picked); open(DATE) } else step-- }, { if (step < 2) step++ else save() })
-                    PS -> Box(Modifier.requiredSize(WIDE.dp, psTall.dp)) {
-                        T("P.S.", 18f, 26f, Modifier.at(24f, 19f), color = SOFT, lines = 1, most = 1.15f)
+            Glass(st, ::small, { 374f - (if (st.panel == PS) 60f * (1 - n()) else 0f) - it }, { 50f }, Color(st.open?.tint ?: DEFAULT_TINT), Color(30, 20, 40, 130)) { panel -> when (panel) {
+                DATE -> Calendar(month, picked, today, picked != mem?.day, { month = it; st.show(DATE, tall(it)) }, { picked = it }, { open(EDIT) }, { step = 0; open(DIAL) }, ::save)
+                DIAL -> Dials(step, picked, today, st.still, { picked = it }, { if (step == 0) { month = YearMonth.from(picked); open(DATE) } else step-- }, { if (step < 2) step++ else save() })
+                PS, SAID -> { val tall = if (panel == PS) psTall else saidTall
+                    Box(Modifier.requiredSize(WIDE.dp, tall.dp)) {
+                        T(if (panel == PS) "P.S." else "What was said", 18f, 26f, Modifier.at(24f, 19f), color = SOFT, lines = 1, most = 1.15f)
                         Tap("Close", { st.menu = false }, Modifier.at(304f, 6f).box(48f, 48f), enabled = st.menu) { Glyph(Icon.Close) }
-                        Box(Modifier.at(24f, 62f).size(310.dp, (psTall - 86).dp).verticalScroll(rememberScrollState())) { T(ps, 18f, 27f, weight = 500, most = 1.4f) }
+                        Box(Modifier.at(24f, 62f).size(310.dp, (tall - 86).dp).verticalScroll(rememberScrollState())) { T(if (panel == PS) ps else said, 18f, 27f, weight = 500, most = 1.4f) }
+                    } }
+                ORDER -> {
+                    val index = st.frame
+                    val end = (mem?.photos?.size ?: 1) - 1
+                    fun move(to: Int) {
+                        st.menu = false
+                        st.touch()
+                        mem?.let { a.movePhoto(it, index, to) }
+                        st.frame = to.coerceIn(0, end.coerceAtLeast(0))
                     }
-                    SHARE -> Rows("Share", share, st.menu) { open(MENU) }
-                    EDIT -> Rows("Edit", edit, st.menu) { open(MENU) }
-                    else -> Column(Modifier.padding(8.dp)) {
-                        menu.forEach { Line(it, st.menu) }
-                    }
-                } } }
-            }
+                    Rows("Photo ${index + 1}", listOfNotNull(
+                        if (index > 0) Item("Use as cover", Icon.Photo) { move(0) } else null,
+                        if (index > 1) Item("Move earlier", Icon.Back) { move(index - 1) } else null,
+                        if (index < end) Item("Move later", Icon.Next) { move(index + 1) } else null
+                    ), st.menu) { open(EDIT) }
+                }
+                LISTEN -> Rows(if (voices.size > 1) "Recording ${voices.indexOf(mem?.voice) + 1} of ${voices.size}" else "Listen", listOfNotNull(
+                    Item("Back 10 sec", Icon.Back) { tape.skip(-10) },
+                    Item("Ahead 10 sec", Icon.Next) { tape.skip(10) },
+                    Item("Speed ${tape.speed}x", Icon.Play) { tape.changeSpeed() },
+                    if (voices.size > 1) Item("Next recording", Icon.Mic) { mem?.let { st.fill(it.copy(voice = voices[(voices.indexOf(it.voice) + 1) % voices.size])) } } else null
+                ), st.menu) { open(MENU) }
+                SHARE -> Rows("Share", share, st.menu) { open(MENU) }
+                EDIT -> Rows("Edit", edit, st.menu) { open(MENU) }
+                else -> Choices(st, menu, panel)
+            } }
         }
     }
 }
 
-/** One thing leaves before the next comes, so their words are never on top of each other. */
-@Composable internal fun <T> Turn(what: T, still: Boolean, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
-    val come = ms(200); val wait = ms(100); val go = ms(90)
-    AnimatedContent(what, modifier, { ((if (still) EnterTransition.None else fadeIn(tween(come, wait))) togetherWith (if (still) ExitTransition.None else fadeOut(tween(go)))) using null }, label = "turn") { content(it) }
-}
-private class Item(val name: String, val icon: ImageVector, val more: Boolean = false, val ink: Color = Color.White, val go: () -> Unit)
-@Composable private fun Line(row: Item, live: Boolean) = Tap(null, row.go, Modifier.box(204f, 52f), RoundedCornerShape(20.dp), enabled = live, align = Alignment.CenterStart) {
-    Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(row.icon, color = row.ink); T(row.name, 17f, 24f, color = row.ink, lines = 1, most = 1.15f) }
-    if (row.more) Glyph(Icon.Next, 16f, SOFT, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
-}
-/** The few things behind one line of the menu, with the way back on top. */
-@Composable private fun Rows(name: String, rows: List<Item>, live: Boolean, back: () -> Unit) = Column(Modifier.padding(8.dp)) {
-    Tap("Back to the menu", back, Modifier.box(204f, 52f), RoundedCornerShape(20.dp), enabled = live, align = Alignment.CenterStart) { Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(Icon.Back, color = SOFT); T(name, 17f, 24f, color = SOFT, lines = 1, most = 1.15f) } }
-    rows.forEach { Line(it, live) }
-}
 @Composable private fun White(text: String, modifier: Modifier, enabled: Boolean = true, go: () -> Unit) =
     Tap(null, go, modifier.box(96f, 48f).graphicsLayer { alpha = if (enabled) 1f else .35f }, RoundedCornerShape(24.dp), Color.White, enabled = enabled) { T(text, 17f, 24f, color = WHITE_INK, lines = 1, most = 1.15f) }
 private fun said(d: LocalDate) = d.format(day("EE d MMM yyyy"))

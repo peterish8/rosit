@@ -52,6 +52,7 @@ data class Create(
     val visionBusy: Boolean = false, val visionError: Boolean = false, val visionLabels: List<String> = emptyList(),
 ) {
     val photos get() = draft.media.filter { it.mimeType.startsWith("image/") }
+    val videos get() = draft.media.filter { it.mimeType.startsWith("video/") }
     val voice get() = draft.media.firstOrNull { it.mimeType.startsWith("audio/") }
     val empty get() = draft.media.isEmpty() && listOf(draft.title, draft.story, draft.body, draft.transcript).all { it.isNullOrBlank() }
     val bucketName get() = bucket?.name ?: newBucket
@@ -162,6 +163,29 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             if (state.draft.id == into) state = state.copy(adding = state.adding - 1)
         } }
     }
+    /**
+     * Clips are copied one at a time and each is in the draft as soon as it is whole, so a failure or a
+     * closed screen keeps the ones already there. [into] is the draft the picker was opened for.
+     */
+    fun addVideos(uris: List<Uri>, into: String? = null) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            // Android may have closed Rosit behind the picker: wait for the same draft to come back.
+            if (handle.get<String>("draft") != null) ready.await()
+            val draft = into ?: state.draft.id
+            if (state.draft.id != draft) { state = state.copy(problem = "That memory is no longer open. Pick the video again."); return@launch }
+            state = state.copy(adding = state.adding + uris.size)
+            var failed: String? = null
+            inOrder.withLock { for (uri in uris) try {
+                val item = media.stageVideo(getApplication<Application>().contentResolver, uri)
+                if (state.draft.id != draft || state.draft.media.any { it.sha256 == item.sha256 }) media.discardStage(item.stagingId)
+                else set(now = true) { it.copy(draft = it.draft.copy(media = it.draft.media + item)) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = plainProblem(e) } finally {
+                if (state.draft.id == draft) state = state.copy(adding = state.adding - 1)
+            } }
+            failed?.let { state = state.copy(problem = it) }
+        }
+    }
     fun drop(item: StagedMedia) {
         val wasFirstPhoto = state.photos.firstOrNull() == item
         set { it.copy(draft = it.draft.copy(media = it.draft.media - item)) }
@@ -260,7 +284,48 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         return true
     }
 
-    fun edit(title: String = state.draft.title.orEmpty(), letter: String = state.draft.story.orEmpty()) = set { it.copy(draft = it.draft.copy(title = title.ifEmpty { null }, story = letter.ifEmpty { null })) }
+    private data class Words(val title: String?, val story: String?)
+    private val before = ArrayDeque<Words>()
+    private val after = ArrayDeque<Words>()
+    private var lastEdit = 0L
+    private var editedTitle = false
+    var canUndo by mutableStateOf(false); private set
+    var canRedo by mutableStateOf(false); private set
+    private fun words() = Words(state.draft.title, state.draft.story)
+    private fun applyWords(next: Words) {
+        canUndo = before.isNotEmpty()
+        canRedo = after.isNotEmpty()
+        set { it.copy(draft = it.draft.copy(title = next.title, story = next.story)) }
+    }
+    fun undoWords() {
+        if (before.isEmpty() || state.saving || state.kept) return
+        after.addLast(words()); lastEdit = 0L
+        applyWords(before.removeLast())
+    }
+    fun redoWords() {
+        if (after.isEmpty() || state.saving || state.kept) return
+        before.addLast(words()); lastEdit = 0L
+        applyWords(after.removeLast())
+    }
+    fun edit(title: String = state.draft.title.orEmpty(), letter: String = state.draft.story.orEmpty()) {
+        if (state.saving || state.kept) return
+        val old = words()
+        val next = Words(title.ifEmpty { null }, letter.ifEmpty { null })
+        if (old == next) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val titleChange = old.title != next.title
+        val delta = if (titleChange) title.length - old.title.orEmpty().length else letter.length - old.story.orEmpty().length
+        // Keep a run of typing together. Pasting and replacing a letter get their own step.
+        val typing = kotlin.math.abs(delta) == 1
+        if (!typing || before.isEmpty() || editedTitle != titleChange || lastEdit == 0L || now - lastEdit > 800) {
+            if (before.size >= 30) before.removeFirst()
+            before.addLast(old)
+        }
+        editedTitle = titleChange
+        lastEdit = if (typing) now else 0L
+        after.clear()
+        applyWords(next)
+    }
 
     /* ---------- where it goes ---------- */
     fun choose(bucket: BucketEntity?, name: String?) = set { it.copy(bucket = bucket, newBucket = name?.ifBlank { null }, chosen = true) }
@@ -313,7 +378,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
 
     /** Says "kept" only after the memory is really in the library. */
     fun keep(done: (String) -> Unit) {
-        if (state.saving || state.adding>0 || writing?.isActive==true) return
+        if (state.kept || state.saving || state.adding>0 || writing?.isActive==true) return
         state = state.copy(saving = true, problem = null)
         viewModelScope.launch {
             try {
@@ -335,11 +400,15 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     fun saveDraft(done: (saved: Boolean) -> Unit) {
         viewModelScope.launch {
             if (state.recording) { val wait = CompletableDeferred<Unit>(); doneTalking { wait.complete(Unit) }; withTimeoutOrNull(4_000) { wait.await() } }
+            // What is still being copied belongs in this draft, so leaving waits for it.
+            if (state.adding > 0) inOrder.withLock { }
             autosave?.cancel()
             if (store()) { val had = !state.empty; if (!had) V2Store.chooseDay(getApplication(), state.draft.id, false); begin(); handle.remove<String>("draft"); done(had) }
         }
     }
-    private fun leave() { capture?.abandon(); capture = null; autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
+    private fun leave() {
+        before.clear(); after.clear(); lastEdit = 0L; canUndo = false; canRedo = false
+        capture?.abandon(); capture = null; autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
     override fun onCleared() { capture?.abandon() }
 }
 

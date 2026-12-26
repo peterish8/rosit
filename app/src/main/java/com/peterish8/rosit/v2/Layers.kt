@@ -365,10 +365,10 @@ private val BARRED = setOf("home", "all", "days", "buckets", "bucket", "month")
 @Composable fun PauseButton(st: Stage, onClick: () -> Unit) {
     val m = st.m
     if (!m.seen { m["ho"] > .02f || m.spring("ho").goal > 0f }) return
-    val on = m.seen { m.spring("ho").goal > 0 }
+    val on = st.chooseWords || st.s == "talk" || st.s == "call"
     // Before talking it is the other choice, Write; it then draws in to become Pause.
-    var pen by remember { mutableStateOf(false) }; androidx.compose.runtime.SideEffect { if (st.s == "how") pen = true else if (st.hold) pen = false }
-    val write = st.s == "how" || pen && !st.hold
+    var pen by remember { mutableStateOf(false) }; androidx.compose.runtime.SideEffect { if (st.chooseWords) pen = true else if (st.hold) pen = false }
+    val write = st.chooseWords || pen && !st.hold
     // On a call it is the mute button of any phone: round, and white while nobody is heard.
     if (st.c.state.call) return Box(Modifier.spot(m, { 75f }, { 660 + st.dy + (1 - m["ho"]) * 14 }, { 76f }, { 76f }).graphicsLayer { m.tick; alpha = m["ho"].coerceIn(0f, 1f) }) {
         Tap(if (st.hold) "Unmute" else "Mute", onClick, Modifier.fillMaxSize(), enabled = on) {
@@ -379,7 +379,7 @@ private val BARRED = setOf("home", "all", "days", "buckets", "bucket", "month")
         }
     }
     Box(Modifier.spot(m, { 24f }, { 744 + st.dy + (1 - m["ho"]) * 14 }, { 64 + 104 * m["hz"] }, { 64f }).graphicsLayer { m.tick; alpha = m["ho"].coerceIn(0f, 1f) }) {
-        Tap(if (st.s == "how") "Write" else if (st.hold) "Resume talking" else "Pause and think", onClick, Modifier.fillMaxSize(), RoundedCornerShape(32.dp), enabled = on) {
+        Tap(if (st.chooseWords) "Write" else if (st.hold) "Resume talking" else "Pause and think", onClick, Modifier.fillMaxSize(), RoundedCornerShape(32.dp), enabled = on) {
             // Frosted: the colour the sea has just here, without blurring it again on every frame.
             Box(Modifier.fillMaxSize().drawBehind { m.tick; drawRect(lerp(Color(100, 42, 24, 224), Color(24, 30, 62, 224), m["night"].coerceIn(0f, 1f))); drawRoundRect(Color.White.copy(alpha = .18f), Offset(density / 2, density / 2), Size(size.width - density, size.height - density), CornerRadius(31.5f * density), Stroke(density)) }, Alignment.Center) {
                 Glyph(Icon.Pause, 28f, modifier = Modifier.graphicsLayer { m.tick; val z = m["hz"]; alpha = (1 - z * 2.2f).coerceIn(0f, 1f); scaleX = 1 - .4f * z; scaleY = scaleX })

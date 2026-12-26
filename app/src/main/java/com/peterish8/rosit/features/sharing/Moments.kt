@@ -1,5 +1,11 @@
 package com.peterish8.rosit.features.sharing
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import com.peterish8.rosit.v2.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -8,10 +14,13 @@ import android.graphics.Paint
 import android.media.ExifInterface
 import androidx.compose.foundation.Canvas as Draw
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +35,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -106,10 +116,11 @@ internal fun NewMoment(file: File, sending: Boolean, issue: String?, close: () -
             Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), RoundedCornerShape(28.dp), FROST, Color.White) {
                 Column(Modifier.padding(10.dp)) {
                     if (issue != null) Text(issue, Modifier.padding(6.dp))
-                    OutlinedTextField(caption, { if (it.length <= 120) caption = it }, Modifier.fillMaxWidth(),
-                        placeholder = { Text("Add a few words") }, enabled = !sending, shape = RoundedCornerShape(22.dp))
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        RositTextButton("Undo drawing", { lines.removeLastOrNull() }, enabled = !sending && lines.isNotEmpty())
+                    Write(caption, { if (it.length <= 120) caption = it }, "Add a few words", Modifier.fillMaxWidth().background(Color.White.copy(alpha = .1f), RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
+                        18f, 26f, enabled = !sending)
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Send is measured first, so large text wraps this one and never the white button.
+                        Box(Modifier.weight(1f)) { RositTextButton("Undo drawing", { lines.removeLastOrNull() }, enabled = !sending && lines.isNotEmpty()) }
                         val scope = rememberCoroutineScope()
                         RositPrimaryButton(if (sending) "Sending…" else "Send", {
                             val drawn = lines.toList()
@@ -124,13 +135,17 @@ internal fun NewMoment(file: File, sending: Boolean, issue: String?, close: () -
 }
 
 @Composable
-internal fun rememberPhoto(service: SharedService, media: SessionMedia, id: String): Pair<ImageBitmap?, Boolean> {
+internal fun rememberPhoto(service: SharedService, media: SessionMedia, id: String, side: Int = 1600): Pair<ImageBitmap?, Boolean> {
     var image by remember(id) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
         try {
             val bytes = media.load(service, id)
-            image = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+            image = withContext(Dispatchers.Default) {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this); inJustDecodeBounds = false
+                    inSampleSize = 1; while (maxOf(outWidth, outHeight) / inSampleSize > side) inSampleSize *= 2 }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+            }
             failed = image == null
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
@@ -140,51 +155,79 @@ internal fun rememberPhoto(service: SharedService, media: SessionMedia, id: Stri
 
 /** One moment: the photo, its words, and everyone's reactions. */
 @Composable
-internal fun Moment(message: JSONObject, service: SharedService, media: SessionMedia, react: (String) -> Unit, remove: () -> Unit) {
+internal fun Moment(message: JSONObject, service: SharedService, media: SessionMedia, view: (Pose?) -> Unit, react: (String) -> Unit, remove: () -> Unit) {
     val id = message.optString("photo")
     if (id.isEmpty()) { Text("Photo removed", Modifier.padding(16.dp, 10.dp)); return }
     val (image, failed) = rememberPhoto(service, media, id)
-    var confirm by remember { mutableStateOf(false) }
     val all = message.optJSONArray("reactions")?.rows().orEmpty()
     var open by remember { mutableStateOf(false) }
     if (image != null) Box {
-        Image(image, "Photo", Modifier.fillMaxWidth().aspectRatio((image.width.toFloat() / image.height).coerceIn(.7f, 1.6f)),
+        Image(image, "Photo", Modifier.opens("$GUEST:${message.getLong("seq")}", "Open photo", 22f, view).fillMaxWidth().aspectRatio((image.width.toFloat() / image.height).coerceIn(.7f, 1.6f)),
             contentScale = ContentScale.Crop)
-        if (all.isNotEmpty()) Surface(Modifier.align(Alignment.BottomStart).padding(10.dp), RoundedCornerShape(16.dp), FROST, Color.White) {
-            Text(all.joinToString("") { it.getString("emoji") }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-        }
-    }
-    else Text(if (failed) "This photo didn’t open." else "Opening photo…", Modifier.padding(16.dp, 10.dp))
-    message.optString("text").takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) }
-    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val mine = all.firstOrNull { it.getBoolean("mine") }?.getString("emoji")
-        TextButton({ open = !open }, Modifier.semantics { stateDescription = mine?.let { "You reacted $it" } ?: "No reaction from you" },
-            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("React") }
-        if (message.getBoolean("mine")) TextButton({ confirm = true }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("Remove") }
-    }
-    if (open) @OptIn(ExperimentalLayoutApi::class) FlowRow {
-        REACTIONS.forEach { emoji -> TextButton({ open = false; react(emoji) }, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-            contentPadding = PaddingValues(0.dp)) { Text(emoji) } }
-    }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Remove this photo?") },
-        text = { Text("It closes for everyone in this chat.") },
-        confirmButton = { RositTextButton("Remove", { confirm = false; remove() }) },
-        dismissButton = { RositTextButton("Cancel", { confirm = false }) })
-}
-
-/** Every photo shared here, newest first, one swipe apart. Null until the first answer. */
-@Composable
-internal fun Moments(rows: List<JSONObject>?, back: () -> Unit, older: () -> Unit, card: @Composable (JSONObject) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        RositHeader("Moments", RositTint.Buckets, com.peterish8.rosit.v2.Icon.Photo, back) {}
-        if (rows.isNullOrEmpty()) Surface(shape = RoundedCornerShape(20.dp), color = FROST, contentColor = Color.White) {
-            Text(if (rows == null) "Opening photos…" else "No photos yet. Take one with the camera in chat.", Modifier.padding(16.dp))
-        } else {
-            val pager = rememberPagerState { rows.size }
-            LaunchedEffect(pager.currentPage, rows.size) { if (pager.currentPage == rows.lastIndex) older() }
-            HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 12.dp, key = { rows[it].getLong("seq") }) { page ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ChatBubble(rows[page].getBoolean("mine"), flush = true, wide = true) { card(rows[page]) } }
+        // A reaction pops in where it lands; with reduced motion it is simply there.
+        val pop = ms(220)
+        androidx.compose.animation.AnimatedContent(all.joinToString("") { it.getString("emoji") }, Modifier.align(Alignment.BottomStart).padding(10.dp), label = "reaction",
+            transitionSpec = { (fadeIn(tween(pop)) + scaleIn(tween(pop, easing = EASE), .6f)) togetherWith fadeOut(tween(pop / 2)) }) { marks ->
+            if (marks.isNotEmpty()) Surface(shape = RoundedCornerShape(16.dp), color = FROST, contentColor = Color.White) {
+                Text(marks, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
             }
         }
+    }
+    else if (failed) Text("This photo didn’t open.", Modifier.padding(16.dp, 10.dp))
+    // A square is held for it until its own shape is known.
+    else Box(Modifier.fillMaxWidth().aspectRatio(1f), Alignment.Center) { Text("Opening photo…") }
+    message.optString("text").takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) }
+    val mine = message.myReaction()
+    Row(Modifier.padding(10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        BubbleButton("React", Modifier.semantics { stateDescription = mine?.let { "You reacted $it" } ?: "No reaction from you" }) { open = !open }
+        if (message.getBoolean("mine")) BubbleButton("Remove", open = remove)
+    }
+    Appear(open) { @OptIn(ExperimentalLayoutApi::class) FlowRow(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp), Arrangement.spacedBy(4.dp)) {
+        REACTIONS.forEach { emoji -> Tap(null, { open = false; react(emoji) }, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), fill = LocalContentColor.current.copy(alpha = if (emoji == mine) .22f else 0f), chosen = emoji == mine) { Text(emoji, style = MaterialTheme.typography.titleLarge) } }
+    } }
+}
+
+internal fun JSONObject.myReaction() = optJSONArray("reactions")?.rows()?.firstOrNull { it.getBoolean("mine") }?.getString("emoji")
+
+/** A photo from the chat as the letter page reads it: its few words are the title, and the rest of them the letter. */
+internal fun photoCopy(message: JSONObject, menu: List<Item>): Copy {
+    val words = message.optString("text").trim(); val title = plainTitle(words)
+    return Copy(title.ifBlank { "A photo" }, meta = if (message.getBoolean("mine")) "Sent by you." else "Sent to you.", photos = listOf(message.getString("photo")),
+        story = words.takeUnless { it.trimEnd('.', ',', '…') == title }, menu = menu, cover = message.getString("photo"))
+}
+
+/** Every photo sent here, newest first, side by side like the memories of Home. Null until the first answer. */
+@Composable
+internal fun Moments(rows: List<JSONObject>?, back: () -> Unit, older: () -> Unit, service: SharedService, media: SessionMedia, open: (JSONObject, Pose?) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        RositHeader("Moments", RositTint.Buckets, com.peterish8.rosit.v2.Icon.Photo, back) {}
+        // One whose photo was taken away leaves no gap here.
+        val all = rows?.filter { it.optString("photo").isNotEmpty() }
+        // Where everything fetched so far was taken away, older photos are still asked for.
+        if (all?.isEmpty() == true && rows.isNotEmpty()) LaunchedEffect(rows.size) { older() }
+        if (all.isNullOrEmpty()) Surface(shape = RoundedCornerShape(20.dp), color = FROST, contentColor = Color.White) {
+            Text(if (rows == null) "Opening photos…" else "No photos yet. Take one with the camera in chat.", Modifier.padding(16.dp))
+        } else {
+            val grid = rememberLazyStaggeredGridState()
+            val end by remember { derivedStateOf { !grid.canScrollForward } }
+            LaunchedEffect(end, rows.size) { if (end) older() }
+            LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(2), Modifier.weight(1f).fillMaxWidth(), grid, PaddingValues(bottom = 24.dp), verticalItemSpacing = 8.dp, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(all, key = { it.getLong("seq") }) { message -> Brick(message, service, media) { open(message, it) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Brick(message: JSONObject, service: SharedService, media: SessionMedia, open: (Pose?) -> Unit) {
+    val (image, failed) = rememberPhoto(service, media, message.getString("photo"), 800)
+    val words = message.optString("text"); val marks = message.optJSONArray("reactions")?.rows().orEmpty().joinToString("") { it.getString("emoji") }
+    val name = listOf(if (message.getBoolean("mine")) "Photo from you" else "Photo from them", words, marks).filter(String::isNotBlank).joinToString(", ")
+    Box(Modifier.fillMaxWidth().height(Stage.BRICKS[Math.floorMod(message.getLong("seq"), Stage.BRICKS.size)].dp).clip(RoundedCornerShape(26.dp)).background(FROST)
+        .opens("$GUEST:${message.getLong("seq")}", "Open photo", 26f, open).clearAndSetSemantics { contentDescription = name }) {
+        if (image != null) Image(image, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        else Text(if (failed) "This photo didn’t open." else "Opening…", Modifier.align(Alignment.Center).padding(12.dp), Color.White)
+        if (words.isNotBlank()) Text(words, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 12.dp, bottom = 13.dp), Color.White, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge.copy(shadow = LIFT))
+        if (marks.isNotEmpty()) Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), RoundedCornerShape(16.dp), FROST) { Text(marks, Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
     }
 }

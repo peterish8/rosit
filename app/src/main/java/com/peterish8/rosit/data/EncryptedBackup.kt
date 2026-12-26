@@ -102,7 +102,16 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         }
     }
 
-    suspend fun restore(backup: File, recoveryPassword: CharArray, mode: RestoreMode): Unit = withContext(Dispatchers.IO) {
+    data class Contents(val memories: Int, val drafts: Int, val books: Int)
+
+    suspend fun preview(backup: File, recoveryPassword: CharArray): Contents =
+        readArchive(backup, recoveryPassword, null)
+
+    suspend fun restore(backup: File, recoveryPassword: CharArray, mode: RestoreMode) {
+        readArchive(backup, recoveryPassword, mode)
+    }
+
+    private suspend fun readArchive(backup: File, recoveryPassword: CharArray, mode: RestoreMode?): Contents = withContext(Dispatchers.IO) {
         require(recoveryPassword.size >= MIN_PASSWORD_CHARS) { "Recovery password is too short" }
         val unpack = File(context.cacheDir, "rosit-restore-${newId()}").apply { mkdirs() }
         try {
@@ -138,6 +147,10 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             added.forEach { if (!stored.has(it)) stored.put(it, JSONArray()) }
             tables.forEach { require(stored.has(it)) { "Backup is missing required library data" } }
             validateFiles(stored, extracted)
+            val memories = stored.getJSONArray("memories")
+            val contents = Contents((0 until memories.length()).count { memories.getJSONObject(it).isNull("trashedAt") },
+                stored.getJSONArray("drafts").length(), stored.getJSONArray("books").length())
+            if (mode == null) return@withContext contents
             // Before anything is written: what comes back must not be thrown away the moment it is here.
             V2Store.renewBin(context)
             val importedExclusions = payload.optJSONObject("resurfacingExclusions")?.let(::decodeResurfacingExclusions)
@@ -216,6 +229,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                     }
                 }
             }
+            contents
         } catch (e: AEADBadTagException) {
             throw IllegalArgumentException("The recovery password is incorrect or the backup was damaged", e)
         } finally { recoveryPassword.fill('\u0000'); unpack.deleteRecursively() }
@@ -430,7 +444,8 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
     companion object {
         const val MIN_PASSWORD_CHARS = 10
         private const val FORMAT_VERSION = 1
-        private const val MAX_RESTORE_BYTES = 2L * 1024 * 1024 * 1024
+        // Clips of up to 100 MB each live in the library, so the ceiling is well above a few of them.
+        private const val MAX_RESTORE_BYTES = 8L * 1024 * 1024 * 1024
         private const val BLOB_MARKER = "__rosit_blob__"
     }
 }

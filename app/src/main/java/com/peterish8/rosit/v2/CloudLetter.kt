@@ -34,6 +34,8 @@ internal sealed interface Heard { data class Words(val text:String):Heard; data 
 
 /** Up to two minutes, only when the owner asks for this one recording. */
 internal suspend fun transcribeRecording(context: Context, file: java.io.File): Heard = withContext(Dispatchers.IO) {
+    // Only ever sound: a clip that was once mistaken for a recording is not sent anywhere.
+    if (com.peterish8.rosit.data.MediaBytes.inside(file) != com.peterish8.rosit.data.Inside.Sound) return@withContext Heard.Failed
     if(BuildConfig.DEBUG || file.length() !in 46L..LONGEST_ONLINE) return@withContext Heard.Failed
     val reply=try { post(context,"transcribe","audio/wav",file.readBytes(),55000) } catch(e:kotlinx.coroutines.CancellationException) { throw e } catch(_:Exception) { null } ?: return@withContext Heard.Failed
     val words=reply.optString("text").trim()

@@ -1,7 +1,6 @@
 package com.peterish8.rosit.design
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,7 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -24,14 +23,14 @@ import com.peterish8.rosit.v2.Icon as Icons
 
 /* The shared pages are made of the same pieces as the rest of the app. */
 object RositSpace {val s=10.dp;val gutter=28.dp}
-object RositIcons {val More=Icons.More;val Buckets=Icons.Bucket}
+object RositIcons {val Buckets=Icons.Bucket}
 enum class RositTint { Buckets }
 
 /** A piece rises into place on a spring, as pieces do on the other pages. */
 @Composable fun Modifier.rise(key: Any? = Unit, order: Int = 0): Modifier {
-    val calm = LocalCalm.current
+    val calm = LocalCalm.current; val pace = LocalPace.current
     val u = remember(key) { Animatable(if (calm) 1f else 0f) }
-    LaunchedEffect(key) { if (!calm) { kotlinx.coroutines.delay(60L * order.coerceAtMost(6)); u.animateTo(1f, spring(.82f, 220f)) } }
+    LaunchedEffect(key) { if (!calm) { kotlinx.coroutines.delay((60 * order.coerceAtMost(6) / pace).toLong()); u.animateTo(1f, bounce(.82f, 220f, pace)) } }
     return graphicsLayer { alpha = u.value.coerceIn(0f, 1f); translationY = (1 - u.value) * 22.dp.toPx() }
 }
 
@@ -40,9 +39,11 @@ enum class RositTint { Buckets }
     // Back sits at 50 and the words below start under the top of the sheet, however tall the phone's own bar is.
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val top = (50.dp - bar).coerceAtLeast(4.dp)
+    // This page is drawn at the phone's own text size, so the name is held to the size it has on every other page.
+    val k = minOf(1f, 1.1f / LocalDensity.current.fontScale)
     Row(Modifier.fillMaxWidth().padding(top = top, bottom = (142.dp - bar - top - 48.dp).coerceAtLeast(20.dp)).rise(title), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         RositIconButton(Icons.Back, "Back", onBack)
-        T(title, 24f, 48f, Modifier.weight(1f), track = -.02f, lines = 1, most = 1.1f)
+        T(title, 24f * k, 48f * k, Modifier.weight(1f), track = -.02f, lines = 1)
         content()
     }
 }

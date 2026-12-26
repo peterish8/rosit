@@ -19,6 +19,8 @@ import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.RositPreferenceStore
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.data.ShareImportCoordinator
+import com.peterish8.rosit.data.clipLength
+import com.peterish8.rosit.data.poster
 import com.peterish8.rosit.features.keepsakes.KeepsakeRules
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -47,7 +49,22 @@ import java.util.Locale
 data class Mem(
     val id: String, val title: String, val letter: String, val at: ZonedDateTime, val photos: List<File>, val voice: File?,
     val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
-) { val day: LocalDate get() = at.toLocalDate() }
+    val videos: List<Clip> = emptyList(), val guest: Guest? = null,
+) {
+    val day: LocalDate get() = at.toLocalDate()
+    /** What a memory is shown by: its photos, or one still of a clip when there are none. Never what is shared. */
+    val face: List<File> get() = photos.ifEmpty { listOfNotNull(videos.firstNotNullOfOrNull { it.still }) }
+}
+
+/** What a shared copy has instead of a place in the library: its own line under the words, every recording, what was said, and what may be done with it. */
+class Guest(val meta: String?, val voices: List<File>, val said: String, val menu: List<Item>)
+
+/** One kept clip. [still] is a local picture of it, when this phone could make one. */
+data class Clip(val id: String, val file: File, val still: File?, val millis: Long)
+
+/** Only the words visible in the letter. Never include the recording or hidden transcript. */
+internal fun Mem.readableLetter() = listOf(title, day.toString(), letter.takeUnless { it == title }.orEmpty(),
+    if (ps.isBlank()) "" else "P.S. $ps").filter(String::isNotBlank).joinToString("\n\n")
 
 data class DraftCard(val draft: MemoryDraft, val photo: File?, val updatedAt: Long, val job: JobEntity?)
 data class Look(val memory: Mem, val since: String, val exact: Boolean)
@@ -55,6 +72,7 @@ data class Look(val memory: Mem, val since: String, val exact: Boolean)
 data class Library(
     val loaded: Boolean = false, val problem: String? = null, val memories: List<Mem> = emptyList(), val buckets: List<BucketEntity> = emptyList(),
     val drafts: List<DraftCard> = emptyList(), val look: Look? = null, val trash: List<Mem> = emptyList(),
+    val rotation: List<Mem> = emptyList(), val excluded: Set<String> = emptySet(),
 )
 
 /** A line at the bottom of the screen, with one way back when there is one. */
@@ -83,6 +101,13 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun swap(route: String) { place(stack.dropLast(1) + route) }
     fun tab(route: String) = place(if (route == "home") listOf("home") else listOf("home", route))
     fun back(): Boolean { if (stack.size < 2) return false; place(stack.dropLast(1)); return true }
+    /** A page a conversation opened belongs to that conversation: a new screen, or a new process, starts without it. */
+    fun unvisit() { if (stack.any(::visiting)) place(stack.filterNot(::visiting)) }
+    private fun visiting(route: String) = route == CHOOSE || route.startsWith("$GUEST/")
+    /** Off [route], and only if that is where we are. */
+    fun leave(route: String) { if (this.route == route) back() }
+    /** Out of what is shared, and out of anything opened from it. */
+    fun leaveShared() { if ("shared" in stack) place(stack.takeWhile { it != "shared" }) }
     fun reset(vararg routes: String) = place(listOf("home") + routes)
     /** A link waits here until the lock has opened. */
     fun offer(route: String?) { pending = route; handle["pending"] = route }
@@ -94,7 +119,11 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         if (opened) return
         opened = true
         viewModelScope.launch {
-            try { withContext(Dispatchers.IO) { db.openHelper.writableDatabase.version } }
+            try { withContext(Dispatchers.IO) {
+                // Shared copies that were open when Android ended Rosit.
+                guestFiles(getApplication()).deleteRecursively()
+                db.openHelper.writableDatabase.version
+            } }
             catch(e:Exception) {
                 opened=false
                 library=Library(loaded=true,problem="Could not open the library. Check available storage and retry. Your original files are still on this phone.")
@@ -133,22 +162,29 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             val at = Instant.ofEpochMilli(m.eventDate).atZone(zone)
             val photos = m.assets.filter { it.mimeType.startsWith("image/") }
             val (letter, ps) = splitPs(letterOf(m))
-            return Mem(m.id, m.title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }, letter, at,
+            return Mem(m.id, titleOf(m.title, letter, at), letter, at,
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
-                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps)
+                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps,
+                m.assets.filter { it.mimeType.startsWith("video/") }.mapNotNull { a ->
+                    files[a.id]?.let { file -> Clip(a.id, file, poster(media.posters, a.sha256, file), clipLength(a.sha256, file)) }
+                })
         }
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
             DraftCard(d, d.media.firstOrNull { it.mimeType.startsWith("image/") }?.let { media.stagedFile(it.stagingId) }, times[d.id] ?: d.eventDate, jobs.firstOrNull { it.draftId == d.id })
         }.sortedByDescending { it.updatedAt }
-        Library(true, null, memories, buckets, drafts, look(records, memories, zone), binned.map(::ui))
+        val hidden = try { KeepsakeRules.hidden(getApplication(), db) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val eligible = hidden?.let { KeepsakeRules.eligible(records, it, zone) }.orEmpty()
+        val ids = eligible.mapTo(hashSetOf()) { it.id }
+        Library(true, null, memories, buckets, drafts, hidden?.let { look(eligible, memories, zone, it) },
+            binned.map(::ui), memories.filter { it.id in ids }, hidden?.memoryIds.orEmpty())
     }
 
     /** What to bring back today. People, days and memories the owner hid stay hidden. */
-    private suspend fun look(records: List<MemoryRecord>, all: List<Mem>, zone: ZoneId): Look? {
-        val hidden = runCatching { KeepsakeRules.hidden(getApplication(), db) }.getOrNull() ?: return null
+    private fun look(open: List<MemoryRecord>, all: List<Mem>, zone: ZoneId,
+                     hidden: com.peterish8.rosit.data.ResurfacingExclusions): Look? {
         val today = LocalDate.now(zone)
-        val open = KeepsakeRules.eligible(records, hidden, zone)
         val byId = all.associateBy { it.id }
         KeepsakeRules.onThisDay(open, today, hidden.days, zone).mapNotNull { byId[it.id] }.maxByOrNull { it.photos.size }?.let {
             val years = ChronoUnit.YEARS.between(it.day, today).toInt()
@@ -171,6 +207,13 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     }
 
     /* ---------- changing things ---------- */
+    fun excludeFromRotation(id: String, exclude: Boolean) = change("Could not change the Home suggestion") {
+        val store = com.peterish8.rosit.data.ResurfacingExclusionStore(getApplication())
+        val current = store.current()
+        store.update(current.copy(memoryIds = if (exclude) current.memoryIds + id else current.memoryIds - id))
+        say(if (exclude) "Skipped in Home suggestions. Still in your library." else "Home preference restored")
+    }
+
     fun say(text: String, action: String? = null, run: (() -> Unit)? = null) { note = Note(text, action, run) }
     fun hush(old: Note) { if (note == old) note = null }
 
@@ -206,6 +249,18 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         say("Now on ${to.format(day("d MMMM yyyy"))}", "Undo") { change("The day was not changed.") { repo.setDay(m.id, before); say("Back where it was") } }
     }
     /** More photos for a memory that is already kept. All of them, or none. */
+    fun movePhoto(memory: Mem, from: Int, to: Int) {
+        val ids = memory.record.assets.filter { it.mimeType.startsWith("image/") }.map { it.id }
+        if (from == to || from !in ids.indices || to !in ids.indices || ids.size != memory.photos.size) return
+        val next = ids.toMutableList().apply { add(to, removeAt(from)) }
+        change("The photos changed. Open this memory again.") {
+            repo.orderPhotos(memory.id, ids, next)
+            say(if (to == 0) "Cover changed" else "Photo moved", "Undo") {
+                change("The photos changed again. Check their order.") { repo.orderPhotos(memory.id, next, ids) }
+            }
+        }
+    }
+
     fun addPhotos(id: String, uris: List<Uri>) { if (uris.isNotEmpty()) change("The photos were not added. The memory is as it was.") {
         val room = MOST_PHOTOS - (repo.memory(id) ?: error("Memory not found")).assets.count { it.mimeType.startsWith("image/") }
         if (room <= 0) { say("One memory holds $MOST_PHOTOS photos"); return@change }
@@ -217,6 +272,30 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             else say((if (fresh.size == 1) "One photo added" else "${fresh.size} photos added") + if (uris.size > room) ". A memory holds $MOST_PHOTOS" else "", "Undo") { change("They are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
         } finally { staged.forEach { media.discardStage(it.stagingId) } }
     } }
+    /** More clips for a memory that is already kept. The ones that work are kept even when another does not. */
+    fun addVideos(id: String, uris: List<Uri>) { if (uris.isNotEmpty()) change("The video was not added. The memory is as it was.") {
+        say(if (uris.size == 1) "Adding your video…" else "Adding your videos…")
+        val staged = ArrayList<StagedMedia>(); var failed: String? = null
+        try {
+            for (uri in uris) try { staged += media.stageVideo(getApplication<Application>().contentResolver, uri) }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { failed = plainProblem(e) }
+            if (staged.isEmpty()) { say(failed ?: "The video was not added."); return@change }
+            val fresh = repo.addMedia(id, staged)
+            val added = when (fresh.size) { 0 -> "Already in this memory"; 1 -> "One video added"; else -> "${fresh.size} videos added" }
+            if (failed != null) say("$added. $failed")
+            else if (fresh.isEmpty()) say(added)
+            else say(added, "Undo") { change("The videos are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
+        } finally { staged.forEach { media.discardStage(it.stagingId) } }
+    } }
+    /** Takes one clip out, keeping a copy aside until Undo is no longer offered. */
+    fun removeVideo(memory: Mem, clip: Clip) = change("The video is still in the memory.") {
+        val asset = memory.record.assets.firstOrNull { it.id == clip.id } ?: return@change
+        val aside = media.stageKept(clip.file, asset.mimeType, asset.sha256)
+        try { repo.removeMedia(memory.id, listOf(clip.id)) } catch (e: Exception) { media.discardStage(aside.stagingId); throw e }
+        say("Video taken out", "Undo") { change("The video could not be put back.") {
+            try { repo.addMedia(memory.id, listOf(aside)); say("Video put back") } finally { media.discardStage(aside.stagingId) }
+        } }
+    }
     private fun putBack(before: Map<String, Set<String>>) = change("That could not be undone.") { repo.setBuckets(before); say("Back where ${if (before.size == 1) "it was" else "they were"}") }
     /** Moves memories to one bucket, or to none. [from] is the bucket they are being looked at in: the other buckets they are in stay as they are. */
     fun move(all: List<Mem>, bucket: BucketEntity?, newName: String?, from: String? = null) = change("Nothing was moved. Try again.") {
@@ -270,7 +349,11 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     suspend fun find(query: String): List<Mem> { val ids = repo.search(query).map { it.id }.toSet(); return library.memories.filter { it.id in ids } }
 }
 
+/** Where shared copies are while they are looked at. Nothing here is backed up or kept. */
+internal fun guestFiles(context: android.content.Context) = File(context.cacheDir, GUEST)
+
 fun letterOf(m: MemoryRecord): String = listOfNotNull(m.body, m.story).filter(String::isNotBlank).joinToString("\n\n").ifBlank { m.transcript.orEmpty() }.trim()
+fun titleOf(title: String?, letter: String, at: ZonedDateTime) = title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }
 fun day(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
 fun part(hour: Int) = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..20 -> "evening"; else -> "night" }
 
@@ -299,6 +382,7 @@ fun whenText(at: ZonedDateTime, today: LocalDate = LocalDate.now()): String {
 }
 
 fun metaText(m: Mem): String {
+    m.guest?.meta?.let { return it }
     val where = when (m.buckets.size) { 0 -> ""; 1 -> " In ${m.buckets[0].name}"; 2 -> " In ${m.buckets[0].name} and ${m.buckets[1].name}"; else -> " In ${m.buckets[0].name} and ${m.buckets.size - 1} more" }
     val who = m.record.people.map { it.name }
     val people = when (who.size) { 0 -> ""; 1 -> "ith ${who[0]}"; else -> "ith ${who.dropLast(1).joinToString(", ")} and ${who.last()}" }

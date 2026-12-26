@@ -26,6 +26,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `Looking.kt` | Home, Look back, buckets, months, and the letter with its photo view |
 | `Making.kt` | Picking photos, camera, talking, reading and keeping |
 | `Retell.kt` | Telling the same words another way: the choice, the preview and the way the words change |
+| `Glass.kt` | The glass a round button opens into, and the sheet that asks one question (`Stage.askFirst`, or `Question` where a dialog would be called) |
 | `LetterPanel.kt` | The three-dot menu of a memory, its calendar and slider, and the P.S. |
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
 | `Flow.kt` | What each button does, and where it goes next |
@@ -38,6 +39,16 @@ Routes are strings such as `home`, `all` (every memory), `days`, `bucketnew`, `b
 Read springs and `tick` inside drawing or layout, not in composition, or every frame composes the whole screen again.
 
 **To add a screen:** add its place in `Stage.place`, a page built from `Kid`s, the page's line in `App.kt`, and an entry that calls `a.go`. A plain list page also goes in `LISTS` in `Stage.kt`. Then add it to `ScreensTest`.
+
+## Everyday workflows
+
+- `Stage.chooseWords` drives the picker and the existing Talk and Write controls. `Flow.plus` carries the selected day or bucket into `CreateModel`. `Flow.keep` waits for a storage receipt before navigation.
+- `CreateModel` keeps up to 30 undo steps for text edits. Undo and redo use the same autosave path as typing. Leaving the draft clears both stacks.
+- `Rooms.MemoryFilters` narrows word and meaning results. `FindSettings.kt` lists public destinations and routes queries back through the existing settings controls.
+- `AppModel` computes the eligible Home rotation alongside the first suggestion. `Stage` only cycles through the eligible set.
+- Video: capture uses the image-and-video picker (`Flow.openGallery`), `Flow.openVideos` adds clips on their own, the letter's Edit menu has Add videos, and search can filter to Videos. `Player.kt` shows one clip over the current screen. `Projector` wraps one `MediaPlayer`, starts paused, holds audio focus only while playing, stops when headphones are pulled or the app leaves the front, and releases the decoder with the picture. It comes and goes on the spring `cl`, over the note bar, so taking a clip out closes it: Undo is on the screen underneath.
+- `LetterPanel` offers existing photo order, voice controls and text export. `MemoryRepository.orderPhotos` validates the old and proposed asset IDs inside one transaction. `Tape` keeps session positions for up to 32 files.
+- `EncryptedBackup.preview` and restore share the archive reader. Preview exits before any preference, database or library write and clears extracted temporary files.
 
 ## Making a memory
 
@@ -57,7 +68,8 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 ## Storage
 
 - Room, version 10: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book.
-- Photos and voice are private files (`data/PrivateMediaStore.kt`).
+- Photos, voice and video are private files (`data/PrivateMediaStore.kt`). A picked video is copied once in pieces, up to 100 MiB, and kept only if it holds a video track this phone can read. It is never transcoded or trimmed. Stills of clips (`posters/`) are made from the clip when missing and are never backed up or shared.
+- Video uses the existing asset tables, so there is no migration. One encrypted backup may now restore up to 8 GiB.
 - Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.
 - `data/PreUpgradeCopy.kt` sets the 1.x database aside once, before 2.x first opens it.
 - Backups are encrypted files (`data/EncryptedBackup.kt`, `BackupArchive.kt`), or rolling copies in a chosen folder (`LibraryFolderBackup.kt`).
@@ -98,9 +110,14 @@ A shared bucket has one private conversation. There is no directory of people: j
 - `backend/convex/chat.ts` holds three tables: `chatMessages` (text, or a pointer to a card), `chatCards` (the small live label of a shared memory) and `chatDetails` (its long words and file list). A card is edited in place, so an edit adds no message.
 - `LiveChat.kt` subscribes to the newest 5 messages and to one small preview for each card on screen. Older messages and a memory's long words are fetched only when asked for. Its socket is closed when the app stops.
 - `ChatSync.kt` keeps unsent messages and shared-memory links in `shared_cache` (no new table). While Rosit is open and unlocked it sends edits of shared memories, and repeats an unanswered send with the same operation ID. Moving a memory to the bin stops sharing it.
-- Each file may be 20 MiB, a memory 32 files. `shareBlock` says so before anything leaves the phone.
+- Only what `Shareable.kt` selects can leave: photos and voice. `data/MediaBytes.kt` reads each file's own tracks, so a video filed as a photo or as sound is left out too, and a file it cannot verify stops the share with a plain message. Video appended to a motion photo is cut off before upload. The same selection drives the counts, limits, fingerprint, cover and upload, so a change to a video alone sends nothing.
+- Each eligible file may be 20 MiB, a memory 32 files. `shareBlock` says so before anything leaves the phone.
 - While a conversation is open `Stage.chatting` sends the shared page's sheet away, and the spring `chat` clears the page over the one sky and sea.
-- Moments are messages with `moment` and `photo` in the same `chatMessages` table. `Moments.kt` turns the camera's picture upright, draws the lines into it and re-encodes it (so no camera data travels), and shows the history one swipe apart. One reaction each. Only the sender removes a photo. A conversation's bucket holds the owner and at most twenty friends.
+- `ChatThread` draws the timeline and `ChatComposer` the reply: a 48 dp attachment button beside one field, with the camera in the trailing place until there are words to send. While typing, the attachment button opens both "Share a memory" and "Take a photo". With large text the field has its own row. Messages say "Sending…", "Waiting to send" or "Sent"; the server has no read receipts, so none are shown.
+- What a chat opens is a page of the stage. `SharedCopy.kt` makes a guest `Mem` from the shared card, puts its files in `cacheDir/guest`, and opens it as `guest/<id>` on the letter page, with the photo travelling from its card (`Stage.welcome`, `Stage.origin`) and back. A guest is never in `Library`, so search, Home, backup, widgets and meaning can not see it, and its three dots offer only `Guest.menu`, listening and what was said. Its files go when the page closes, when it is taken away or refused, and when Rosit locks or leaves the chat; `AppModel.open` clears what a killed process left.
+- While such a page is open the conversation stays composed but is not placed (the `aside` spring in `App.kt`), so its place, connection and draft are kept. `AppModel.unvisit` drops `guest/` and `choose` from a restored route stack.
+- Choosing a memory to share is the search page under the route `choose`, with `Stage.choosing` in place of opening the row. The menus and questions of the shared pages are drawn above them by `OptionsPage` and `AskPage`.
+- Moments are messages with `moment` and `photo` in the same `chatMessages` table. `Moments.kt` turns the camera's picture upright, draws the lines into it and re-encodes it (so no camera data travels), and shows the history as a wall of two columns; a photo opens as a guest too. One reaction each. Only the sender removes a photo. A conversation's bucket holds the owner and at most twenty friends.
 - `MomentWidget.kt` is a second home-screen widget with the newest photo a friend sent in the chat opened last. It refreshes while Rosit is open and every 15 minutes while the Google sign-in is still valid. There is no push messaging, so it is not instant.
 
 Debug builds use the development Convex and media Worker. Release builds get production addresses from the release workflow.
@@ -112,6 +129,6 @@ Debug builds use the development Convex and media Worker. Release builds get pro
 ## Tests
 
 - `ScreensTest.kt` draws the real app with Robolectric, moves time forward itself and saves pictures. Its classes are `LookingScreensTest`, `SharingScreensTest`, `RoomsScreensTest`, `MakingScreensTest`, `MotionScreensTest` and `GuardScreensTest`.
-- `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `ChatTest.kt` and `ChatScreenTest.kt` cover the conversation's rules and draw it over the real stage, with made-up messages; the server rules are in `backend/tests/chat.test.ts`. `FakeKeys.kt` stands in for the phone's key store.
+- `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `ChatTest.kt` and `ChatScreenTest.kt` cover the conversation's rules and draw it over the real stage, with made-up messages, and open, read, stop and lose a shared memory there; the server rules are in `backend/tests/chat.test.ts`. `FakeKeys.kt` stands in for the phone's key store.
 - `backend/tests/` covers membership, uploads, clean-up, the letters Worker and the password.
 - These do not replace a real microphone, camera, sign-in or phone.

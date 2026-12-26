@@ -39,6 +39,16 @@ class TouchScreensTest : Screens() {
     private fun felt() = shadowOf(view()).lastHapticFeedbackPerformed()
 
     /** Dragging moves only the light; the sound goes on from there when the finger lifts. */
+    @Test fun skipAndResume() {
+        open(); go("memory/${ids["sea"]}"); run(2.0)
+        tap("More", 1.0); tap("Listen", 1.0); shot("listen-controls")
+        tap("Ahead 10 sec", .3); assertEquals(.5f, at(), .08f)
+        tap("Back 10 sec", .3); assertTrue(at() < .12f)
+        tap("Ahead 10 sec", .3)
+        go("days"); run(1.0); go("memory/${ids["sea"]}"); run(1.0)
+        tap("Play your voice", .3); assertEquals(.5f, at(), .17f)
+    }
+
     @Test fun dragThroughYourVoice() {
         open(); go("memory/${ids["sea"]}"); run(3.0); shot("voice-0")
         waves.performTouchInput { down(Offset(width * .1f, height / 2f)); repeat(8) { moveBy(Offset(width * .07f, 0f)) } }; run(.1); shot("voice-1")

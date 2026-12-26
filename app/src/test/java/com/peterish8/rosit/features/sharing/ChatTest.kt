@@ -60,11 +60,12 @@ class ChatTest {
     @Test fun whatCannotBeSharedIsSaidBeforeAnythingLeaves() {
         val photo = AssetRecord("photo", "image/jpeg", 1, "a")
         val m = MemoryRecord("memory", "day", "words", 1, 2, 3, false, null, assets = listOf(photo))
-        assertNull(shareBlock(m))
-        assertEquals("file_too_large", shareBlock(m.copy(assets = listOf(photo.copy(byteCount = SharedBackend.MAX_MEDIA_BYTES + 1L)))))
-        assertEquals("too_much", shareBlock(m.copy(assets = (1..33).map { photo.copy(id = "$it", sha256 = "$it") })))
-        assertNull("The same file twice is sent once", shareBlock(m.copy(assets = List(40) { photo })))
-        assertEquals("too_much", shareBlock(m.copy(body = "a".repeat(180_001))))
+        fun blocked(memory: MemoryRecord) = shareBlock(memory, memory.shareable { Inside.Photo })
+        assertNull(blocked(m))
+        assertEquals("file_too_large", blocked(m.copy(assets = listOf(photo.copy(byteCount = SharedBackend.MAX_MEDIA_BYTES + 1L)))))
+        assertEquals("too_much", blocked(m.copy(assets = (1..33).map { photo.copy(id = "$it", sha256 = "$it") })))
+        assertNull("The same file twice is sent once", blocked(m.copy(assets = List(40) { photo })))
+        assertEquals("too_much", blocked(m.copy(body = "a".repeat(180_001))))
     }
 
     @Test fun pickerHasAnExplicitFallback() {
