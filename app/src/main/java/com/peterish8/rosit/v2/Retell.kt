@@ -138,8 +138,8 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
 
 /** The ways to tell it, in one row. */
 @Composable fun Styles(r: Retell, modifier: Modifier = Modifier, pick: (Int) -> Unit) = Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-    NAMES.forEachIndexed { i, name -> Chip(name, r.style == i, ink = NIGHT_INK, height = 48.dp, side = 12.dp) { pick(i) } }
-    if (r.mine && !r.open) Chip("As it was", r.style == MINE, ink = NIGHT_INK, height = 48.dp, side = 12.dp) { pick(MINE) }
+    NAMES.forEachIndexed { i, name -> Chip(name, r.style == i, ink = NIGHT_INK, side = 12.dp) { pick(i) } }
+    if (r.mine && !r.open) Chip("As it was", r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
 }
 
 /** Beside the voice: three dots. The voice slides away to the left and the ways to tell it come in from the right. */

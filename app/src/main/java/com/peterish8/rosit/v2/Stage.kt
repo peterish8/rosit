@@ -303,7 +303,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         names.forEach { n -> NAME.forEach { m.forget(it + n.key) } }; names.clear()
         kids.values.forEach { m.set(it.u, 0f); it.shown = false }; leaving.clear()
         roll = emptyList(); chosen = emptyList(); s = ""; dawn = false; pin = 0; glideTo = null; chatting = false
-        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl", "chat").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
+        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl", "chat", "cl").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
     }
 
     /** Only what is near the screen of a long list is held. */
@@ -492,6 +492,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         m.to("dusk", l.dusk, slow); m.to("night", l.night, slow); m.to("dawn", l.dawn, slow); m.to("noon", l.noon, slow); m.to("day", q.day, slow); m.to("gold", q.gold, slow)
         m.to("glow", l.glow, slow); m.to("after", l.after, slow); m.to("scrim", q.scrim, 8f)
         m.to("lowt", if (s == "lock" || s == "privacy") 1f else if (set || s == "shared" && chatting) .62f else 0f, 4f); m.to("chat", if (s == "shared" && chatting) 1f else 0f, 6f); m.to("mr", if (s == "ring") 1f else 0f, 6f)
+        m.to("cl", if (showing != null) 1f else 0f, if (showing != null) 9f else 24f)
         m.to("face", if (s == "ring" || s == "call") 1f else 0f, 8f); m.to("cut", if (s == "call") 1f else 0f, 8f)
         val sharing = s == "share"; val plan = if (sharing) card() else null
         m.to("csky", if (plan?.sky == 1) 1f else 0f, 8f); m.to("cnight", if (plan?.sky == 2) 1f else 0f, 8f)

@@ -1,5 +1,12 @@
 # Lessons
 
+## 2026-12-26: a pass over video and chat
+
+- A message added below the first row of a reversed list stays out of sight: the list holds on to the row it was showing. Ask with `requestScrollToItem` when the rows change, before they are laid out; a scroll started beside the change still sees the old rows.
+- A button that fades with the words over it was still there to be pressed (again). Take it away with what it belongs to.
+- Undo has to be on top of, or outside, the thing that offered it. The video viewer covered its own Undo.
+- A screen drawn at the phone's own text size does not get the limits of `T`: they work only inside the stage.
+
 ## 2026-12-26 — Returning to a draft
 
 - Read capture context from the navigation stack when starting a memory. The animated stage can still describe the previous screen. Check the bucket before typing, after reopening, and after Keep.

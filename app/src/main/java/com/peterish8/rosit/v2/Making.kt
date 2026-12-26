@@ -78,7 +78,7 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
     Kid(st, "p-grid", 1, Modifier.at(0f, 128f).box(390f, st.h + st.foot - 128), on = on) {
         val glass = Color.White.copy(alpha = .16f); val ask = !f.sees && !f.canSee()
         Box(Modifier.fillMaxSize().verticalScroll(st.scroll("pick"))) {
-            Box(Modifier.width(390.dp).height((18f + 146 * ((st.roll.size + 2 + 2 + (if (ask) 1 else 0)) / 3) + 130).dp)) {
+            Box(Modifier.width(390.dp).height((18f + 146 * ((st.roll.size + 2 + 2 + (if (ask) 1 else 0)) / 3) + if (f.c.state.videos.isEmpty()) 130 else 190).dp)) {
                 Tap("Take an instant", { f.camera() }, Modifier.at(24f, 18f).box(110f, 138f), RoundedCornerShape(22.dp), glass) { Glyph(Icon.Camera, 32f) }
                 Tap(null, { f.openGallery() }, Modifier.at(140f, 18f).box(110f, 138f), RoundedCornerShape(22.dp), glass) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Glyph(Icon.Photo, 32f); T("From your\nphone", 15f, 19f, align = TextAlign.Center, most = 1.15f) } }
                 st.roll.forEachIndexed { i, shot ->
@@ -94,14 +94,16 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
     Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) { T("Pick the moment", 35f, 44f, track = -.025f, lines = 1, most = 1f) }
     val dated = held(st.s == "pick", f.c.state.takeIf { it.dated }?.draft?.eventDate)
     Kid(st, "p-day", 1, Modifier.at(24f, 98f), on = { on(it) && it.c.state.dated }) { if (dated != null) T("For ${java.time.Instant.ofEpochMilli(dated).atZone(java.time.ZoneId.systemDefault()).format(day("EEEE d MMMM"))}", 18f, 26f, color = SOFT, lines = 1, most = 1.15f) }
-    Kid(st, "p-clips", 2, Modifier.at(24f, 700f + st.dy), on = { on(it) && !it.c.state.call && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0 && it.chosen.isEmpty()) }) { Clips(f, Color(4, 9, 34, 224)) }
+    Kid(st, "p-clips", 2, Modifier.at(24f, 684f + st.dy), on = { on(it) && !it.c.state.call && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0 && it.chosen.isEmpty()) }) { Clips(f, Color(4, 9, 34, 224)) }
 
 }
 
+/** The number stays as it was while the button that says it leaves. */
+@Composable private fun clipCount(c: Create) = held(c.videos.isNotEmpty() || c.adding > 0, c.videos.size)
 /** The clips of the memory being made: how many there are, and the way into them. */
 @Composable private fun Clips(f: Flow, fill: Color = Color.White.copy(alpha = .16f)) {
-    val n = f.c.state.videos.size
-    Pill(if (n == 0) "Adding your video…" else if (n == 1) "Watch 1 video" else "Watch $n videos", fill = fill, enabled = n > 0) { f.watch(null) }
+    val n = clipCount(f.c.state)
+    Pill(if (n == 0) "Adding…" else if (n == 1) "Watch 1 video" else "Watch $n videos", fill = fill, enabled = n > 0) { f.watch(null) }
 }
 
 /* ---------- the camera ---------- */
@@ -207,7 +209,7 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
         Pill(when { clips == 0 -> if (st.chosen.size == 1) "Keep just the photo" else "Keep just the photos"; st.chosen.isNotEmpty() -> "Keep just these"; clips == 1 -> "Keep just the video"; else -> "Keep just the videos" },
             Modifier.align(Alignment.Center), enabled = !c.state.saving && c.state.adding == 0) { f.keep() }
     }
-    Kid(st, "t-clips", 3, Modifier.at(24f, 450f).width(342.dp), on = { it.s == "how" && it.c.state.videos.isNotEmpty() }) { Box(Modifier.align(Alignment.Center)) { Clips(f) } }
+    Kid(st, "t-clips", 3, Modifier.at(24f, 450f).width(342.dp), on = { it.s == "how" && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0) }) { Box(Modifier.align(Alignment.Center)) { Clips(f) } }
     Kid(st, "t-how", 2, Modifier.at(28f, 318f).width(334.dp), on = { it.s == "how" }) { T("Talk or write?", 27f, 36f, Modifier.fillMaxWidth(), track = -.02f, align = TextAlign.Center, most = 1.2f) }
     Kid(st, "t-type", 3, on = on) { Round(Icon.Pen, "Write it instead", 16f) { f.type() } }
     Kid(st, "t-stop", 1, Modifier.at(28f, if (c.state.call) 500f + .6f * st.dy else 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
@@ -260,9 +262,10 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         }
         // With photos the clips sit on their corner; without, they have a card of their own beside "Add a photo".
         Kid(st, "r-clips", 3, on = { on(it) && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0) }) {
-            if (s.photos.isEmpty() && st.chosen.isEmpty()) Tap(if (s.videos.size == 1) "1 video. Watch or remove it" else "${s.videos.size} videos. Watch or remove them", { f.watch(null) },
+            val n = clipCount(s)
+            if (s.photos.isEmpty() && st.chosen.isEmpty()) Tap(if (n == 0) "Adding…" else if (n == 1) "1 video. Watch or remove it" else "$n videos. Watch or remove them", { f.watch(null) },
                 Modifier.at(178f, 128f).box(124f, 154f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f), enabled = s.videos.isNotEmpty()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Play, 28f); T(if (s.videos.isEmpty()) "Adding…" else if (s.videos.size == 1) "1 video" else "${s.videos.size} videos", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Play, 28f); T(if (n == 0) "Adding…" else if (n == 1) "1 video" else "$n videos", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
             else Box(Modifier.at(46f, 232f)) { Clips(f, Color(7, 10, 30, 210)) }
         }
     }
@@ -318,7 +321,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         st.m.later(if (calm) 0.0 else .28) { if (st.s == "file") a.back() } }
     Kid(st, "f-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
     Kid(st, "f-how", 1, Modifier.at(36f, 334f), on = { on(it) && moving != null }) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip("Move to", !st.also, ink = NIGHT_INK, height = 48.dp) { st.also = false }; Chip("Also keep in", st.also, ink = NIGHT_INK, height = 48.dp) { st.also = true } } }
+        Chip("Move to", !st.also, ink = NIGHT_INK) { st.also = false }; Chip("Also keep in", st.also, ink = NIGHT_INK) { st.also = true } } }
     Kid(st, "f-title", 1, Modifier.at(36f, 362f).width(318.dp), on = { on(it) && moving == null }) { T("Which bucket?", 18f, 26f, color = NIGHT_META, most = 1.3f) }
     if (moving != null) Kid(st, "f-which", 1, Modifier.at(36f, 238f).width(318.dp), on = on) { T(if (all.size > 1) "${number(all.size).replaceFirstChar(Char::uppercase)} memories" else moving.title, 33f, 42f, track = -.02f, lines = 2, most = 1.1f) }
     Kid(st, "f-list", 2, Modifier.at(36f, 398f).box(318f, (if (st.also) 334f else 412f) + st.dy), on = on) {

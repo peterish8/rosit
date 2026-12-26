@@ -250,7 +250,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                     sessionRevision++
                 } }, enabled = !busy)
             }
-            if (initialLoading) item { Text("Loading shared content...") }
+            if (initialLoading) item { Text("Loading shared content…") }
             if (offlineCopy) item { Text("Showing up to 30 saved items. Membership and shared content may have changed since this offline copy was saved.") }
             if (bucketId == null) {
                 // Off until wanted. The switch lives in here, so nothing outside speaks of it.

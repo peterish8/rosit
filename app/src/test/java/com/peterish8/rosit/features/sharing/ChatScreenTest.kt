@@ -86,6 +86,18 @@ class ChatScreenTest : Screens() {
         pane = "lake"; run(.15); shot("chat-going-in"); run(1.0); shot("chat-inside")
     }
 
+    @Test fun aNewMessageComesIntoViewOnlyForSomeoneAtTheLatest() {
+        rows = (30 downTo 1).map { line(it, it % 2 == 0, "Line $it") }
+        talking(18.1f)
+        rows = listOf(line(31, false, "Just now")) + rows; run(1.0)
+        rule.onNodeWithText("Just now").assertIsDisplayed()
+        rule.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }; run(1.5)
+        rows = listOf(line(32, false, "Later still")) + rows; run(1.0)
+        shot("chat-further-up")
+        rule.onNodeWithContentDescription("1 new. Go to the latest message").performClick(); run(2.0)
+        rule.onNodeWithText("Later still").assertIsDisplayed()
+    }
+
     @Test fun aloneInAChatOffersAnInvitation() {
         var asked = false; var opened = false
         hardwarePictures = false
@@ -196,6 +208,7 @@ class ChatScreenTest : Screens() {
         rule.onNodeWithText("React").performClick()
         // The choices open a frame or more later, so wait for them and not for a length of time.
         wait { rule.onAllNodesWithText("🔥").fetchSemanticsNodes().isNotEmpty() }
+        run(.5)
         rule.onNodeWithText("🔥").performClick()
         assertEquals("🔥", reacted)
     }

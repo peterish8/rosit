@@ -145,7 +145,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** What came back from the phone's picker: photos join the choice, clips go straight into the draft. */
     fun chosen(uris: List<Uri>) {
         val (clips, photos) = uris.partition { context.contentResolver.getType(it)?.startsWith("video/") == true }
-        if (clips.isNotEmpty()) { c.addVideos(clips); st.feel(Touch.Land) }
+        if (clips.isNotEmpty()) c.addVideos(clips)
         picked(photos)
     }
     fun picked(uris: List<Uri>) {

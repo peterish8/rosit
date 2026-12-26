@@ -140,10 +140,10 @@ fun Modifier.box(w: Float, h: Float) = size(w.dp, h.dp)
     Tap(label, onClick, modifier.at(x, y).box(48f, 48f), fill = fill, enabled = enabled) { Glyph(icon) }
 
 /** A rounded choice: white when it is the one. */
-@Composable fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, off: Color = Color.White.copy(alpha = .12f), ink: Color = WHITE_INK, height: Dp = 44.dp, side: Dp = 18.dp, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+@Composable fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, off: Color = Color.White.copy(alpha = .12f), ink: Color = WHITE_INK, side: Dp = 18.dp, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val fill by animateColorAsState(if (on) Color.White else off, tween(ms(250)), label = "chip")
     val color by animateColorAsState(if (on) ink else Color.White, tween(ms(250)), label = "chip ink")
-    Tap(null, onClick, modifier.heightIn(min = height), RoundedCornerShape(28.dp), fill, chosen = on) {
+    Tap(null, onClick, modifier.heightIn(min = 48.dp), RoundedCornerShape(28.dp), fill, chosen = on) {
         Row(Modifier.padding(horizontal = side), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) { icon?.invoke(); T(text, 16f, 22f, color = color, lines = 1) }
     }
 }

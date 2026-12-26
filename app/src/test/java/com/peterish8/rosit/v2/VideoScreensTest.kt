@@ -1,6 +1,7 @@
 package com.peterish8.rosit.v2
 
 import android.net.Uri
+import androidx.compose.ui.test.hasContentDescription
 import com.peterish8.rosit.data.MemoryDraft
 import com.peterish8.rosit.data.PrivateMediaStore
 import com.peterish8.rosit.data.RositData
@@ -36,6 +37,18 @@ class VideoScreensTest : Screens() {
         assertEquals(id, st.showing?.source)
         tapReady("Close video"); run(.5)
         assertNull(st.showing); assertEquals("letter", st.s)
+    }
+
+    @Test fun theViewerRisesInAndCanTurnRoundHalfway() {
+        open()
+        val id = keep("Coming and going", true)
+        wait { st.mem(id)?.videos?.size == 1 }
+        go("memory/$id"); wait { st.s == "letter" }; run(1.5)
+        tapReady("Watch the video, 0:00")
+        assertTrue("Still on its way in: ${st.m["cl"]}", st.m["cl"] > 0f && st.m["cl"] < 1f)
+        tapReady("Close video"); run(1.0)
+        assertEquals(0f, st.m["cl"], 0f)
+        assertTrue(rule.onAllNodes(hasContentDescription("Close video")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun aClipCanBeTakenOutAndPutBack() {

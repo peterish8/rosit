@@ -148,7 +148,7 @@ private const val PILL = "photo"
             else Box(Modifier.weight(1f)) { Tap("Lately. See all memories", { a.go("all") }, Modifier.height(48.dp), RoundedCornerShape(16.dp)) { Row(Modifier.padding(end = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { T("Lately", 18f, 24f, most = 1.2f); Glyph(Icon.Down, 20f, META) } } }
             lib.drafts.maxByOrNull { it.updatedAt }?.let { latest ->
                 val label = when (latest.job?.state) {
-                    LetterJobs.WORKING -> "Writing..."
+                    LetterJobs.WORKING -> "Writing…"
                     LetterJobs.READY -> "Read draft"
                     LetterJobs.FAILED -> "Review"
                     else -> "Continue"
@@ -320,7 +320,7 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
             T(if (all.isEmpty()) "Nothing in here yet" else "${number(all.size).replaceFirstChar(Char::uppercase)} ${if (all.size == 1) "memory" else "memories"}, the last ${all[0].at.format(day("'in' MMMM"))}", 32f, 39f, Modifier.at(24f, 151f).width(342.dp), color = DIM, track = -.025f, lines = 2, most = 1f)
             fun flip(m: Mem) { st.selecting = true; st.select = if (m.id in st.select) st.select - m.id else st.select + m.id }
             all.forEachIndexed { j, m -> val p = st.tile(j); val on = m.id in st.select
-                Tap("${m.title}, ${whenText(m.at)}", { if (st.selecting) flip(m) else a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(28.dp), chosen = if (st.selecting) on else null, hold = { flip(m) }, holdLabel = "Choose several") {
+                Tap("${m.title}, ${whenText(m.at)}" + if (m.videos.isNotEmpty()) ", with video" else "", { if (st.selecting) flip(m) else a.go("memory/${m.id}") }, Modifier.at(p[0], p[1]).box(p[2], p[3]), RoundedCornerShape(28.dp), chosen = if (st.selecting) on else null, hold = { flip(m) }, holdLabel = "Choose several") {
                     if (st.selecting) Box(Modifier.align(Alignment.TopEnd).padding(14.dp).size(30.dp).then(if (on) Modifier.background(Color.White, CircleShape) else Modifier.background(Color(30, 20, 40, 120), CircleShape).border(2.dp, Color.White, CircleShape)), Alignment.Center) { if (on) Glyph(Icon.Check, 20f, WHITE_INK) }
                     if (m.videos.isNotEmpty()) VideoBadge(Modifier.align(Alignment.TopStart))
                     Name(m.title) } }
@@ -483,8 +483,9 @@ internal val GLASS = Color(30, 20, 40, 87)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(Icon.Play, 16f); T(if (clips.size == 1) clipTime(clips[0].millis) else "${clips.size} videos", 15f, 20f, lines = 1, most = 1.15f, tabular = true) } }
     }
-    Kid(st, "l-play", 2, Modifier.at(159f, 199f), true, on = { on(it) && it.open?.let { e -> e.photos.isEmpty() && e.videos.isNotEmpty() } == true }) {
-        Tap("Play video", { f.watch(mem?.id) }, Modifier.size(72.dp).graphicsLayer { m.tick; m.beat; alpha = max(0f, 1 - m["sc"] * 4) }, fill = Color(7, 10, 30, 170)) { Glyph(Icon.Play, 30f) }
+    // In the middle of what is seen of the picture, and gone with it: a clear button would still take the touch of the words.
+    Kid(st, "l-play", 2, Modifier.at(159f, 215f + st.ly / 2), true, on = { on(it) && it.open?.let { e -> e.photos.isEmpty() && e.face.isNotEmpty() } == true }) {
+        if (m.seen { m["sc"] < .25f }) Tap("Play video", { f.watch(mem?.id) }, Modifier.size(72.dp).graphicsLayer { m.tick; m.beat; alpha = max(0f, 1 - m["sc"] * 4) }, fill = Color(7, 10, 30, 170)) { Glyph(Icon.Play, 30f) }
     }
     LetterPanel(f, today, tape)
 }

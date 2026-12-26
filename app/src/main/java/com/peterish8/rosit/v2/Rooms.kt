@@ -428,7 +428,7 @@ internal data class MemoryFilters(
     } }
     Sheet(st, "drafts", "Drafts", back = { a.back() }) { top -> Rows("drafts", lib.drafts.size, top, "Whatever you leave unfinished waits here.") { i -> val d = lib.drafts[i]
         val title = d.draft.title ?: d.draft.story?.lineSequence()?.firstOrNull() ?: d.draft.transcript?.let(::plainTitle)?.ifBlank { null } ?: "Not named yet"
-        val state = when (d.job?.state) { LetterJobs.WORKING -> "Writing your letter..."
+        val state = when (d.job?.state) { LetterJobs.WORKING -> "Writing your letter…"
             LetterJobs.READY -> "Ready to read"
             LetterJobs.FAILED -> "Writing stopped. Open to review."
             else -> whenText(java.time.Instant.ofEpochMilli(d.updatedAt).atZone(java.time.ZoneId.systemDefault())) }
@@ -595,7 +595,7 @@ internal data class MemoryFilters(
     fun transfer(uri: android.net.Uri?, restore: Boolean, preview: Boolean = false) {
         if (uri == null || busy.isNotEmpty()) return
         checked = null
-        busy = if (preview) "Checking the backup..." else if (restore) "Bringing your memories back…" else "Packing your memories…"; val key = password.toCharArray(); password = ""
+        busy = if (preview) "Checking the backup…" else if (restore) "Bringing your memories back…" else "Packing your memories…"; val key = password.toCharArray(); password = ""
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {

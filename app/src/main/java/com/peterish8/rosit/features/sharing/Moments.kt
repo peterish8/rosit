@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import com.peterish8.rosit.v2.EASE
+import com.peterish8.rosit.v2.Write
 import com.peterish8.rosit.v2.ms
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -15,6 +16,7 @@ import android.graphics.Paint
 import android.media.ExifInterface
 import androidx.compose.foundation.Canvas as Draw
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -113,10 +115,11 @@ internal fun NewMoment(file: File, sending: Boolean, issue: String?, close: () -
             Surface(Modifier.fillMaxWidth().padding(vertical = 8.dp), RoundedCornerShape(28.dp), FROST, Color.White) {
                 Column(Modifier.padding(10.dp)) {
                     if (issue != null) Text(issue, Modifier.padding(6.dp))
-                    OutlinedTextField(caption, { if (it.length <= 120) caption = it }, Modifier.fillMaxWidth(),
-                        placeholder = { Text("Add a few words") }, enabled = !sending, shape = RoundedCornerShape(22.dp))
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        RositTextButton("Undo drawing", { lines.removeLastOrNull() }, enabled = !sending && lines.isNotEmpty())
+                    Write(caption, { if (it.length <= 120) caption = it }, "Add a few words", Modifier.fillMaxWidth().background(Color.White.copy(alpha = .1f), RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
+                        18f, 26f, enabled = !sending)
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Send is measured first, so large text wraps this one and never the white button.
+                        Box(Modifier.weight(1f)) { RositTextButton("Undo drawing", { lines.removeLastOrNull() }, enabled = !sending && lines.isNotEmpty()) }
                         val scope = rememberCoroutineScope()
                         RositPrimaryButton(if (sending) "Sending…" else "Send", {
                             val drawn = lines.toList()
@@ -176,10 +179,10 @@ internal fun Moment(message: JSONObject, service: SharedService, media: SessionM
             colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("React") }
         if (message.getBoolean("mine")) TextButton({ confirm = true }, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text("Remove") }
     }
-    if (open) @OptIn(ExperimentalLayoutApi::class) FlowRow {
+    Appear(open) { @OptIn(ExperimentalLayoutApi::class) FlowRow {
         REACTIONS.forEach { emoji -> TextButton({ open = false; react(emoji) }, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
             contentPadding = PaddingValues(0.dp)) { Text(emoji) } }
-    }
+    } }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Remove this photo?") },
         text = { Text("It closes for everyone in this chat.") },
         confirmButton = { RositTextButton("Remove", { confirm = false; remove() }) },

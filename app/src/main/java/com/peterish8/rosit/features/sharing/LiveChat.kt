@@ -25,8 +25,10 @@ import androidx.compose.ui.unit.IntOffset
 import com.peterish8.rosit.v2.EASE
 import com.peterish8.rosit.v2.Glyph as Drawn
 import com.peterish8.rosit.v2.LocalCalm
+import com.peterish8.rosit.v2.LocalLive
 import com.peterish8.rosit.v2.Tap
 import com.peterish8.rosit.v2.NIGHT_INK
+import com.peterish8.rosit.v2.held
 import com.peterish8.rosit.v2.ms
 import dev.convex.android.ConvexError
 import dev.convex.android.MobileConvexClient
@@ -135,7 +137,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val calm = androidx.compose.runtime.rememberUpdatedState(LocalCalm.current)
+    val calm = LocalCalm.current
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val path = shot ?: return@rememberLauncherForActivityResult
         shot = null
@@ -184,12 +186,8 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                 val missing = if (first > last + 1) page(first, last) else emptyList()
                 val batch = head + missing
                 val contiguous = (batch.lastOrNull()?.getLong("seq") ?: 1L) <= last + 1
-                // Only someone already reading the newest words is moved; anyone further back keeps their place.
-                val follow = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 200
-                val arrived = rows.isNotEmpty()
                 rows = if (contiguous && head.isNotEmpty()) cached.mergeChat(batch) else batch
                 ready = true
-                if (follow && rows.isNotEmpty()) { if (arrived && !calm.value) list.animateScrollToItem(0) else list.scrollToItem(0) }
                 val data = JSONArray(rows.take(30)).toString()
                 if (sync.dao.get(uid, cacheKey)?.payload != data)
                     sync.dao.put(SharedCacheEntity(uid, cacheKey, data, System.currentTimeMillis()))
@@ -252,7 +250,8 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     val pane = if (taken != null) TAKEN else if (picking) PICK else selected ?: if (history) HISTORY else THREAD
     ChatPanes(pane) { shown ->
         when (shown) {
-            TAKEN -> taken?.let { path ->
+            // The photo stays in its place while its page leaves.
+            TAKEN -> held(taken != null, taken)?.let { path ->
                 NewMoment(File(path), loading, sendIssue, { drop() }) { bytes, caption ->
                     // ponytail: not queued like messages; the page stays with Retry until the server has it.
                     if (!loading) { loading = true; sendIssue = null; scope.launch {
@@ -282,12 +281,12 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                 } },
                 actions = actions, invite = invite,
                 change = { draft = it }, pick = { picking = true },
-                send = { val words = draft; run { sync.send(bucket, words); draft = draft.removePrefix(words); list.scrollToItem(0) } },
+                send = { val words = draft; if (words.isNotBlank()) run { sync.send(bucket, words); draft = draft.removePrefix(words); scope.launch { list.toLatest(calm) } } },
                 earlier = { run { rows = rows.mergeChat(page(rows.last().getLong("seq"))) } },
                 snap = { snap() }, history = { history = true }, moment = moment,
                 sky = sky, setSky = { sky = it; skies.edit().putInt(bucket, it).apply() },
             ) { card ->
-                if (live == null) Text("A shared memory. It opens when connected.")
+                if (live == null) Text("A shared memory. It opens when connected.", Modifier.padding(16.dp, 10.dp))
                 else LiveMemory(live, bucket, card, service, media, false, { selected = card }) {}
             }
             else -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -323,7 +322,28 @@ internal fun ChatPanes(pane: String, content: @Composable (String) -> Unit) {
         val deeper = targetState != THREAD
         (fadeIn(tween(fade)) + slideInVertically(tween(move, easing = EASE)) { if (deeper) it / 6 else -it / 12 })
             .togetherWith(fadeOut(tween(fade)) + slideOutVertically(tween(move, easing = EASE)) { if (deeper) -it / 12 else it / 6 })
-    }) { content(it) }
+    }) { CompositionLocalProvider(LocalLive provides (it == pane)) { content(it) } }
+}
+
+/** Down to the newest words, in one movement or at once. */
+private suspend fun LazyListState.toLatest(calm: Boolean) = if (calm) scrollToItem(0) else animateScrollToItem(0)
+
+/** Something between the lines of a conversation makes its own room as it comes, and gives it back as it goes. */
+@Composable
+internal fun Appear(on: Boolean, content: @Composable () -> Unit) = AnimatedVisibility(on,
+    enter = fadeIn(tween(ms(260))) + expandVertically(tween(ms(260), easing = EASE)),
+    exit = fadeOut(tween(ms(120))) + shrinkVertically(tween(ms(200), easing = EASE))) { content() }
+
+/** A new message comes up from the side of whoever said it. One that was already there simply stands. */
+@Composable
+private fun Modifier.arrives(new: Boolean, mine: Boolean): Modifier {
+    val calm = LocalCalm.current; val time = ms(280)
+    val u = remember { Animatable(if (new && !calm) 0f else 1f) }
+    LaunchedEffect(u) { if (u.value < 1f) u.animateTo(1f, tween(time, easing = EASE)) }
+    return graphicsLayer {
+        val left = 1 - u.value
+        alpha = u.value; translationY = left * 18.dp.toPx(); translationX = left * (if (mine) 14 else -14).dp.toPx()
+    }
 }
 
 /** The conversation itself, drawn from what it is given. */
@@ -342,56 +362,65 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
     // Rows already there when the conversation opened are history, and arrive without ceremony.
     var floor by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(ready) { if (ready && floor == null) floor = newest }
-    val played = remember { HashSet<Long>() }
+    val played = remember { HashSet<Any>() }
     // A message that waited here already made its entrance; its sent form only changes its words.
     val queued = remember { HashSet<String>() }.apply { waiting.forEach { add(it.first) } }
     val atLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 80 } }
-    var seen by remember { mutableLongStateOf(0L) }
+    // Coming back to a place further up, what was there before is not news.
+    var seen by remember { mutableLongStateOf(newest) }
     LaunchedEffect(atLatest, newest) { if (atLatest) seen = newest }
     val unread = if (atLatest) 0 else rows.count { it.getLong("seq") > seen && !it.getBoolean("mine") }
+    // Only someone already reading the newest words follows; anyone further back keeps their place. Asked for before
+    // the new row is laid out, because the list would otherwise hold on to the old one and leave the new one below the edge.
+    val top = Triple(syncing, waiting.firstOrNull()?.first, newest)
+    val shownTop = remember { arrayOf(top) }
+    SideEffect { if (shownTop[0] != top) { shownTop[0] = top; if (atLatest) list.requestScrollToItem(0) } }
     val lastMine = if (waiting.isEmpty()) rows.indexOfFirst { it.getBoolean("mine") } else -1
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         RositHeader(name, RositTint.Buckets, Glyph.Chat, back) {
             RositIconButton(Glyph.Photo, "Moments", history)
             ChatMenu(sky, setSky, actions)
         }
-        if (issue != null) ChatNote {
-            Text(issue)
-            Row {
-                RositTextButton("Retry", retry)
-                RositTextButton("Sign in again", signIn)
+        val note = issue ?: if (connecting) "Connecting…" else null
+        Appear(note != null) {
+            val said = held(note != null, note).orEmpty(); val stuck = held(note != null, issue != null)
+            ChatNote {
+                Text(said)
+                if (stuck) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    RositTextButton("Retry", retry)
+                    RositTextButton("Sign in again", signIn)
+                }
             }
-        } else if (connecting) ChatNote { Text("Connecting…") }
-        if (invite != null && rows.all { it.getBoolean("mine") }) ChatNote {
-            Text("Only you are here so far.")
-            RositTextButton("Invite someone", invite)
         }
+        Appear(invite != null && rows.all { it.getBoolean("mine") }) { ChatNote {
+            Text("Only you are here so far.")
+            RositTextButton("Invite someone", { invite?.invoke() })
+        } }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom), contentPadding = PaddingValues(vertical = 12.dp)) {
                 if (syncing) item("syncing") { ChatNote { Text("Memory update waiting to sync") } }
-                items(waiting, key = { it.first }) { (_, text) ->
-                    Box(Modifier.animateItem(appear, place, leave)) {
-                        ChatBubble(true) { Text(text); Text(if (ready && issue == null) "Sending…" else "Waiting to send", style = MaterialTheme.typography.labelSmall) }
+                itemsIndexed(waiting, key = { _, it -> it.first }) { i, (op, text) ->
+                    val starts = i == waiting.lastIndex && rows.firstOrNull()?.getBoolean("mine") != true
+                    val new = floor != null && op !in played
+                    LaunchedEffect(op) { played += op }
+                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp).arrives(new, true)) {
+                        ChatBubble(true, i == 0, head = starts) { Text(text); Text(if (ready && issue == null) "Sending…" else "Waiting to send", style = MaterialTheme.typography.labelSmall) }
                     }
                 }
                 if (ready && rows.isEmpty() && waiting.isEmpty()) item("empty") { ChatNote { Text("Send a few words or tap + to share a memory.") } }
-                itemsIndexed(rows, key = { _, it -> it.getLong("seq") }) { i, message ->
+                // What was waiting keeps its key when it is sent, so it stays where it is and only its words change.
+                itemsIndexed(rows, key = { _, it -> it.optString("op").takeIf { op -> op in queued } ?: it.getLong("seq") }) { i, message ->
                     val mine = message.getBoolean("mine")
                     val seq = message.getLong("seq")
                     // Newest first: the one above is the next row, the one below the row before.
                     val starts = rows.getOrNull(i + 1)?.getBoolean("mine") != mine
-                    val ends = rows.getOrNull(i - 1)?.getBoolean("mine") != mine
+                    val ends = (if (i == 0 && waiting.isNotEmpty()) true else rows.getOrNull(i - 1)?.getBoolean("mine")) != mine
                     val picture = message.optBoolean("moment") || !message.has("text")
                     val since = floor
-                    val arrive = remember(seq) { Animatable(if (since != null && seq > since && seq !in played && message.optString("op") !in queued) 0f else 1f) }
-                    val time = ms(280)
-                    LaunchedEffect(seq) { played += seq; arrive.animateTo(1f, tween(time, easing = EASE)) }
-                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp).graphicsLayer {
-                        // A new message comes up from the side of whoever said it.
-                        val u = arrive.value
-                        alpha = u; translationY = (1 - u) * 18.dp.toPx(); translationX = (1 - u) * (if (mine) 14 else -14).dp.toPx()
-                    }) {
+                    val new = since != null && seq > since && seq !in played && message.optString("op") !in queued
+                    LaunchedEffect(seq) { played += seq }
+                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp).arrives(new, mine)) {
                         ChatBubble(mine, ends, picture, head = starts) {
                             if (message.optBoolean("moment")) moment(message)
                             else if (message.has("text")) Text(message.getString("text")) else card(message.getString("card"))
@@ -407,10 +436,11 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
             androidx.compose.animation.AnimatedVisibility(!atLatest, Modifier.align(Alignment.BottomEnd).padding(bottom = 8.dp),
                 enter = fadeIn(tween(ms(200))) + slideInVertically(tween(ms(260), easing = EASE)) { it / 2 },
                 exit = fadeOut(tween(ms(140)))) {
-                Tap("Go to the latest message", { scope.launch { if (calm) list.scrollToItem(0) else list.animateScrollToItem(0) } },
+                val n = held(!atLatest, unread)
+                Tap(if (n == 0) "Go to the latest message" else "$n new. Go to the latest message", { scope.launch { list.toLatest(calm) } },
                     Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp), FROST) {
                     Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                        Text(if (unread == 0) "Latest" else "$unread new", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        Text(if (n == 0) "Latest" else "$n new", color = Color.White, style = MaterialTheme.typography.labelLarge)
                         Drawn(Glyph.Down, 18f)
                     }
                 }
@@ -484,8 +514,8 @@ internal fun ChatComposer(draft: String, ready: Boolean, loading: Boolean, chang
         AnimatedContent(typing, Modifier.size(48.dp), label = "send", transitionSpec = {
             (fadeIn(tween(move)) + scaleIn(tween(move, easing = EASE), .7f)) togetherWith (fadeOut(tween(move / 2)) + scaleOut(tween(move), .7f))
         }) { words ->
-            if (words) Tap("Send", send, Modifier.size(48.dp), CircleShape, Color.White, enabled = !loading) { Drawn(Glyph.Send, 22f, NIGHT_INK) }
-            else RositIconButton(Glyph.Camera, "Take a photo", snap, ready && !loading)
+            CompositionLocalProvider(LocalLive provides (words == typing && LocalLive.current)) { if (words) Tap("Send", send, Modifier.size(48.dp), CircleShape, Color.White, enabled = !loading) { Drawn(Glyph.Send, 22f, NIGHT_INK) }
+            else RositIconButton(Glyph.Camera, "Take a photo", snap, ready && !loading) }
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

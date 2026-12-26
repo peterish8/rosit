@@ -179,3 +179,11 @@ These are proposals after the verified video and conversation work. They are not
 - The list follows new messages only when the newest is in view. Otherwise a "Latest" or "N new" button brings you down, and your place is kept.
 - All timed motion goes through `ms()`, so reduced motion is instant and Faster screens is half as long.
 - Not verified: frame timing and feel on a device.
+
+### Phase 5, one experience
+
+- The video viewer rises in and leaves on a spring, keeps the screen on while a clip plays, clears the phone's own buttons, and closes when its clip is taken out, so Undo can be reached. A clip that does not play still lets you go to the next one.
+- A sent message keeps its place when it is acknowledged. New rows are followed only from the newest one. Notes, reactions and pages come and go with the same timing as the rest, and a page that is leaving takes no more taps.
+- Every choice chip is 48 dp high. The play button of a video-only letter sits in the visible picture on short phones and goes with it.
+- Tests: `VideoScreensTest.theViewerRisesInAndCanTurnRoundHalfway`, `ChatScreenTest.aNewMessageComesIntoViewOnlyForSomeoneAtTheLatest`.
+- Not verified: written without an Android SDK. The Kotlin was type-checked against the desktop build of Compose, but the app was not built, run or seen. The checks on the pull request are the first build.
