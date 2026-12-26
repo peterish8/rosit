@@ -57,31 +57,25 @@ internal fun ObserveChatEdits() {
     }
 }
 
-internal fun MemoryRecord.contentKey(): String {
-    val content = JSONArray().put(title.orEmpty()).put(body.orEmpty()).put(story.orEmpty())
-        .put(transcript.orEmpty()).put(eventDate)
-    assets.forEach { content.put(it.sha256) }
-    return java.security.MessageDigest.getInstance("SHA-256").digest(content.toString().toByteArray())
-        .joinToString("") { "%02x".format(it) }
-}
+/** What each of a memory's files really holds. A file never changes under its hash, so it is read once. */
+private val looked = java.util.concurrent.ConcurrentHashMap<String, Inside>()
 
-/** Why a memory can not go into a chat, or null when it can. Checked before anything leaves the phone. */
-internal fun shareBlock(memory: MemoryRecord): String? {
-    val assets = memory.assets.distinctBy { it.sha256 }
-    val words = memory.body.orEmpty().length + memory.story.orEmpty().length + memory.transcript.orEmpty().length
-    return when {
-        assets.any { it.byteCount > SharedBackend.MAX_MEDIA_BYTES } -> "file_too_large"
-        assets.size > 32 || words > 180_000 || memory.title.orEmpty().length > 1024 ||
-            assets.any { !it.mimeType.startsWith("image/") && !it.mimeType.startsWith("audio/") } -> "too_much"
-        else -> null
+internal suspend fun shareableOf(context: Context, memory: MemoryRecord): Shareable = withContext(Dispatchers.IO) {
+    val dao = RositData.database(context).memoryDao()
+    val media = PrivateMediaStore(context)
+    val seen = HashMap<String, Inside?>()
+    for (asset in memory.assets) {
+        val file = dao.asset(asset.id)?.let { media.file(it.relativePath) }?.takeIf { it.isFile } ?: continue
+        seen[asset.sha256] = looked[asset.sha256] ?: MediaBytes.inside(file).also { if (it != Inside.Unsure) looked[asset.sha256] = it }
     }
+    memory.shareable { seen[it.sha256] }
 }
 
-internal class ChatSync(private val context: Context, private val uid: String) {
+internal class ChatSync(private val context: Context, private val uid: String, wire: ChatWire? = null) {
     private val db = RositData.database(context)
     val dao = db.sharedCacheDao()
     private val repository = RositData.repository(context)
-    private val backend by lazy { backendFor(context, uid) }
+    private val backend by lazy { wire ?: backendFor(context, uid) }
 
     private suspend fun store(key: String, json: JSONObject) {
         dao.put(SharedCacheEntity(uid, key, json.toString(), System.currentTimeMillis()))
@@ -171,19 +165,37 @@ internal class ChatSync(private val context: Context, private val uid: String) {
             dao.remove(uid, key)
             return
         }
-        val fingerprint = memory.contentKey()
+        val share = shareableOf(context, memory)
+        // Nothing may be shown any more: close the card. A photo that went must not stay on the other phone.
+        if (share.files.isEmpty() && !memory.hasWords() && share.unsure == 0 && share.other == 0) {
+            val told = link.optInt("revision") > 0 || link.has("pending")
+            if (told) {
+                store(key, link.put("empty", true))
+                backend.mutation("chat:unshare", args)
+            }
+            dao.remove(uid, key)
+            if (!told) throw SharedRequestException(checkNotNull(shareBlock(memory, share)))
+            return
+        }
+        link.remove("empty")
+        val fingerprint = memory.contentKey(share.videos)
         if (link.optString("saved") == fingerprint && !link.optBoolean("post") && !link.has("pending")) return
 
+        // A file that can not be checked must not travel, not even inside an older unanswered send.
+        if (share.unsure > 0) throw SharedRequestException("unverified")
         // Replay a lost acknowledgement with the exact same operation and file IDs.
         if (link.has("pending")) {
+            withoutVideo(link, share.videos)
             commit(key, link)
             if (link.optString("saved") == fingerprint && !link.optBoolean("post")) return
         }
         val op = link.optString("op").ifBlank { operation() }
-        val detailKey = memory.copy(title = null, eventDate = 0).contentKey()
+        val detailKey = memory.copy(title = null, eventDate = 0).contentKey(share.videos)
         args.put("operationId", op).put("expected", link.optInt("revision")).put("post", link.optBoolean("post"))
             .put("title", memory.title.orEmpty()).put("day", memory.eventDate)
         link.put("op", op).put("nextDetail", detailKey)
+        // Checked before a change of name or day too, not only before an upload.
+        shareBlock(memory, share)?.let { throw SharedRequestException(it) }
         if (link.optString("detail") == detailKey) {
             link.put("pending", args).put("fingerprint", fingerprint)
             store(key, link)
@@ -191,10 +203,6 @@ internal class ChatSync(private val context: Context, private val uid: String) {
             return
         }
         if (link.optString("preparing") != fingerprint) store(key, link.put("preparing", fingerprint))
-        shareBlock(memory)?.let { throw SharedRequestException(it) }
-        val assets = memory.assets.distinctBy { it.sha256 }
-        val photos = assets.filter { it.mimeType.startsWith("image/") }
-        val ordered = photos + assets.filter { it.mimeType.startsWith("audio/") }
         val previous = link.optJSONObject("files") ?: JSONObject()
         val next = JSONObject()
         val media = PrivateMediaStore(context)
@@ -203,21 +211,45 @@ internal class ChatSync(private val context: Context, private val uid: String) {
             val cached = previous.optString(tag)
             val id = cached.ifBlank {
                 val file = media.file(checkNotNull(db.memoryDao().asset(asset.id)).relativePath)
-                val bytes = if (small) cover(file) else file.readBytes()
+                val bytes = when {
+                    small -> cover(file)
+                    // A motion photo keeps its still and loses the clip stored behind it.
+                    asset.mimeType.startsWith("image/") -> MediaBytes.stillOnly(file.readBytes())
+                    else -> file.readBytes()
+                }
                 backend.uploadChat(bucket, if (small) "image/jpeg" else asset.mimeType, bytes, op + tag)
             }
             next.put(tag, id)
             return id
         }
         val ids = JSONArray()
-        for (asset in ordered) ids.put(upload(asset, false))
-        photos.firstOrNull()?.let { args.put("cover", upload(it, true)) }
+        for (asset in share.files) ids.put(upload(asset, false))
+        share.photos.firstOrNull()?.let { args.put("cover", upload(it, true)) }
         args.put("files", ids)
-            .put("photos", photos.size).put("body", memory.body.orEmpty()).put("story", memory.story.orEmpty())
+            .put("photos", share.photos.size).put("body", memory.body.orEmpty()).put("story", memory.story.orEmpty())
             .put("transcript", memory.transcript.orEmpty())
         link.put("pending", args).put("next", next).put("fingerprint", fingerprint)
         store(key, link)
         commit(key, link)
+    }
+
+    /**
+     * An unanswered send from before may name a file that turns out to be video. Sent again as it was, it
+     * could show the clip for the first time. With the same operation ID and only the recordings left, the
+     * server either answers that it already has it, or takes this safe version. The next pass sends the rest.
+     */
+    private fun withoutVideo(link: JSONObject, videos: Set<String>) {
+        val next = link.optJSONObject("next") ?: return
+        val unsafe = videos.mapNotNull { next.optString("file$it").ifBlank { null } }.toSet()
+        if (unsafe.isEmpty()) return
+        val args = link.getJSONObject("pending")
+        val all = args.getJSONArray("files")
+        val photos = args.getInt("photos")
+        val voices = JSONArray()
+        for (i in photos until all.length()) if (all.getString(i) !in unsafe) voices.put(all.getString(i))
+        args.put("files", voices).put("photos", 0).remove("cover")
+        videos.forEach { next.remove("file$it"); next.remove("thumb$it") }
+        link.put("fingerprint", "").put("nextDetail", "")
     }
 
     private suspend fun commit(key: String, link: JSONObject) {

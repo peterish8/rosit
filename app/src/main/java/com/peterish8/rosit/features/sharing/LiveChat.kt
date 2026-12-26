@@ -148,7 +148,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     val outbox by remember { sync.dao.watch(uid, "out:$bucket:") }.collectAsState(initial = emptyList())
     val links by remember { sync.dao.watch(uid, "link:$bucket:") }.collectAsState(initial = emptyList())
     val errors by ChatUpdates.errors.collectAsState()
-    val sendingMemory = links.any { JSONObject(it.payload).let { p -> p.optBoolean("post") || p.optBoolean("stop") || p.has("op") } }
+    val sendingMemory = links.any { JSONObject(it.payload).let { p -> p.optBoolean("post") || p.optBoolean("stop") || p.optBoolean("empty") || p.has("op") } }
     fun drop() { if (!loading) { taken?.let { File(it).delete() }; taken = null } }
     BackHandler { if (taken != null) drop() else if (picking) picking = false else if (selected != null) selected = null else if (history) history = false else back() }
     LifecycleStartEffect(Unit) {
@@ -471,14 +471,29 @@ private fun MemoryPicker(name: String, close: () -> Unit, share: (String) -> Uni
         }
     }
     chosen?.let { m ->
-        val blocked = shareBlock(m)
-        if (blocked != null) AlertDialog(onDismissRequest = { chosen = null }, title = { Text("This one can’t be shared yet") },
-            text = { Text(sharedErrorMessage(blocked)) }, confirmButton = { RositTextButton("OK", { chosen = null }) })
-        else AlertDialog(onDismissRequest = { chosen = null }, title = { Text("Share with $name?") },
-            text = { Text(m.label() + "\n\nEveryone in this bucket can see the photos, recordings, text, letter and transcript. Photos go as they are, including any place and time saved in them. Future edits sync while Rosit is open and signed in. Moving it to the bin stops sharing when connected.", Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { RositTextButton("Share and sync", { chosen = null; share(m.id) }) },
-            dismissButton = { RositTextButton("Cancel", { chosen = null }) })
+        // What would go is read from the files themselves before anything is offered.
+        val going by produceState<Shareable?>(null, m.id) { value = shareableOf(app, m) }
+        going?.let { ready ->
+            val blocked = shareBlock(m, ready)
+            if (blocked != null) AlertDialog(onDismissRequest = { chosen = null }, title = { Text("This one can’t be shared yet") },
+                text = { Text(sharedErrorMessage(blocked)) }, confirmButton = { RositTextButton("OK", { chosen = null }) })
+            else AlertDialog(onDismissRequest = { chosen = null }, title = { Text("Share with $name?") },
+                text = { Text(m.label() + "\n\n" + goingLine(m, ready) + " Videos stay on this phone.\n\nEveryone in this bucket can see what goes. Photos go as they are, including any place and time saved in them. Future edits sync while Rosit is open and signed in. Moving it to the bin stops sharing when connected.", Modifier.verticalScroll(rememberScrollState())) },
+                confirmButton = { RositTextButton("Share and sync", { chosen = null; share(m.id) }) },
+                dismissButton = { RositTextButton("Cancel", { chosen = null }) })
+        }
     }
+}
+
+/** "2 photos, 1 recording and your words will go." */
+internal fun goingLine(memory: MemoryRecord, share: Shareable): String {
+    val parts = listOfNotNull(
+        share.photos.size.takeIf { it > 0 }?.let { "$it " + if (it == 1) "photo" else "photos" },
+        share.voices.size.takeIf { it > 0 }?.let { "$it " + if (it == 1) "recording" else "recordings" },
+        "your words".takeIf { memory.hasWords() },
+    )
+    val list = if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+    return "$list will go.".replaceFirstChar(Char::uppercase)
 }
 
 private fun MemoryRecord.label() = title.orEmpty().ifBlank { body.orEmpty().take(40).ifBlank { "Memory" } } +

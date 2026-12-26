@@ -277,3 +277,8 @@ Backups carry both (`pins` and `chosenDays` in `data.json`); a backup made befor
 **Decided:** 2.2.4. With online writing on, tapping Diary, Text or Facts asks the online writer first and the phone's model second. If both fail the words stay and a message says why. A new letter is still written on the phone first. With online writing off nothing is sent.
 **Why:** the owner reported that restyling did not work. The phone's tidying is not a restyle, and it was shown as one.
 **Changes if:** the phone's own model becomes good enough on the phones in use.
+
+### Videos stay on the phone
+**Decided:** a memory can hold video, and sharing that memory sends its photos, voice and words only. The server and its protocol are unchanged. The check reads the file's tracks, not its name or type.
+**Why:** the owner asked for private video without cloud upload, and a container can call a video sound.
+**Changes if:** the owner asks for video sharing. That needs a backend design, size limits and consent wording first.

@@ -140,3 +140,12 @@ These are proposals after the verified video and conversation work. They are not
 - GitHub Actions "Android checks" on the checkpoint: debug unit and screen tests with `assembleDebug` passed; release unit tests, lint and assembly passed. These runs are the baseline that later phases are compared with. The logs do not print test counts. The last written count is 116 tests, 115 passed and 1 skipped (`MeaningTest` needs the model files), lint 0 errors.
 - Present in source and covered by the screen tests above: direct Talk and Write, photo-only Keep, day and bucket origin, draft undo, search filters, Home rotation exclusions, cover and order, voice controls, backup preview and text export.
 - Not run: an emulator or phone. The work was done in a container with no Android SDK, so SDK, screen size, font scale and motion settings on a device are unrecorded, and the manual regression checks in the table above are still open.
+
+### Phase 1, safe mixed-media sharing
+
+- One selection (`features/sharing/Shareable.kt`) decides what may leave. The confirmation says how many photos, recordings and words will go, and that videos stay on the phone.
+- A video-only memory, or one with only an automatic title, sends nothing and says why. Removing the last shareable item from a shared card unshares it.
+- A send that was waiting for a lost reply is replayed with the same operation ID after videos are stripped from it.
+- The bucket's "Add photo or voice file" path checks tracks too.
+- Tests: `MediaBytesTest`, `ShareableTest`, `ChatBoundaryTest` with a transport that records every call and byte, on synthetic fixtures in `app/src/test/resources/media/`.
+- Not verified: a real two-account share.

@@ -16,6 +16,12 @@ interface SharedTransport {
     suspend fun download(mediaId: String): ByteArray
 }
 
+/** The two calls the chat's outgoing side needs, so a test can record exactly what would leave. */
+interface ChatWire {
+    suspend fun mutation(path: String, args: JSONObject): Any
+    suspend fun uploadChat(bucketId: String, mime: String, bytes: ByteArray, operationId: String): String
+}
+
 class SharedRequestException(val reason: String, val requestId: String? = null) : Exception(reason)
 
 internal fun sharedHttpErrorReason(code: String?, status: Int): String = when (code) {
@@ -66,6 +72,11 @@ internal fun sharedErrorMessage(reason: String): String = when (reason) {
     "file_unavailable" -> "The saved file is missing. Choose it again to restart the upload."
     "file_too_large" -> "One photo or recording is over 20 MB, so this memory can’t be shared yet. Your diary stays as it is."
     "too_much" -> "This memory has more than a chat can carry. Your diary stays as it is."
+    "only_video" -> "Videos stay on this phone. Add a photo or a few words to share this memory."
+    "nothing_to_share" -> "Add a photo or a few words to share this memory."
+    "unverified" -> "Rosit couldn’t check one file in this memory, so nothing was sent. Your diary stays as it is."
+    "unsupported" -> "This memory holds a kind of file that chat can’t carry. Your diary stays as it is."
+    "video" -> "Videos stay on this phone. Choose a photo or a voice recording."
     "unshared" -> "That memory is no longer shared. Share it again if you want it back."
     "network" -> "Couldn’t reach shared buckets. Check your internet connection and retry."
     "storage" -> "Shared storage is temporarily unavailable. Your local copy is safe; retry shortly."
@@ -77,7 +88,7 @@ class SharedBackend(
     convexUrl: String,
     workerUrl: String,
     private val token: suspend () -> String,
-) : SharedTransport {
+) : SharedTransport, ChatWire {
     private val convex = checkedUrl(convexUrl)
     private val worker = checkedUrl(workerUrl)
 
@@ -115,7 +126,7 @@ class SharedBackend(
         }
     }
 
-    suspend fun uploadChat(bucketId: String, mime: String, bytes: ByteArray, operationId: String): String =
+    override suspend fun uploadChat(bucketId: String, mime: String, bytes: ByteArray, operationId: String): String =
         uploadFile(bucketId, mime, bytes, operationId, true)
 
     /** The caller must persist operationId and the selected bytes until success or cancellation. */

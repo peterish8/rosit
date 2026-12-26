@@ -12,6 +12,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.peterish8.rosit.BuildConfig
+import com.peterish8.rosit.data.Inside
+import com.peterish8.rosit.data.MediaBytes
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -46,6 +48,9 @@ class SharedUploadQueue(private val context: Context) {
                     output.fd.sync()
                 }
             }
+            // Looked at, not trusted: an "audio" file from a camera app can be a video.
+            val bytes = safeToShare(destination, mimeType) ?: throw SharedRequestException("video")
+            if (bytes.size.toLong() != destination.length()) destination.outputStream().use { it.write(bytes); it.fd.sync() }
             val metadata = File(directory, "$operationId.json")
             metadata.outputStream().use { output ->
                 output.write(JSONObject().put("bucketId", bucketId).put("mimeType", mimeType).put("uid", uid).put("kind", "media").toString().toByteArray(Charsets.UTF_8))
@@ -253,7 +258,7 @@ class SharedUploadWorker(context: Context, parameters: WorkerParameters) : Corou
         val file = File(File(applicationContext.filesDir, SharedUploadQueue.DIRECTORY), operation)
         if (!file.isFile || file.length() !in 1..SharedBackend.MAX_MEDIA_BYTES.toLong()) return Result.failure(workDataOf("reason" to "file_unavailable"))
         return try {
-            val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+            val bytes = withContext(Dispatchers.IO) { safeToShare(file, mime) } ?: return Result.failure(workDataOf("reason" to "video"))
             val client = SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) {
                 account.idToken(uid)
             }
@@ -269,6 +274,13 @@ class SharedUploadWorker(context: Context, parameters: WorkerParameters) : Corou
             if (runAttemptCount >= MAX_UPLOAD_RETRIES) Result.failure(workDataOf("reason" to "service")) else Result.retry()
         }
     }
+}
+
+/** The bytes of a picked file that may be uploaded, or null when it holds video or is not what it says. */
+internal fun safeToShare(file: File, mimeType: String): ByteArray? {
+    val photo = mimeType.startsWith("image/")
+    if (MediaBytes.inside(file) != (if (photo) Inside.Photo else Inside.Sound)) return null
+    return file.readBytes().let { if (photo) MediaBytes.stillOnly(it) else it }
 }
 
 private val terminalUploadErrors = setOf("access", "authentication", "quota", "invalid", "conflict", "expired", "account_changed", "not_configured", "file_unavailable", "file_too_large", "invitation", "not_found")
