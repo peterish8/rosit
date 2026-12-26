@@ -4,6 +4,10 @@ Rosit is a private Android memory scrapbook. You pick a photo and talk; Rosit wr
 
 This file is the shared source of rules. `CLAUDE.md` imports it.
 
+## Repository skills
+
+For the everyday workflow, video and chat plan, use [FBX](.agents/skills/fbx/SKILL.md) and [Astra Ambition](.agents/skills/astra-ambition/SKILL.md). The [phase guide](.agents/skills/README.md) maps each step to specialist skills. Read these files directly when skill discovery is unavailable. Project privacy and release rules still apply.
+
 ## Read before you change anything
 
 1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is built and where each thing lives

@@ -52,7 +52,7 @@ Paths in this section start under `app/src/main/java/com/peterish8/rosit/`.
 | `build/shots/` | Regenerate with screen tests. Inspect capture-choices, only-photo, continue-home, filter-photos, find-setting, listen-controls and order-photos PNGs. Compare chat-evening, chat-large-still, chat-going-in, chat-empty and chat-failed before editing. |
 | `app/build/test-results/test{Debug,Release}UnitTest/` and `app/build/reports/lint-results-release.txt` | Local generated evidence. Rebuild on the new machine. |
 | [GitHub branch](https://github.com/peterish8/rosit/tree/codex/rosit-everyday) | Contains the code, handoff, starter and full implementation plan. |
-| Local skills | 18 FBX skills from [upstream](https://github.com/mugiwaraluffy56/skills/tree/main/skills) installed under the operator's Codex skills directory. Astra Ambition is local too. A cloud checkout may lack these. Work from the goals and acceptance checks here when absent. |
+| Repository skills | [Phase guide](../../.agents/skills/README.md), [FBX](../../.agents/skills/fbx/SKILL.md) and [Astra Ambition](../../.agents/skills/astra-ambition/SKILL.md). All 19 skills and their supporting files are in the checkout. |
 | Design research | [Compose list animations](https://developer.android.com/develop/ui/compose/lists#item-animations) for stable keys and placement, [keyboard insets](https://developer.android.com/develop/ui/compose/system/insets-ui) for IME movement, [Stream message lists](https://getstream.io/chat/docs/sdk/android/compose/message-components/message-list/) for sender groups and scroll behavior. Use existing Compose components. |
 
 ## 7. How to work with the artifacts

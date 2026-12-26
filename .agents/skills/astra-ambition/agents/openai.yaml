@@ -1,0 +1,4 @@
+interface:
+  display_name: "Astra Ambition"
+  short_description: "Challenge a coding plan and verify the result"
+  default_prompt: "Use $astra-ambition to improve this workflow, test the strongest in-scope option and show what changed."
