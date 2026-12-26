@@ -7,7 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+/** On Robolectric because the content key is written with Android's JSON, which a plain unit test only stubs. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ShareableTest {
     private fun asset(name: String, mime: String, bytes: Long = 1) = AssetRecord(name, mime, bytes, name)
     private val a = asset("a", "image/jpeg")
