@@ -180,3 +180,7 @@ The owner asked for no more questions. Use these defaults:
 ## 14. Continuation instruction
 
 Start by checking the branch and stale draft, then implement the date, bucket, and Home requests as one focused feature PR. Use synthetic data for device checks, protect existing app data, and publish only the exact production-signed artifact built and tested from the final merged source.
+
+## Update 2026-12-26
+
+For current work and permissions, see the [everyday checkpoint and video handoff](HANDOFF-2026-12-26-everyday-video-chat.md).
