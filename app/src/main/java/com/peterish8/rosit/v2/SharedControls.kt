@@ -23,7 +23,7 @@ import com.peterish8.rosit.v2.Icon as Icons
 
 /* The shared pages are made of the same pieces as the rest of the app. */
 object RositSpace {val s=10.dp;val gutter=28.dp}
-object RositIcons {val More=Icons.More;val Buckets=Icons.Bucket}
+object RositIcons {val Buckets=Icons.Bucket}
 enum class RositTint { Buckets }
 
 /** A piece rises into place on a spring, as pieces do on the other pages. */

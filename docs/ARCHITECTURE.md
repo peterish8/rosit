@@ -26,6 +26,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `Looking.kt` | Home, Look back, buckets, months, and the letter with its photo view |
 | `Making.kt` | Picking photos, camera, talking, reading and keeping |
 | `Retell.kt` | Telling the same words another way: the choice, the preview and the way the words change |
+| `Glass.kt` | The glass a round button opens into, and the sheet that asks one question (`Stage.askFirst`, or `Question` where a dialog would be called) |
 | `LetterPanel.kt` | The three-dot menu of a memory, its calendar and slider, and the P.S. |
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
 | `Flow.kt` | What each button does, and where it goes next |
@@ -113,7 +114,10 @@ A shared bucket has one private conversation. There is no directory of people: j
 - Each eligible file may be 20 MiB, a memory 32 files. `shareBlock` says so before anything leaves the phone.
 - While a conversation is open `Stage.chatting` sends the shared page's sheet away, and the spring `chat` clears the page over the one sky and sea.
 - `ChatThread` draws the timeline and `ChatComposer` the reply: a 48 dp attachment button beside one field, with the camera in the trailing place until there are words to send. While typing, the attachment button opens both "Share a memory" and "Take a photo". With large text the field has its own row. Messages say "Sending…", "Waiting to send" or "Sent"; the server has no read receipts, so none are shown.
-- Moments are messages with `moment` and `photo` in the same `chatMessages` table. `Moments.kt` turns the camera's picture upright, draws the lines into it and re-encodes it (so no camera data travels), and shows the history one swipe apart. One reaction each. Only the sender removes a photo. A conversation's bucket holds the owner and at most twenty friends.
+- What a chat opens is a page of the stage. `SharedCopy.kt` makes a guest `Mem` from the shared card, puts its files in `cacheDir/guest`, and opens it as `guest/<id>` on the letter page, with the photo travelling from its card (`Stage.welcome`, `Stage.origin`) and back. A guest is never in `Library`, so search, Home, backup, widgets and meaning can not see it, and `Guest.menu` is all that its three dots offer. Its files go when the page closes, when it is taken away or refused, and when Rosit locks or leaves the chat; `AppModel.open` clears what a killed process left.
+- While such a page is open the conversation stays composed but is not placed (the `aside` spring in `App.kt`), so its place, connection and draft are kept. `AppModel.unvisit` drops `guest/` and `choose` from a restored route stack.
+- Choosing a memory to share is the search page under the route `choose`, with `Stage.choosing` in place of opening the row. The menus and questions of the shared pages are drawn above them by `OptionsPage` and `AskPage`.
+- Moments are messages with `moment` and `photo` in the same `chatMessages` table. `Moments.kt` turns the camera's picture upright, draws the lines into it and re-encodes it (so no camera data travels), and shows the history as a wall of two columns; a photo opens as a guest too. One reaction each. Only the sender removes a photo. A conversation's bucket holds the owner and at most twenty friends.
 - `MomentWidget.kt` is a second home-screen widget with the newest photo a friend sent in the chat opened last. It refreshes while Rosit is open and every 15 minutes while the Google sign-in is still valid. There is no push messaging, so it is not instant.
 
 Debug builds use the development Convex and media Worker. Release builds get production addresses from the release workflow.
@@ -125,6 +129,6 @@ Debug builds use the development Convex and media Worker. Release builds get pro
 ## Tests
 
 - `ScreensTest.kt` draws the real app with Robolectric, moves time forward itself and saves pictures. Its classes are `LookingScreensTest`, `SharingScreensTest`, `RoomsScreensTest`, `MakingScreensTest`, `MotionScreensTest` and `GuardScreensTest`.
-- `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `ChatTest.kt` and `ChatScreenTest.kt` cover the conversation's rules and draw it over the real stage, with made-up messages; the server rules are in `backend/tests/chat.test.ts`. `FakeKeys.kt` stands in for the phone's key store.
+- `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `ChatTest.kt` and `ChatScreenTest.kt` cover the conversation's rules and draw it over the real stage, with made-up messages, and open, read, stop and lose a shared memory there; the server rules are in `backend/tests/chat.test.ts`. `FakeKeys.kt` stands in for the phone's key store.
 - `backend/tests/` covers membership, uploads, clean-up, the letters Worker and the password.
 - These do not replace a real microphone, camera, sign-in or phone.

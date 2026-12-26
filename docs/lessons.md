@@ -1,5 +1,10 @@
 # Lessons
 
+## 2026-12-27: what a chat opens
+
+- A second viewer drawn for the chat never kept up with the real one. *Rule:* a thing the app already shows somewhere is opened there, as a guest if it is not the owner's, and not drawn again.
+- Android's own menus and dialogs are separate windows: they can not take the app's motion, and the screen tests can not see them. Use `Glass.kt`.
+
 ## 2026-12-26: a pass over video and chat
 
 - A message added below the first row of a reversed list stays out of sight: the list holds on to the row it was showing. Ask with `requestScrollToItem` when the rows change, before they are laid out; a scroll started beside the change still sees the old rows.

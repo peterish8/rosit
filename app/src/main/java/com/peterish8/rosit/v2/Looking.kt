@@ -92,7 +92,7 @@ fun number(n: Int) = SMALL.getOrNull(n) ?: "$n"
 internal fun company(names: List<String>): Pair<String, String?> = names.first() to when (names.size) { 1 -> null; 2 -> names[1]; else -> "${names.size - 1} others" }
 private fun count(n: Int) = if (n == 1) "1 memory" else "$n memories"
 private fun String.short(n: Int) = if (length <= n) this else take(n).substringBeforeLast(' ').trimEnd(',', '.', ' ') + "…"
-private val LIFT = Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 1f), 8f)
+internal val LIFT = Shadow(Color.Black.copy(alpha = .6f), Offset(0f, 1f), 8f)
 /** What a screen last showed, so it keeps its words while it leaves. */
 @Composable fun <V> held(live: Boolean, now: V): V { val kept = remember { arrayOfNulls<Any>(1).also { it[0] = now } }; if (live) kept[0] = now; @Suppress("UNCHECKED_CAST") return kept[0] as V }
 
@@ -501,9 +501,7 @@ internal val RED = Color(214, 48, 58, 150)
     val fill by androidx.compose.animation.core.animateFloatAsState(if (st.sure) 1f else 0f, androidx.compose.animation.core.tween(if (st.sure && !st.still) 2000 else 0, easing = androidx.compose.animation.core.LinearEasing), label = "wait")
     Kid(st, "sure-veil", 0, Modifier.fillMaxSize(), on = here) { Box(Modifier.fillMaxSize().background(Color(4, 6, 20, 120)).pointerInput(Unit) { detectTapGestures { st.sure = false } }) }
     Kid(st, "sure", 0, Modifier.at(24f, 300f + st.dy / 2).width(342.dp), on = here) {
-        Column(Modifier.fillMaxWidth().background(Color(34, 24, 44, 252), RoundedCornerShape(30.dp)).pointerInput(Unit) { detectTapGestures { } }.padding(24.dp)) {
-            T(if (book) "Delete this book?" else "Delete this memory?", 25f, 33f, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, track = -.02f, most = 1.2f)
-            T("It waits in the bin for $BIN_DAYS days. You can put it back until then.", 17f, 25f, Modifier.padding(top = 8.dp), color = SOFT, most = 1.4f)
+        AskCard(if (book) "Delete this book?" else "Delete this memory?", "It waits in the bin for $BIN_DAYS days. You can put it back until then.") {
             Row(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                 Tap(null, { st.sure = false }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), Color.White.copy(alpha = .14f)) { T("Keep it", 18f, 26f, lines = 1, most = 1.2f) }
                 Tap(if (ready) "Yes, delete" else "Yes, delete. Wait two seconds", { val m = st.mem(st.id); st.sure = false; if (book) { if (st.id?.let(a.shelf::trash) == true) a.reset("books") } else if (m != null) { a.trash(m); a.reset() } }, Modifier.weight(1f).heightIn(min = 56.dp), RoundedCornerShape(28.dp), RED.copy(alpha = .32f), enabled = ready) {

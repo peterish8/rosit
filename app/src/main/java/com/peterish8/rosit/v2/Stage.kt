@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.positionInRoot
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -79,6 +80,9 @@ val LISTS = setOf("findsettings", "drafts", "search", "bin", "backup", "edit", "
 /** From one row of books, or of photos being added, to the next. */
 const val SHELF_ROW = 198f
 const val MAKE_ROW = 106f
+/** Two pages a conversation opens over itself: a shared copy, and the search page to choose a memory from. */
+const val GUEST = "guest"
+const val CHOOSE = "choose"
 /** The memories chosen together, where a route would name one. */
 const val MANY = "many"
 /** How long a photo stays before the next one fades in, and how long the reel waits after a touch. */
@@ -144,7 +148,38 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var panel by mutableStateOf(MENU); private set
     private var glass by mutableFloatStateOf(224f)
     var shown by mutableIntStateOf(0); private set
-    fun show(what: String, tall: Float) { if (!menu) { shown++; m.jump("mw", if (what in MENUS) 220f else 358f); m.jump("mh", tall) }; panel = what; glass = tall; menu = true }
+    fun show(what: String, tall: Float) { if (!menu) { shown++; m.jump("mw", if (what in WIDES) 358f else 220f); m.jump("mh", tall) }; panel = what; glass = tall; menu = true }
+    /* ---------- what a conversation opens ---------- */
+    /** Someone's shared copy on the letter page. It is never in the library, and its files are gone when it closes. */
+    var guest by mutableStateOf<Mem?>(null); private set
+    /** Where it is in the conversation: its photo starts there and goes back there. */
+    var origin by mutableStateOf<Pose?>(null)
+    /** What a tap on a row of the search page does while a conversation is choosing a memory. */
+    var choosing by mutableStateOf<(Mem) -> Unit>({})
+    /** One question on the app's own sheet, over whatever is open. */
+    var ask by mutableStateOf<Ask?>(null)
+    /** What the glass over a conversation holds, and the button it grows from. */
+    var options by mutableStateOf<Options?>(null); private set
+    /** The conversation is there, under the page it opened. */
+    val aside get() = s != "shared" && "shared" in a.stack
+    /** Where the stage begins on a screen wider than it, in pixels. */
+    var edge = 0f
+    fun where(it: androidx.compose.ui.layout.LayoutCoordinates, r: Float) =
+        it.positionInRoot().let { p -> Pose((p.x - edge) / density, p.y / density, it.size.width / density, it.size.height / density, r) }
+    /** A shared copy comes in, with the photo already on screen travelling from its place. */
+    fun welcome(next: Mem, from: Pose?, seen: android.graphics.Bitmap?) {
+        guest = next; origin = from
+        if (from != null && seen != null) sprite(next.key()).let { p -> p.picture = Picture(seen); p.shownModel = seen; from(p, from) }
+        a.go("$GUEST/${next.id}")
+    }
+    /** More of it arrived, or it changed. */
+    fun fill(next: Mem) { if (guest?.id == next.id) guest = next }
+    fun farewell(id: String) { if (guest?.id == id) { guest = null; origin = null } }
+    fun offer(at: Pose, rows: List<Item>) { options = Options(at, rows); show(MENU, tallOf(rows.size)) }
+    fun askFirst(title: String, text: String, yes: String?, no: String = "Cancel", red: Boolean = false, run: () -> Unit = {}) {
+        ask = Ask(title, text, yes, no, red, close = { ask = null }) { ask = null; run() }
+    }
+
     /** Asking once more before a memory goes to the bin. */
     var sure by mutableStateOf(false)
     var look by mutableIntStateOf(0)
@@ -203,7 +238,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
 
     /* ---------- what there is to show ---------- */
     val lib get() = a.library
-    fun mem(id: String?): Mem? = if (id == null) null else lib.memories.firstOrNull { it.id == id } ?: lib.trash.firstOrNull { it.id == id }
+    fun mem(id: String?): Mem? = if (id == null) null else guest?.takeIf { it.id == id } ?: lib.memories.firstOrNull { it.id == id } ?: lib.trash.firstOrNull { it.id == id }
     val open: Mem? get() = mem(last)
     fun pinned() = pins.mapNotNull { id -> lib.memories.firstOrNull { it.id == id } }
     /** The memory someone swiped to in the sentence of Home. Without one it is the memory of today. */
@@ -271,7 +306,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var showing by mutableStateOf<Showing?>(null)
 
     fun route(route: String) {
-        val head = when (route.substringBefore('/')) { "memory" -> "letter"; "days" -> "days"; "nightly" -> "calltime"; "pin", "screenshots" -> "privacy"; else -> route.substringBefore('/') }
+        val head = when (route.substringBefore('/')) { "memory", GUEST -> "letter"; CHOOSE -> "search"; "days" -> "days"; "nightly" -> "calltime"; "pin", "screenshots" -> "privacy"; else -> route.substringBefore('/') }
         val next = if (locked) "lock" else head
         val key = route.substringAfter('/', "").ifEmpty { null }
         if (next == s && key == id) return
@@ -283,27 +318,30 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
         if (next !in setOf("days", "file", "letter")) picked = false
         if (next != s || key != id) showing = null
-        if (next != s) { view = false; menu = false; sure = false; hold = false; pulled = false; m.cancel() }
+        if (next != s) { view = false; menu = false; sure = false; ask = null; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST; reelPaused = false }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
+        // Back in the conversation it is the cover again, as on its card.
+        if (next == "shared" && s == "letter") { touch(); frame = 0 }
         if (next == "share") { last = key; m.jump("gs", 1f); m.jump("gx", 0f); m.jump("gr", 0f); sent = false; tab = 0 } else solo = false
         if (next != "cam") { snap?.let { sprite(it).big = false }; snap = null }
         if (next == "days" && day == null) lib.memories.firstOrNull()?.let { month = YearMonth.from(it.at); day = it.day; nth = max(0, onDay(it.day).indexOf(it)) }
         s = next; id = key
     }
     /** The camera's photo starts exactly where the camera was looking. */
-    fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; p.big = true; m.set(p.x, 8f); m.set(p.y, 96f); m.set(p.w, 374f); m.set(p.h, 468f + dy); m.set(p.r, 38f); m.set(p.a, 0f); m.set(p.o, 1f) } }
+    fun snap(shot: Shot) { snap = shot.key; sprite(shot.key).let { p -> p.model = shot.model; from(p, Pose(8f, 96f, 374f, 468f + dy, 38f)) } }
+    private fun from(p: Sprite, at: Pose) { p.big = true; m.set(p.x, at.x); m.set(p.y, at.y); m.set(p.w, at.w); m.set(p.h, at.h); m.set(p.r, at.r); m.set(p.a, 0f); m.set(p.o, 1f) }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, tucked, chatting, chatSky, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open, showing, c.state.videos.size)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
-    init { m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk", "face", "cut", "tl")) m.jump(k, 0f) }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, tucked, chatting, chatSky, guest, origin, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open, showing, c.state.videos.size)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    init { a.unvisit(); m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk", "face", "cut", "tl")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         showing = null
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
         names.forEach { n -> NAME.forEach { m.forget(it + n.key) } }; names.clear()
         kids.values.forEach { m.set(it.u, 0f); it.shown = false }; leaving.clear()
-        roll = emptyList(); chosen = emptyList(); s = ""; dawn = false; pin = 0; glideTo = null; chatting = false
-        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl", "chat", "cl").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
+        roll = emptyList(); chosen = emptyList(); s = ""; dawn = false; pin = 0; glideTo = null; chatting = false; guest = null; origin = null; ask = null; options = null; menu = false
+        listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl", "chat", "aside", "cl").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
     }
 
     /** Only what is near the screen of a long list is held. */
@@ -357,6 +395,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
                 put(e, Pose(260f + 42 * j, 202f + 104 * n, 64f, 80f, 18f, a = if (j == 1) 4f else -4f, z = 5 + j, d = min(.4f, .05f * n + .03f * j), list = "buckets", top = 196f)) } }
             "bucket" -> of(id).forEachIndexed { j, e -> val p = tile(j); val q = if (e.id in select) 7f else 0f; if (near(p[1])) put(e, Pose(p[0] + q, p[1] + q, p[2] - 2 * q, p[3] - 2 * q, 28f, z = 6, d = min(.3f, .06f * j), list = "bucket")) }
             "month" -> inMonth().filter { it.face.isNotEmpty() }.forEachIndexed { i, e -> val (x, y) = hourSpot(e); put(e, Pose(x - 24, y - 24, 48f, 48f, 24f, d = min(.5f, .03f * i))) }
+            "shared" -> guest?.takeIf { it.face.isNotEmpty() }?.let { e -> origin?.let { put(e, it.copy(z = 9)) } }
             in LISTS, "file" -> if (s != "file" || id != null) {
                 if (s == "file") mem(id)?.takeIf { it.face.isNotEmpty() }?.let { put(it, Pose(40f, 128f, 124f, 100f, 24f, z = 9, d = .12f)) }
                 if (s == "file" && id == MANY) together().filter { it.face.isNotEmpty() }.take(4).let { all -> all.forEachIndexed { n, e -> put(e, Pose(40 + n * min(112f, 186f / max(1, all.size - 1)), 128f, 124f, 100f, 24f, z = 9 - n, d = .1f + .05f * n)) } }
@@ -408,6 +447,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
             "letter" -> { val me = hero?.pose ?: return gone; val ny = y - (me.y - offset(me.list)); val nx = c.x - me.x; gone.copy(x = c.x + sign(nx) * 50, y = y + if (ny >= 0) 70 else -50) }
             "bucket" -> gone.copy(y = y + 60)
             "write" -> gone.copy(y = y - 24)
+            // Back in its card, which lies over it by now.
+            "shared" -> if (p.key == "m:$last" && last?.startsWith(GUEST) == true) gone else gone.copy(y = y + 70)
             "home" -> gone.copy(x = 24f, y = 760f + dy, w = 52f, h = 60f)
             "days" -> if (side != 0f && was == "days") gone.copy(x = c.x - side * 90) else gone.copy(x = 100f, y = 900f + dy, w = 52f, h = 60f)
             else -> gone.copy(y = y + 70)
@@ -491,7 +532,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         m.to("sun", l.sun, if (set) 9f else if (s == "write") 2.1f else if (s == "lock") 5f else 3.4f)
         m.to("dusk", l.dusk, slow); m.to("night", l.night, slow); m.to("dawn", l.dawn, slow); m.to("noon", l.noon, slow); m.to("day", q.day, slow); m.to("gold", q.gold, slow)
         m.to("glow", l.glow, slow); m.to("after", l.after, slow); m.to("scrim", q.scrim, 8f)
-        m.to("lowt", if (s == "lock" || s == "privacy") 1f else if (set || s == "shared" && chatting) .62f else 0f, 4f); m.to("chat", if (s == "shared" && chatting) 1f else 0f, 6f); m.to("mr", if (s == "ring") 1f else 0f, 6f)
+        m.to("lowt", if (s == "lock" || s == "privacy") 1f else if (set || s == "shared" && chatting) .62f else 0f, 4f); m.to("chat", if (s == "shared" && chatting) 1f else 0f, 6f); m.to("aside", if (aside) 1f else 0f, if (aside) 26f else 10f, 1f, if (aside) 0f else .12f); m.to("mr", if (s == "ring") 1f else 0f, 6f)
         m.to("cl", if (showing != null) 1f else 0f, if (showing != null) 9f else 24f)
         m.to("face", if (s == "ring" || s == "call") 1f else 0f, 8f); m.to("cut", if (s == "call") 1f else 0f, 8f)
         val sharing = s == "share"; val plan = if (sharing) card() else null
@@ -519,8 +560,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         adding?.let { if (s == "days") core = cell(it) }
         m.to("ad", if (s == "days" && adding != null) 1f else 0f, if (adding != null) 4.6f else 6f)
         if (s != "letter") { m.to("vw", 0f, 6.5f); m.to("sc", 0f, 6.5f) }
-        m.to("mw", if (panel in MENUS) 220f else 358f, 11f, .86f); m.to("mh", glass, 11f, .86f)
-        m.to("mn", if (s == "letter" && menu) 1f else 0f, if (menu) 9f else if (s == "letter") 13f else 24f, if (menu) .82f else 1f)
+        m.to("mw", if (panel in WIDES) 358f else 220f, 11f, .86f); m.to("mh", glass, 11f, .86f)
+        m.to("mn", if ((s == "letter" || s == "shared") && menu) 1f else 0f, if (menu) 9f else if (s == "letter" || s == "shared") 13f else 24f, if (menu) .82f else 1f)
         placePhotos(same); placeNames(same)
         for (k in kids.values) show(k, k.on(this), was)
         from = if (s == "letter") last else null; side = 0f
@@ -716,7 +757,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         private val SPRITE = listOf("px_", "py_", "pw_", "ph_", "pr_", "pa_", "po_", "pf_"); private val NAME = listOf("tx_", "ty_", "ts_", "to_")
         private val CLOCKED = setOf("lock", "home", "pick", "cam", "how", "talk", "share", "settings", "privacy")
         private const val WALL = 126f
-        private val BRICKS = floatArrayOf(224f, 178f, 206f, 258f, 190f)
+        internal val BRICKS = floatArrayOf(224f, 178f, 206f, 258f, 190f)
         private val TILES = arrayOf(floatArrayOf(20f, 262f, 206f, 276f), floatArrayOf(236f, 262f, 134f, 184f), floatArrayOf(236f, 456f, 134f, 184f), floatArrayOf(20f, 548f, 206f, 178f))
     }
 }

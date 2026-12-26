@@ -27,6 +27,8 @@ import com.peterish8.rosit.features.keepsakes.KeepsakeWidgetProvider
 import com.peterish8.rosit.v2.AppModel
 import com.peterish8.rosit.v2.CreateModel
 import com.peterish8.rosit.v2.Gate
+import com.peterish8.rosit.v2.CHOOSE
+import com.peterish8.rosit.v2.GUEST
 import com.peterish8.rosit.v2.Rosit
 import com.peterish8.rosit.v2.Stage
 import com.peterish8.rosit.v2.V2Store
@@ -45,7 +47,7 @@ class MainActivity : FragmentActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             window.addFlags(FLAG_SECURE)
             // A dark screen leaves what is shared, whether or not Rosit has a lock.
-            if (app.route == "shared") app.back()
+            app.leaveShared()
             if (app.settings?.appLockEnabled == false) return
             create.flush()
             shut()
@@ -66,7 +68,7 @@ class MainActivity : FragmentActivity() {
             val settings = app.settings ?: return@setContent
             val locked = settings.appLockEnabled && !unlocked
             val prefs by V2Store.watch(this).collectAsState()
-            val private = locked || !settings.screenshotsAllowed || app.route.substringBefore('/') in setOf("pin", "screenshots", "backup", "shared")
+            val private = locked || !settings.screenshotsAllowed || app.route.substringBefore('/') in setOf("pin", "screenshots", "backup", "shared", GUEST, CHOOSE)
             SideEffect { if (private) window.addFlags(FLAG_SECURE) else window.clearFlags(FLAG_SECURE) }
             // Turning the lock on does not lock the hands that just did it.
             LaunchedEffect(settings.appLockEnabled) { if (!settings.appLockEnabled) unlocked = true }

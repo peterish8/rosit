@@ -443,9 +443,12 @@ internal data class MemoryFilters(
         else Tap("Delete for good", { sure = m.id }, Modifier.at(284f, 10f).box(48f, 48f)) { Glyph(Icon.Trash, 22f, NIGHT_META) }
     } }
     var query by remember { mutableStateOf("") }; var close by remember { mutableStateOf(emptySet<String>()) }; var looking by remember { mutableStateOf(false) }
+    // A conversation chooses from the same page. It starts with nothing asked for, and leaves nothing behind.
+    val choosing = held(st.s == "search", a.route == CHOOSE)
     val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
     var filters by remember { mutableStateOf(MemoryFilters()) }
     val months = remember(lib.memories) { lib.memories.map { java.time.YearMonth.from(it.at) }.distinct().sortedDescending() }
+    LaunchedEffect(a.route == CHOOSE) { query = ""; filters = MemoryFilters() }
     LaunchedEffect(query, filters) { st.scroll("search").scrollTo(0) }
     LaunchedEffect(query, filters, st.s == "search", lib.memories, sense.learned) {
         if (st.s != "search") return@LaunchedEffect
@@ -502,8 +505,8 @@ internal data class MemoryFilters(
         query.isBlank() -> "Nothing kept yet."
         else -> "Nothing with those words."
     }
-    Sheet(st, "search", "Search", 254f, { a.back() }) { top -> Rows("search", st.found.size, top, empty) { i -> val m = st.found[i]
-        Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.box(334f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T((if (m.id in close) "Close in meaning. " else "") + whenText(m.at), 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) } } }
+    Sheet(st, "search", if (choosing) "Choose a memory" else "Search", 254f, { a.back() }) { top -> Rows("search", st.found.size, top, empty) { i -> val m = st.found[i]
+        Tap("${m.title}, ${whenText(m.at)}", { if (choosing) st.choosing(m) else a.go("memory/${m.id}") }, Modifier.box(334f, 68f), RoundedCornerShape(20.dp), align = Alignment.TopStart) { T((if (m.id in close) "Close in meaning. " else "") + whenText(m.at), 15f, 20f, Modifier.padding(start = 74.dp, top = 38.dp), color = NIGHT_META, lines = 1, most = 1.15f) } } }
     Kid(st, "search-field", 1, Modifier.at(36f, 140f).box(318f, 52f), on = { it.s == "search" }) { Row(Modifier.fillMaxSize().background(Color.White.copy(alpha = .1f), RoundedCornerShape(26.dp)).padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Box(Modifier.graphicsLayer { if (looking && !st.still) { st.m.beat; alpha = .62f + .38f * wave(st.m.t, 5.0) } }) { Glyph(Icon.Search, 20f, NIGHT_META) }; Write(query, { query = it.take(80) }, "A word you remember", Modifier.weight(1f), 18f, 26f, single = true); if (query.isNotEmpty()) Tap("Clear", { query = "" }, Modifier.size(48.dp)) { Glyph(Icon.Close, 18f, NIGHT_META) } } }
 }
@@ -576,10 +579,10 @@ internal data class MemoryFilters(
         Entry("Writing on this phone", part.ifEmpty { name(model.name) }, arrow = false, enabled = model == PhoneModel.State.CanDownload) { scope.launch { model = PhoneModel.State.Downloading; try { PhoneModel.download().collect { part = "${(it * 100).toInt()}%" } } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The download stopped. Try again.") } finally { part = "" }; model = PhoneModel.state() } }
         Say("Only some phones can. When none of these can write, the letter is your own words, tidied.")
         var signing by remember { mutableStateOf(false) }; val signed = remember(st.s, signing) { SharedAccount(context).currentUser != null }
-        if (signing) androidx.compose.material3.MaterialTheme(androidx.compose.material3.darkColorScheme(primary = Color.White, onPrimary = NIGHT_INK)) { com.peterish8.rosit.features.sharing.SharedAccountDialog {
+        if (signing) com.peterish8.rosit.features.sharing.SharedAccountDialog {
             // Signing in was asked for by tapping the switch, so it comes on without a second tap.
             signing = false; if (SharedAccount(context).currentUser != null) V2Store.update(context) { it.copy(online = true) }
-        } }
+        }
         Entry("Write and restyle online", switch = prefs.online, ink = NIGHT_INK) { if (!prefs.online && !signed) signing = true else V2Store.update(context) { it.copy(online = !it.online, helpers = if (it.online) false else it.helpers) } }
         Say("A new letter is written on this phone where it can be. Restyling is done online. Sends only the words of that letter to Cloudflare. Never your photos or your voice. Nothing is stored there.")
         Entry("Let others help if that fails", switch = prefs.helpers, ink = NIGHT_INK, enabled = prefs.online) { V2Store.update(context) { it.copy(helpers = !it.helpers) } }

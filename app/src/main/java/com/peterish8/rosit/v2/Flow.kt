@@ -65,6 +65,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun back() {
         when {
             st.showing != null -> st.showing = null
+            st.ask != null -> st.ask?.close?.invoke()
             st.view -> st.look(false)
             st.sure -> st.sure = false
             st.menu -> st.menu = false

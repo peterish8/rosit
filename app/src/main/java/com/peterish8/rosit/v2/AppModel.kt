@@ -49,12 +49,15 @@ import java.util.Locale
 data class Mem(
     val id: String, val title: String, val letter: String, val at: ZonedDateTime, val photos: List<File>, val voice: File?,
     val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
-    val videos: List<Clip> = emptyList(),
+    val videos: List<Clip> = emptyList(), val guest: Guest? = null,
 ) {
     val day: LocalDate get() = at.toLocalDate()
     /** What a memory is shown by: its photos, or one still of a clip when there are none. Never what is shared. */
     val face: List<File> get() = photos.ifEmpty { listOfNotNull(videos.firstNotNullOfOrNull { it.still }) }
 }
+
+/** What a shared copy has instead of a place in the library: its own line under the words, every recording, what was said, and what may be done with it. */
+class Guest(val meta: String?, val voices: List<File>, val said: String, val menu: List<Item>)
 
 /** One kept clip. [still] is a local picture of it, when this phone could make one. */
 data class Clip(val id: String, val file: File, val still: File?, val millis: Long)
@@ -98,6 +101,13 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun swap(route: String) { place(stack.dropLast(1) + route) }
     fun tab(route: String) = place(if (route == "home") listOf("home") else listOf("home", route))
     fun back(): Boolean { if (stack.size < 2) return false; place(stack.dropLast(1)); return true }
+    /** A page a conversation opened belongs to that conversation: a new screen, or a new process, starts without it. */
+    fun unvisit() { if (stack.any(::visiting)) place(stack.filterNot(::visiting)) }
+    private fun visiting(route: String) = route == CHOOSE || route.startsWith("$GUEST/")
+    /** Off [route], and only if that is where we are. */
+    fun leave(route: String) { if (this.route == route) back() }
+    /** Out of what is shared, and out of anything opened from it. */
+    fun leaveShared() { if ("shared" in stack) place(stack.takeWhile { it != "shared" }) }
     fun reset(vararg routes: String) = place(listOf("home") + routes)
     /** A link waits here until the lock has opened. */
     fun offer(route: String?) { pending = route; handle["pending"] = route }
@@ -108,6 +118,8 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun open() {
         if (opened) return
         opened = true
+        // Shared copies that were open when Android ended Rosit.
+        guestFiles(getApplication()).deleteRecursively()
         viewModelScope.launch {
             try { withContext(Dispatchers.IO) { db.openHelper.writableDatabase.version } }
             catch(e:Exception) {
@@ -148,7 +160,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             val at = Instant.ofEpochMilli(m.eventDate).atZone(zone)
             val photos = m.assets.filter { it.mimeType.startsWith("image/") }
             val (letter, ps) = splitPs(letterOf(m))
-            return Mem(m.id, m.title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }, letter, at,
+            return Mem(m.id, titleOf(m.title, letter, at), letter, at,
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
                 m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps,
                 m.assets.filter { it.mimeType.startsWith("video/") }.mapNotNull { a ->
@@ -335,7 +347,11 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     suspend fun find(query: String): List<Mem> { val ids = repo.search(query).map { it.id }.toSet(); return library.memories.filter { it.id in ids } }
 }
 
+/** Where shared copies are while they are looked at. Nothing here is backed up or kept. */
+internal fun guestFiles(context: android.content.Context) = File(context.cacheDir, GUEST)
+
 fun letterOf(m: MemoryRecord): String = listOfNotNull(m.body, m.story).filter(String::isNotBlank).joinToString("\n\n").ifBlank { m.transcript.orEmpty() }.trim()
+fun titleOf(title: String?, letter: String, at: ZonedDateTime) = title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }
 fun day(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
 fun part(hour: Int) = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..20 -> "evening"; else -> "night" }
 
@@ -364,6 +380,7 @@ fun whenText(at: ZonedDateTime, today: LocalDate = LocalDate.now()): String {
 }
 
 fun metaText(m: Mem): String {
+    m.guest?.meta?.let { return it }
     val where = when (m.buckets.size) { 0 -> ""; 1 -> " In ${m.buckets[0].name}"; 2 -> " In ${m.buckets[0].name} and ${m.buckets[1].name}"; else -> " In ${m.buckets[0].name} and ${m.buckets.size - 1} more" }
     val who = m.record.people.map { it.name }
     val people = when (who.size) { 0 -> ""; 1 -> "ith ${who[0]}"; else -> "ith ${who.dropLast(1).joinToString(", ")} and ${who.last()}" }

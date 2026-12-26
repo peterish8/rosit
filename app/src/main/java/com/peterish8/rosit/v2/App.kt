@@ -49,10 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -155,8 +158,8 @@ import kotlin.math.min
     if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
     LaunchedEffect(today) { st.say = null }
-    LaunchedEffect(st.s, st.last, st.say, a.library) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
-    BackHandler(!locked && (quick || a.stack.size > 1 || st.showing != null || st.view || st.menu || st.tale.open || st.sure || st.adding != null || st.selecting)) { f.back() }
+    LaunchedEffect(st.s, st.last, st.say, a.library, st.guest) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
+    BackHandler(!locked && (quick || a.stack.size > 1 || st.showing != null || st.view || st.menu || st.tale.open || st.sure || st.ask != null || st.adding != null || st.selecting)) { f.back() }
 
     /* ---------- the lock ---------- */
     val pad = remember(st) { Pad(scope, st, { V2Store.now(context).pinLength }, { RositPinStore(context).verify(it) }) { pin -> V2Store.update(context) { it.copy(pinLength = pin.length) }; enter(st, gateOf) } }
@@ -169,15 +172,16 @@ import kotlin.math.min
     var save by remember { mutableStateOf({}) }
     fun send() = share(st, context, scope)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0B0509))) {
+    CompositionLocalProvider(LocalStage provides st) { BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0B0509))) {
         val real = LocalDensity.current; val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
         // Drawn in the units of the design. On a wide screen the stage stays a phone in the middle and only the sky widens.
         val k = min(w / 390f, h / 690f).coerceAtLeast(.1f); val foot = max(0f, WindowInsets.navigationBars.getBottom(real) / k - 24)
-        st.density = k; SideEffect { st.size(h / k - foot, foot) }
-        CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still, LocalPace provides m.pace) {
+        st.density = k; st.edge = (w - 390 * k) / 2; SideEffect { st.size(h / k - foot, foot) }
+        val units: @Composable (@Composable () -> Unit) -> Unit = { CompositionLocalProvider(LocalDensity provides Density(k, 1f), LocalText provides real.fontScale, LocalCalm provides still, LocalPace provides m.pace, content = it) }
+        units {
             Placer(st, locked); Decode(st)
             World(st); Listening(st)
-            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st)) {
+            Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st).then(if (st.ask != null) Modifier.clearAndSetSemantics { } else Modifier)) {
                 SheetLayer(st); DayRing(st)
                 PlayerBar(st, tape); TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() } == true, tape, f::tellAgain, f::tell)
                 PhotoLayer(st)
@@ -208,12 +212,15 @@ import kotlin.math.min
             }
         }
         // The shared page lies over the stage. In a conversation it clears, and the one sky and sea show through.
-        if (st.s == "shared" && !quick && !locked) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, surfaceContainer = SHARED_RAISED, surfaceContainerHigh = SHARED_RAISED, primary = Color.White, onPrimary = NIGHT_INK), typography = SHARED_TYPE, shapes = SHARED_SHAPES) {
-            Surface(Modifier.fillMaxSize().drawBehind {
+        // What it opens is a page of the stage: the conversation then waits, whole but unseen, until that page is left.
+        if ((st.s == "shared" || st.aside && st.s in setOf("letter", "search")) && !quick && !locked) MaterialTheme(darkColorScheme(background = NIGHT_SHEET, surface = NIGHT_SHEET, surfaceContainer = SHARED_RAISED, surfaceContainerHigh = SHARED_RAISED, primary = Color.White, onPrimary = NIGHT_INK), typography = SHARED_TYPE, shapes = SHARED_SHAPES) {
+            val live = st.s == "shared" && st.ask == null && !st.menu; val seen = m.seen { m["aside"] < .98f }
+            Surface(Modifier.fillMaxSize().layout { what, room -> val p = what.measure(room); layout(p.width, p.height) { if (seen) p.place(0, 0) } }.graphicsLayer { m.tick; alpha = (1 - m["aside"]).coerceIn(0f, 1f) }
+                .then(if (live) Modifier else Modifier.clearAndSetSemantics { }).drawBehind {
                 m.tick; val open = m["chat"].coerceIn(0f, 1f)
                 drawRect(Color.Black, alpha = .34f * open)
             }, color = Color.Transparent, contentColor = Color.White) {
-                CompositionLocalProvider(LocalCalm provides still, LocalPace provides m.pace) {
+                CompositionLocalProvider(LocalCalm provides still, LocalPace provides m.pace, LocalLive provides live) {
                     Box(Modifier.safeDrawingPadding()) {
                         CompositionLocalProvider(com.peterish8.rosit.features.sharing.LocalChatSky provides { st.chatSky = it }) {
                             LocalShared.current({ st.chatting = it }) { a.back() }
@@ -222,12 +229,14 @@ import kotlin.math.min
                 }
             }
         }
-    }
+        // Its menus and its questions are the app's own, and lie over it.
+        if (!locked) units { Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize()) { OptionsPage(st); AskPage(st) } }
+    } }
 }
 private var gateOf: Gate? = null
 /** The shared page is built from Android’s own controls; they are given the app’s letters. */
 private val SHARED_TYPE = androidx.compose.material3.Typography().run {
-    fun androidx.compose.ui.text.TextStyle.ours() = copy(fontFamily = hanken)
+    fun androidx.compose.ui.text.TextStyle.ours() = copy(fontFamily = hanken, fontWeight = androidx.compose.ui.text.font.FontWeight(if (fontSize.value > 17) 600 else 500), letterSpacing = 0.sp)
     copy(headlineSmall = headlineSmall.ours(), titleLarge = titleLarge.ours(), titleMedium = titleMedium.ours(), bodyLarge = bodyLarge.ours(),
         bodyMedium = bodyMedium.ours(), bodySmall = bodySmall.ours(), labelLarge = labelLarge.ours(), labelMedium = labelMedium.ours(), labelSmall = labelSmall.ours())
 }
@@ -281,7 +290,8 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
 /** One line at the foot of the screen, with one way back. It waits longer when there is something to press. */
 @Composable private fun NoteBar(st: Stage) {
     val a = st.a; val problem = a.library.problem; val fault = remember(problem) { problem?.let { Note(it, "Try again", { a.reload() }) } }
-    val now = if (st.locked) null else a.note ?: fault; val shown = held(now != null, now)
+    // Under a conversation it could not be read, so it waits.
+    val now = if (st.locked || st.s == "shared") null else a.note ?: fault; val shown = held(now != null, now)
     LaunchedEffect(now) { if (now != null && now !== fault) { delay(if (now.action != null) 4500 else 2100 + 30L * max(0, now.text.length - 30)); a.hush(now) } }
     Kid(st, "note", 0, Modifier.width(390.dp).offset(y = (672 + st.dy).dp), on = { now != null }) {
         if (shown != null) Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).background(Color(6, 9, 28, 240), RoundedCornerShape(28.dp)).padding(start = 22.dp, end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
