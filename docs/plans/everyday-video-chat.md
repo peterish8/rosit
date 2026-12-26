@@ -172,3 +172,10 @@ These are proposals after the verified video and conversation work. They are not
 - Cards with photos and photo moments hold their room while loading.
 - Delivery is stated in words.
 - Not verified: keyboard, split screen, cutouts and TalkBack on a device.
+
+### Phase 5, motion and scrolling
+
+- A new message rises from its sender's side once. History, earlier pages and a sent form of a waiting message do not replay. Camera and send cross-fade in one place. A reaction pops in.
+- The list follows new messages only when the newest is in view. Otherwise a "Latest" or "N new" button brings you down, and your place is kept.
+- All timed motion goes through `ms()`, so reduced motion is instant and Faster screens is half as long.
+- Not verified: frame timing and feel on a device.

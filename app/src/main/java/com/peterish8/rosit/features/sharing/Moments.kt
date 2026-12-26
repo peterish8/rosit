@@ -1,5 +1,12 @@
 package com.peterish8.rosit.features.sharing
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import com.peterish8.rosit.v2.EASE
+import com.peterish8.rosit.v2.ms
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -150,8 +157,13 @@ internal fun Moment(message: JSONObject, service: SharedService, media: SessionM
     if (image != null) Box {
         Image(image, "Photo", Modifier.fillMaxWidth().aspectRatio((image.width.toFloat() / image.height).coerceIn(.7f, 1.6f)),
             contentScale = ContentScale.Crop)
-        if (all.isNotEmpty()) Surface(Modifier.align(Alignment.BottomStart).padding(10.dp), RoundedCornerShape(16.dp), FROST, Color.White) {
-            Text(all.joinToString("") { it.getString("emoji") }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        // A reaction pops in where it lands; with reduced motion it is simply there.
+        val pop = ms(220)
+        androidx.compose.animation.AnimatedContent(all.joinToString("") { it.getString("emoji") }, Modifier.align(Alignment.BottomStart).padding(10.dp), label = "reaction",
+            transitionSpec = { (fadeIn(tween(pop)) + scaleIn(tween(pop, easing = EASE), .6f)) togetherWith fadeOut(tween(pop / 2)) }) { marks ->
+            if (marks.isNotEmpty()) Surface(shape = RoundedCornerShape(16.dp), color = FROST, contentColor = Color.White) {
+                Text(marks, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            }
         }
     }
     else if (failed) Text("This photo didn’t open.", Modifier.padding(16.dp, 10.dp))

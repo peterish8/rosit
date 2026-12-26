@@ -11,8 +11,10 @@ import java.io.File
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -22,6 +24,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import com.peterish8.rosit.v2.EASE
 import com.peterish8.rosit.v2.Glyph as Drawn
+import com.peterish8.rosit.v2.LocalCalm
 import com.peterish8.rosit.v2.Tap
 import com.peterish8.rosit.v2.NIGHT_INK
 import com.peterish8.rosit.v2.ms
@@ -132,6 +135,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     var problem by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val calm = androidx.compose.runtime.rememberUpdatedState(LocalCalm.current)
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val path = shot ?: return@rememberLauncherForActivityResult
         shot = null
@@ -180,10 +184,12 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                 val missing = if (first > last + 1) page(first, last) else emptyList()
                 val batch = head + missing
                 val contiguous = (batch.lastOrNull()?.getLong("seq") ?: 1L) <= last + 1
-                val follow = list.firstVisibleItemIndex == 0
+                // Only someone already reading the newest words is moved; anyone further back keeps their place.
+                val follow = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 200
+                val arrived = rows.isNotEmpty()
                 rows = if (contiguous && head.isNotEmpty()) cached.mergeChat(batch) else batch
                 ready = true
-                if (follow && rows.isNotEmpty()) list.scrollToItem(0)
+                if (follow && rows.isNotEmpty()) { if (arrived && !calm.value) list.animateScrollToItem(0) else list.scrollToItem(0) }
                 val data = JSONArray(rows.take(30)).toString()
                 if (sync.dao.get(uid, cacheKey)?.payload != data)
                     sync.dao.put(SharedCacheEntity(uid, cacheKey, data, System.currentTimeMillis()))
@@ -330,6 +336,19 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
     actions: List<Pair<String, () -> Unit>> = emptyList(), invite: (() -> Unit)? = null,
     card: @Composable (String) -> Unit) {
     val appear = tween<Float>(ms(260)); val leave = tween<Float>(ms(160)); val place = tween<IntOffset>(ms(360), easing = EASE)
+    val calm = LocalCalm.current
+    val scope = rememberCoroutineScope()
+    val newest = rows.firstOrNull()?.getLong("seq") ?: 0L
+    // Rows already there when the conversation opened are history, and arrive without ceremony.
+    var floor by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(ready) { if (ready && floor == null) floor = newest }
+    val played = remember { HashSet<Long>() }
+    // A message that waited here already made its entrance; its sent form only changes its words.
+    val queued = remember { HashSet<String>() }.apply { waiting.forEach { add(it.first) } }
+    val atLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 80 } }
+    var seen by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(atLatest, newest) { if (atLatest) seen = newest }
+    val unread = if (atLatest) 0 else rows.count { it.getLong("seq") > seen && !it.getBoolean("mine") }
     val lastMine = if (waiting.isEmpty()) rows.indexOfFirst { it.getBoolean("mine") } else -1
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         RositHeader(name, RositTint.Buckets, Glyph.Chat, back) {
@@ -359,11 +378,20 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
                 if (ready && rows.isEmpty() && waiting.isEmpty()) item("empty") { ChatNote { Text("Send a few words or tap + to share a memory.") } }
                 itemsIndexed(rows, key = { _, it -> it.getLong("seq") }) { i, message ->
                     val mine = message.getBoolean("mine")
+                    val seq = message.getLong("seq")
                     // Newest first: the one above is the next row, the one below the row before.
                     val starts = rows.getOrNull(i + 1)?.getBoolean("mine") != mine
                     val ends = rows.getOrNull(i - 1)?.getBoolean("mine") != mine
                     val picture = message.optBoolean("moment") || !message.has("text")
-                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp)) {
+                    val since = floor
+                    val arrive = remember(seq) { Animatable(if (since != null && seq > since && seq !in played && message.optString("op") !in queued) 0f else 1f) }
+                    val time = ms(280)
+                    LaunchedEffect(seq) { played += seq; arrive.animateTo(1f, tween(time, easing = EASE)) }
+                    Box(Modifier.animateItem(appear, place, leave).padding(top = if (starts) 8.dp else 0.dp).graphicsLayer {
+                        // A new message comes up from the side of whoever said it.
+                        val u = arrive.value
+                        alpha = u; translationY = (1 - u) * 18.dp.toPx(); translationX = (1 - u) * (if (mine) 14 else -14).dp.toPx()
+                    }) {
                         ChatBubble(mine, ends, picture, head = starts) {
                             if (message.optBoolean("moment")) moment(message)
                             else if (message.has("text")) Text(message.getString("text")) else card(message.getString("card"))
@@ -374,6 +402,17 @@ internal fun ChatThread(name: String, rows: List<JSONObject>, waiting: List<Pair
                 }
                 if (ready && (rows.lastOrNull()?.getLong("seq") ?: 1L) > 1) item("earlier") {
                     ChatNote { RositTextButton(if (busy) "Loading…" else "Earlier messages", earlier, enabled = !busy) }
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(!atLatest, Modifier.align(Alignment.BottomEnd).padding(bottom = 8.dp),
+                enter = fadeIn(tween(ms(200))) + slideInVertically(tween(ms(260), easing = EASE)) { it / 2 },
+                exit = fadeOut(tween(ms(140)))) {
+                Tap("Go to the latest message", { scope.launch { if (calm) list.scrollToItem(0) else list.animateScrollToItem(0) } },
+                    Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp), FROST) {
+                    Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Text(if (unread == 0) "Latest" else "$unread new", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        Drawn(Glyph.Down, 18f)
+                    }
                 }
             }
         }
