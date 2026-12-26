@@ -53,7 +53,7 @@ data class Mem(
 ) {
     val day: LocalDate get() = at.toLocalDate()
     /** What a memory is shown by: its photos, or one still of a clip when there are none. Never what is shared. */
-    val face: List<File> get() = photos.ifEmpty { listOfNotNull(videos.firstOrNull()?.still) }
+    val face: List<File> get() = photos.ifEmpty { listOfNotNull(videos.firstNotNullOfOrNull { it.still }) }
 }
 
 /** One kept clip. [still] is a local picture of it, when this phone could make one. */
@@ -277,7 +277,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun removeVideo(memory: Mem, clip: Clip) = change("The video is still in the memory.") {
         val asset = memory.record.assets.firstOrNull { it.id == clip.id } ?: return@change
         val aside = media.stageKept(clip.file, asset.mimeType, asset.sha256)
-        repo.removeMedia(memory.id, listOf(clip.id))
+        try { repo.removeMedia(memory.id, listOf(clip.id)) } catch (e: Exception) { media.discardStage(aside.stagingId); throw e }
         say("Video taken out", "Undo") { change("The video could not be put back.") {
             try { repo.addMedia(memory.id, listOf(aside)); say("Video put back") } finally { media.discardStage(aside.stagingId) }
         } }

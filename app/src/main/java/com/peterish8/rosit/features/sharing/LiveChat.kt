@@ -509,6 +509,8 @@ internal fun ChatComposer(draft: String, ready: Boolean, loading: Boolean, chang
     }
     val attach: @Composable () -> Unit = {
         var menu by remember { mutableStateOf(false) }
+        // Sending closes the menu for good, so it does not open by itself on the next message.
+        LaunchedEffect(typing) { if (!typing) menu = false }
         Box {
             // While words are being written the camera moves in here, beside sharing a memory.
             RositIconButton(Glyph.Plus, if (typing) "Add to message" else "Share a memory", { if (typing) menu = true else pick() }, ready && !loading)
@@ -529,7 +531,7 @@ internal fun ChatComposer(draft: String, ready: Boolean, loading: Boolean, chang
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (cut || draft.length >= MOST_WORDS - 50) Surface(Modifier.align(Alignment.End), RoundedCornerShape(14.dp), FROST, Color.White) {
+        if (draft.isNotEmpty() && (cut || draft.length >= MOST_WORDS - 50)) Surface(Modifier.align(Alignment.End), RoundedCornerShape(14.dp), FROST, Color.White) {
             Text(if (cut) "Cut to $MOST_WORDS characters" else "${draft.length} of $MOST_WORDS",
                 Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelMedium)
         }

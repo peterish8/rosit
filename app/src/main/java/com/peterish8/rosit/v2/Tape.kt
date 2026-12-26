@@ -21,7 +21,7 @@ import java.io.File
     fun skip(seconds: Int) {
         val current = player
         if (current == null || !ready) {
-            skipOnStart = seconds
+            skipOnStart += seconds
             if (current == null) begin(from)
             return
         }

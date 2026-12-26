@@ -185,7 +185,7 @@ internal class ChatSync(private val context: Context, private val uid: String, w
         if (share.unsure > 0) throw SharedRequestException("unverified")
         // Replay a lost acknowledgement with the exact same operation and file IDs.
         if (link.has("pending")) {
-            withoutVideo(link, share.videos)
+            withoutUnsafe(link, share.files.map { it.sha256 }.toSet())
             commit(key, link)
             if (link.optString("saved") == fingerprint && !link.optBoolean("post")) return
         }
@@ -234,21 +234,26 @@ internal class ChatSync(private val context: Context, private val uid: String, w
     }
 
     /**
-     * An unanswered send from before may name a file that turns out to be video. Sent again as it was, it
-     * could show the clip for the first time. With the same operation ID and only the recordings left, the
-     * server either answers that it already has it, or takes this safe version. The next pass sends the rest.
+     * An unanswered send from before may name a file that may no longer go: a video, or something since
+     * taken out of the memory. It is replayed with the same operation ID and without that file, so the
+     * server either answers that it already has it or takes this safe version. The next pass sends the rest.
      */
-    private fun withoutVideo(link: JSONObject, videos: Set<String>) {
+    private fun withoutUnsafe(link: JSONObject, safe: Set<String>) {
         val next = link.optJSONObject("next") ?: return
-        val unsafe = videos.mapNotNull { next.optString("file$it").ifBlank { null } }.toSet()
-        if (unsafe.isEmpty()) return
         val args = link.getJSONObject("pending")
         val all = args.getJSONArray("files")
-        val photos = args.getInt("photos")
-        val voices = JSONArray()
-        for (i in photos until all.length()) if (all.getString(i) !in unsafe) voices.put(all.getString(i))
-        args.put("files", voices).put("photos", 0).remove("cover")
-        videos.forEach { next.remove("file$it"); next.remove("thumb$it") }
+        val allowed = safe.mapNotNull { next.optString("file$it").ifBlank { null } }.toSet()
+        val ids = (0 until all.length()).map(all::getString)
+        if (allowed.containsAll(ids)) return
+        val count = args.getInt("photos")
+        // The cover is the first photo's small copy: when that one has to go, every picture waits.
+        val photos = if (count > 0 && ids[0] in allowed) ids.take(count).filter { it in allowed } else emptyList()
+        val kept = photos + ids.drop(count).filter { it in allowed }
+        args.put("files", JSONArray(kept)).put("photos", photos.size)
+        if (photos.isEmpty()) args.remove("cover")
+        // The server retires whatever this leaves out, so only what it still names may be used again.
+        val named = kept + args.optString("cover")
+        next.keys().asSequence().toList().forEach { if (next.getString(it) !in named) next.remove(it) }
         link.put("fingerprint", "").put("nextDetail", "")
     }
 

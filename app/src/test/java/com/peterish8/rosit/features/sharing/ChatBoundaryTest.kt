@@ -122,4 +122,25 @@ class ChatBoundaryTest {
         assertEquals(first.getJSONArray("files").toString(), second.getJSONArray("files").toString())
         assertEquals(uploads, wire.uploads.size)
     }
+
+    /** A lost send must not put back what has since been taken out, and may not reuse what the server dropped. */
+    @Test fun aReplayLeavesOutWhatWasTakenOut() = runBlocking {
+        for (gone in 0..1) {
+            emptyLibrary(); wire.calls.clear(); wire.uploads.clear()
+            val id = keep(picture(1), picture(2))
+            sync.share("bucket", id)
+            wire.lose = true
+            sync.flush()
+            val sent = wire.calls.single().second.getJSONArray("files")
+            val removed = sent.getString(gone)
+            repo.removeMedia(id, listOf(repo.memory(id)!!.assets[gone].id))
+            sync.flush()
+            val after = wire.calls.drop(1).map { it.second.getJSONArray("files") }
+            assertTrue(after.all { files -> (0 until files.length()).none { files.getString(it) == removed } })
+            assertEquals(1, after.last().length())
+            // Without its first photo nothing of the old send stands, so the other one is uploaded again.
+            if (gone == 0) assertNotEquals(sent.getString(1), after.last().getString(0))
+            else assertEquals(sent.getString(0), after.last().getString(0))
+        }
+    }
 }

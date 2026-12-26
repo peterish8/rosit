@@ -19,7 +19,7 @@ object MediaBytes {
             fun byte(i: Int) = head[i].toInt() and 0xff
             when {
                 n >= 3 && byte(0) == 0xff && byte(1) == 0xd8 && byte(2) == 0xff -> Inside.Photo
-                n >= 4 && byte(0) == 0x89 && at(1, "PNG") -> Inside.Photo
+                byte(0) == 0x89 && at(1, "PNG\r\n\u001a\n") -> Inside.Photo
                 at(0, "GIF87a") || at(0, "GIF89a") || at(0, "BM") -> Inside.Photo
                 at(0, "RIFF") && at(8, "WEBP") -> Inside.Photo
                 at(0, "RIFF") && at(8, "WAVE") -> Inside.Sound
@@ -128,8 +128,6 @@ object MediaBytes {
         }
     }
 
-    private val MOVIE_BRANDS = listOf("isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "MSNV", "M4V ", "qt  ", "3gp4", "3gp5", "3gp6")
-
     /**
      * A "motion photo" is a still with a short video stored behind it. Only the still may leave the phone.
      * Gives back [bytes] untouched when there is nothing behind the picture.
@@ -142,7 +140,8 @@ object MediaBytes {
         if (bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) {
             var at = 4
             while (at + 8 <= bytes.size) {
-                if (matches(at, "ftyp") && MOVIE_BRANDS.any { matches(at + 4, it) } && int(at - 4) in 8..256) {
+                // Any brand: a list of known ones would let a phone's own brand carry its clip out.
+                if (matches(at, "ftyp") && int(at - 4) in 8..256 && (at + 4..at + 7).all { bytes[it] in 0x20..0x7e }) {
                     var end = at - 6
                     while (end >= 2 && !(bytes[end] == 0xff.toByte() && bytes[end + 1] == 0xd9.toByte())) end--
                     if (end >= 2) return bytes.copyOf(end + 2)

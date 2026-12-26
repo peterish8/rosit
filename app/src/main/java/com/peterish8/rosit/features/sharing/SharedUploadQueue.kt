@@ -49,7 +49,7 @@ class SharedUploadQueue(private val context: Context) {
                 }
             }
             // Looked at, not trusted: an "audio" file from a camera app can be a video.
-            val bytes = safeToShare(destination, mimeType) ?: throw SharedRequestException("video")
+            val bytes = safeToShare(destination, mimeType) ?: throw SharedRequestException(whyNot(destination))
             if (bytes.size.toLong() != destination.length()) destination.outputStream().use { it.write(bytes); it.fd.sync() }
             val metadata = File(directory, "$operationId.json")
             metadata.outputStream().use { output ->
@@ -258,7 +258,7 @@ class SharedUploadWorker(context: Context, parameters: WorkerParameters) : Corou
         val file = File(File(applicationContext.filesDir, SharedUploadQueue.DIRECTORY), operation)
         if (!file.isFile || file.length() !in 1..SharedBackend.MAX_MEDIA_BYTES.toLong()) return Result.failure(workDataOf("reason" to "file_unavailable"))
         return try {
-            val bytes = withContext(Dispatchers.IO) { safeToShare(file, mime) } ?: return Result.failure(workDataOf("reason" to "video"))
+            val bytes = withContext(Dispatchers.IO) { safeToShare(file, mime) } ?: return Result.failure(workDataOf("reason" to whyNot(file)))
             val client = SharedBackend(BuildConfig.SHARED_CONVEX_URL, BuildConfig.SHARED_WORKER_URL) {
                 account.idToken(uid)
             }
@@ -282,6 +282,9 @@ internal fun safeToShare(file: File, mimeType: String): ByteArray? {
     if (MediaBytes.inside(file) != (if (photo) Inside.Photo else Inside.Sound)) return null
     return file.readBytes().let { if (photo) MediaBytes.stillOnly(it) else it }
 }
+
+/** Why [safeToShare] said no. */
+private fun whyNot(file: File) = if (MediaBytes.inside(file) == Inside.Moving) "video" else "unverified"
 
 private val terminalUploadErrors = setOf("access", "authentication", "quota", "invalid", "conflict", "expired", "account_changed", "not_configured", "file_unavailable", "file_too_large", "invitation", "not_found")
 private const val MAX_UPLOAD_RETRIES = 5
