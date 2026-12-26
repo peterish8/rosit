@@ -34,15 +34,17 @@ import org.json.JSONObject
 
 /** One shared thing as it is now. Files are named by their server ids. [whole] is false while its words are still on their way. */
 internal class Copy(val title: String?, val day: Long? = null, val meta: String? = null, val photos: List<String> = emptyList(), val voices: List<String> = emptyList(),
-    val body: String? = null, val story: String? = null, val transcript: String? = null, val menu: List<Item> = emptyList(), val whole: Boolean = true)
+    val body: String? = null, val story: String? = null, val transcript: String? = null, val menu: List<Item> = emptyList(), val whole: Boolean = true,
+    /** The small picture it has on its card, as it is now. */
+    val cover: String? = null)
 
 /** What was touched: where it is on the screen, the picture already there, and what it is from now on. Null is: no longer shared. */
-internal class Opening(val id: String, val from: Pose?, val cover: String?, val now: Flow<Copy?>)
+internal class Opening(val id: String, val from: Pose?, val now: Flow<Copy?>)
 
 /** A shared memory, touched in the chat. Only whoever shared it can stop. */
 internal fun memoryOpening(stage: Stage, card: String, shown: JSONObject, from: Pose?, wires: Flow<Cards?>, stop: (link: String) -> Unit): Opening {
     val id = "$GUEST:$card"
-    return Opening(id, from, shown.optString("cover").ifEmpty { null }, copies(card, shown, wires) { now ->
+    return Opening(id, from, copies(card, shown, wires) { now ->
         if (!now.optBoolean("mine")) emptyList() else listOf(Item("Stop sharing", Icon.Close, ink = ROSE) {
             stage.menu = false
             stage.askFirst("Stop sharing this memory?", "Every copy in this chat will close. Your diary stays on this phone.", "Stop sharing", red = true) { stage.a.leave("$GUEST/$id"); stop(now.getString("link")) }
@@ -53,7 +55,7 @@ internal fun memoryOpening(stage: Stage, card: String, shown: JSONObject, from: 
 /** A photo sent in the chat. [rows] are the messages as they change: once its photo is taken away, it closes. */
 internal fun photoOpening(stage: Stage, message: JSONObject, from: Pose?, rows: Flow<List<JSONObject>>, react: (JSONObject, String) -> Unit, remove: (JSONObject) -> Unit): Opening {
     val seq = message.getLong("seq")
-    return Opening("$GUEST:$seq", from, message.getString("photo"), rows.mapNotNull { all -> all.firstOrNull { it.getLong("seq") == seq } }.map { now ->
+    return Opening("$GUEST:$seq", from, rows.mapNotNull { all -> all.firstOrNull { it.getLong("seq") == seq } }.map { now ->
         if (now.optString("photo").isEmpty()) null else photoCopy(now, listOfNotNull(
             Item("React", Icon.Smile, rows = REACTIONS.map { mark -> Item(mark, chosen = now.myReaction() == mark) { stage.menu = false; react(now, mark) } }),
             if (now.getBoolean("mine")) Item("Remove photo", Icon.Trash, ink = ROSE) { stage.menu = false; remove(now) } else null))
@@ -93,7 +95,7 @@ internal fun copies(id: String, shown: JSONObject, wires: Flow<Cards?>, menu: (J
 internal fun copyOf(card: JSONObject, detail: JSONObject?, menu: List<Item>): Copy {
     fun words(name: String) = detail?.optString(name)?.takeIf(String::isNotBlank)
     val files = (detail?.getJSONArray("files") ?: JSONArray()).let { all -> List(all.length(), all::getString) }; val photos = card.getInt("photos")
-    return Copy(card.optString("title"), card.getLong("day"), null, files.take(photos), files.drop(photos), words("body"), words("story"), words("transcript"), menu, detail != null)
+    return Copy(card.optString("title"), card.getLong("day"), null, files.take(photos), files.drop(photos), words("body"), words("story"), words("transcript"), menu, detail != null, card.optString("cover").ifEmpty { null })
 }
 
 /** The server said no, which is not the same as not being reached. */
@@ -142,14 +144,14 @@ internal fun SharedCopy(opening: Opening, load: suspend (String) -> ByteArray, c
             snapshotFlow { attempt }.collectLatest { try {
                 opening.now.collectLatest { copy ->
                     if (copy == null) { stage.origin = null; leave(); return@collectLatest }
-                    val cover = opening.cover?.let { try { fetch(it) } catch (e: CancellationException) { throw e } catch (e: Exception) { if (refused(e)) throw e; null } }
+                    val cover = copy.cover?.let { try { fetch(it) } catch (e: CancellationException) { throw e } catch (e: Exception) { if (refused(e)) throw e; null } }
                     if (cover != null && seen == null) withContext(Dispatchers.IO) { tint = tintOf(cover); seen = upright(cover) }
                     if (copy.whole) known = true else if (known) return@collectLatest
                     show(copy, cover)
                     val names = copy.photos + copy.voices; var missing = 0
                     for (name in names) if (!file(name).exists()) try { fetch(name); show(copy, cover) }
                         catch (e: CancellationException) { throw e } catch (e: Exception) { if (refused(e)) throw e; missing++ }
-                    if (copy.whole) withContext(Dispatchers.IO) { val keep = (names + listOfNotNull(opening.cover)).map { file(it).name }; folder.listFiles()?.forEach { if (it.name !in keep) it.delete() } }
+                    if (copy.whole) withContext(Dispatchers.IO) { val keep = (names + listOfNotNull(copy.cover)).map { file(it).name }; folder.listFiles()?.forEach { if (it.name !in keep) it.delete() } }
                     if (missing > 0) a.say("Some of it didn’t open.", "Try again") { attempt++ }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {

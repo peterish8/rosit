@@ -198,5 +198,5 @@ These are proposals after the verified video and conversation work. They are not
 
 - A shared memory, a photo sent in the chat and a file under "Notes and files" open on the app's own letter page: the photo travels there from its card, swipe down for full screen, swipe up to read, the same voice bar and glass menu. The old page with its list of buttons and the media dialog are gone.
 - Choosing a memory is the app's search page. Every question uses the app's own sheet, every menu its glass, and Moments is a wall like the one on Home.
-- Tests: `ChatScreenTest` opens, reads, listens to, stops, loses and is refused a shared copy, locks over one, restores a saved route, chooses a memory, and does the same with large text and reduced motion.
+- Tests: `ChatScreenTest` opens, reads, listens to, stops, loses and is refused a shared copy, locks over one, restores a saved route, chooses a memory, and opens one with large text and reduced motion. The "Notes and files" route is not driven.
 - Not verified: two real accounts, a slow connection, sound, TalkBack and the feel of the photo's travel on a phone.

@@ -118,10 +118,12 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun open() {
         if (opened) return
         opened = true
-        // Shared copies that were open when Android ended Rosit.
-        guestFiles(getApplication()).deleteRecursively()
         viewModelScope.launch {
-            try { withContext(Dispatchers.IO) { db.openHelper.writableDatabase.version } }
+            try { withContext(Dispatchers.IO) {
+                // Shared copies that were open when Android ended Rosit.
+                guestFiles(getApplication()).deleteRecursively()
+                db.openHelper.writableDatabase.version
+            } }
             catch(e:Exception) {
                 opened=false
                 library=Library(loaded=true,problem="Could not open the library. Check available storage and retry. Your original files are still on this phone.")

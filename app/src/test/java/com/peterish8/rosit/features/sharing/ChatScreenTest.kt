@@ -230,6 +230,13 @@ class ChatScreenTest : Screens() {
         rule.onNodeWithContentDescription("Cover photo").performClick(); wait { st.s == "letter" && st.open?.voice != null }; run(1.0); shot("large-letter")
     }
 
+    @Test fun aPictureTakenOffACardIsNotShownAgain() {
+        val card = JSONObject("""{"title":"At the lake","day":1,"photos":1,"voices":0,"cover":"c1"}""")
+        assertEquals("c1", copyOf(card, null, emptyList()).cover)
+        card.remove("cover"); card.put("photos", 0)
+        assertEquals(null, copyOf(card, null, emptyList()).cover)
+    }
+
     @Test fun conversation() {
         rows = talk
         talking(18.1f)

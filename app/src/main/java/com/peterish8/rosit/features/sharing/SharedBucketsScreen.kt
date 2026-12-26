@@ -302,8 +302,8 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                 items(contributions, key = { it.id }) { memory ->
                     val from = members.firstOrNull { it.subject == memory.author }?.name ?: "Member"; val photo = memory.kind == "photo"
                     SharedRow(memory, from, viewing?.id == "$GUEST:${memory.id}" && LocalLive.current) { media ->
-                        viewing = Opening("$GUEST:${memory.id}", null, media.takeIf { photo }, flowOf(Copy(if (photo) "A photo" else "A recording", meta = "From $from.",
-                            photos = listOf(media).filter { photo }, voices = listOf(media).filter { !photo }, story = memory.text)))
+                        viewing = Opening("$GUEST:${memory.id}", null, flowOf(Copy(if (photo) "A photo" else "A recording", meta = "From $from.",
+                            photos = listOf(media).filter { photo }, voices = listOf(media).filter { !photo }, story = memory.text, cover = media.takeIf { photo })))
                     }
                 }
             }

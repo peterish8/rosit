@@ -193,7 +193,7 @@ internal fun JSONObject.myReaction() = optJSONArray("reactions")?.rows()?.firstO
 internal fun photoCopy(message: JSONObject, menu: List<Item>): Copy {
     val words = message.optString("text").trim(); val title = plainTitle(words)
     return Copy(title.ifBlank { "A photo" }, meta = if (message.getBoolean("mine")) "Sent by you." else "Sent to you.", photos = listOf(message.getString("photo")),
-        story = words.takeUnless { it.trimEnd('.', ',', '…') == title }, menu = menu)
+        story = words.takeUnless { it.trimEnd('.', ',', '…') == title }, menu = menu, cover = message.getString("photo"))
 }
 
 /** Every photo sent here, newest first, side by side like the memories of Home. Null until the first answer. */
@@ -203,6 +203,8 @@ internal fun Moments(rows: List<JSONObject>?, back: () -> Unit, older: () -> Uni
         RositHeader("Moments", RositTint.Buckets, com.peterish8.rosit.v2.Icon.Photo, back) {}
         // One whose photo was taken away leaves no gap here.
         val all = rows?.filter { it.optString("photo").isNotEmpty() }
+        // Where everything fetched so far was taken away, older photos are still asked for.
+        if (all?.isEmpty() == true && rows.isNotEmpty()) LaunchedEffect(rows.size) { older() }
         if (all.isNullOrEmpty()) Surface(shape = RoundedCornerShape(20.dp), color = FROST, contentColor = Color.White) {
             Text(if (rows == null) "Opening photos…" else "No photos yet. Take one with the camera in chat.", Modifier.padding(16.dp))
         } else {
