@@ -131,3 +131,12 @@ These are proposals after the verified video and conversation work. They are not
 4. **Listening and transcripts.** Where genuine word or segment timing exists, let tapping a transcript segment seek the recording and highlight the active passage. Keep plain text usable without timing. Never fabricate timing or upload a recording automatically. Test edits, missing timing, variable speed and large text.
 5. **Guided phone transfer.** Guide the owner through creating an encrypted backup, verifying it, moving it and checking restored counts and playable samples on a separate device. Explain the difference between a successful preview and completed restore. Preserve the source phone throughout interruption or failure.
 6. **Larger library testing.** Generate synthetic libraries of increasing size. Measure cold start, search latency, scrolling, restore time and storage pressure. Change indexing, caching or pagination only after identifying a bottleneck. Repeat the same dataset and accessibility checks after each improvement.
+
+## Progress record
+
+### Phase 0, baseline (27 December 2026, IST)
+
+- Checkpoint: `a3c07aa` on `codex/rosit-everyday`, with `cc90f5e` as an ancestor. `main` was one commit ahead (release notes only).
+- GitHub Actions "Android checks" on the checkpoint: debug unit and screen tests with `assembleDebug` passed; release unit tests, lint and assembly passed. These runs are the baseline that later phases are compared with. The logs do not print test counts. The last written count is 116 tests, 115 passed and 1 skipped (`MeaningTest` needs the model files), lint 0 errors.
+- Present in source and covered by the screen tests above: direct Talk and Write, photo-only Keep, day and bucket origin, draft undo, search filters, Home rotation exclusions, cover and order, voice controls, backup preview and text export.
+- Not run: an emulator or phone. The work was done in a container with no Android SDK, so SDK, screen size, font scale and motion settings on a device are unrecorded, and the manual regression checks in the table above are still open.
