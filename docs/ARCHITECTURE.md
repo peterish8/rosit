@@ -66,7 +66,8 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 ## Storage
 
 - Room, version 10: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book.
-- Photos and voice are private files (`data/PrivateMediaStore.kt`).
+- Photos, voice and video are private files (`data/PrivateMediaStore.kt`). A picked video is copied once in pieces, up to 100 MiB, and kept only if it holds a video track this phone can read. It is never transcoded or trimmed. Stills of clips (`posters/`) are made from the clip when missing and are never backed up or shared.
+- Video uses the existing asset tables, so there is no migration. One encrypted backup may now restore up to 8 GiB.
 - Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.
 - `data/PreUpgradeCopy.kt` sets the 1.x database aside once, before 2.x first opens it.
 - Backups are encrypted files (`data/EncryptedBackup.kt`, `BackupArchive.kt`), or rolling copies in a chosen folder (`LibraryFolderBackup.kt`).

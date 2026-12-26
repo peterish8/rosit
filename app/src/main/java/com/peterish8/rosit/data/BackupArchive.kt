@@ -27,7 +27,7 @@ internal object BackupArchive {
     private const val TAG_BYTES = 16
     private const val PBKDF2_ITERATIONS = 310_000
     // Allow ZIP metadata overhead in addition to the decompressed payload ceiling.
-    private const val MAX_ARCHIVE_BYTES = (2L * 1024 + 64) * 1024 * 1024
+    private const val MAX_ARCHIVE_BYTES = (8L * 1024 + 64) * 1024 * 1024
 
     fun encrypt(source: File, destination: File, password: CharArray) {
         val totalBytes = source.length()

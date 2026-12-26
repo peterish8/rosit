@@ -444,7 +444,8 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
     companion object {
         const val MIN_PASSWORD_CHARS = 10
         private const val FORMAT_VERSION = 1
-        private const val MAX_RESTORE_BYTES = 2L * 1024 * 1024 * 1024
+        // Clips of up to 100 MB each live in the library, so the ceiling is well above a few of them.
+        private const val MAX_RESTORE_BYTES = 8L * 1024 * 1024 * 1024
         private const val BLOB_MARKER = "__rosit_blob__"
     }
 }

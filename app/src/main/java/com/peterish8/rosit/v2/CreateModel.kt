@@ -52,6 +52,7 @@ data class Create(
     val visionBusy: Boolean = false, val visionError: Boolean = false, val visionLabels: List<String> = emptyList(),
 ) {
     val photos get() = draft.media.filter { it.mimeType.startsWith("image/") }
+    val videos get() = draft.media.filter { it.mimeType.startsWith("video/") }
     val voice get() = draft.media.firstOrNull { it.mimeType.startsWith("audio/") }
     val empty get() = draft.media.isEmpty() && listOf(draft.title, draft.story, draft.body, draft.transcript).all { it.isNullOrBlank() }
     val bucketName get() = bucket?.name ?: newBucket
@@ -161,6 +162,29 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             temporary?.delete()
             if (state.draft.id == into) state = state.copy(adding = state.adding - 1)
         } }
+    }
+    /**
+     * Clips are copied one at a time and each is in the draft as soon as it is whole, so a failure or a
+     * closed screen keeps the ones already there. [into] is the draft the picker was opened for.
+     */
+    fun addVideos(uris: List<Uri>, into: String? = null) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            // Android may have closed Rosit behind the picker: wait for the same draft to come back.
+            if (handle.get<String>("draft") != null) ready.await()
+            val draft = into ?: state.draft.id
+            if (state.draft.id != draft) { state = state.copy(problem = "That memory is no longer open. Pick the video again."); return@launch }
+            state = state.copy(adding = state.adding + uris.size)
+            var failed: String? = null
+            inOrder.withLock { for (uri in uris) try {
+                val item = media.stageVideo(getApplication<Application>().contentResolver, uri)
+                if (state.draft.id != draft || state.draft.media.any { it.sha256 == item.sha256 }) media.discardStage(item.stagingId)
+                else set(now = true) { it.copy(draft = it.draft.copy(media = it.draft.media + item)) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = plainProblem(e) } finally {
+                if (state.draft.id == draft) state = state.copy(adding = state.adding - 1)
+            } }
+            failed?.let { state = state.copy(problem = it) }
+        }
     }
     fun drop(item: StagedMedia) {
         val wasFirstPhoto = state.photos.firstOrNull() == item
@@ -376,6 +400,8 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     fun saveDraft(done: (saved: Boolean) -> Unit) {
         viewModelScope.launch {
             if (state.recording) { val wait = CompletableDeferred<Unit>(); doneTalking { wait.complete(Unit) }; withTimeoutOrNull(4_000) { wait.await() } }
+            // What is still being copied belongs in this draft, so leaving waits for it.
+            if (state.adding > 0) inOrder.withLock { }
             autosave?.cancel()
             if (store()) { val had = !state.empty; if (!had) V2Store.chooseDay(getApplication(), state.draft.id, false); begin(); handle.remove<String>("draft"); done(had) }
         }

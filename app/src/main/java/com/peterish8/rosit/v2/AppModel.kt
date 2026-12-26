@@ -19,6 +19,8 @@ import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.RositPreferenceStore
 import com.peterish8.rosit.data.RositPreferences
 import com.peterish8.rosit.data.ShareImportCoordinator
+import com.peterish8.rosit.data.clipLength
+import com.peterish8.rosit.data.poster
 import com.peterish8.rosit.features.keepsakes.KeepsakeRules
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -47,7 +49,15 @@ import java.util.Locale
 data class Mem(
     val id: String, val title: String, val letter: String, val at: ZonedDateTime, val photos: List<File>, val voice: File?,
     val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
-) { val day: LocalDate get() = at.toLocalDate() }
+    val videos: List<Clip> = emptyList(),
+) {
+    val day: LocalDate get() = at.toLocalDate()
+    /** What a memory is shown by: its photos, or one still of a clip when there are none. Never what is shared. */
+    val face: List<File> get() = photos.ifEmpty { listOfNotNull(videos.firstOrNull()?.still) }
+}
+
+/** One kept clip. [still] is a local picture of it, when this phone could make one. */
+data class Clip(val id: String, val file: File, val still: File?, val millis: Long)
 
 /** Only the words visible in the letter. Never include the recording or hidden transcript. */
 internal fun Mem.readableLetter() = listOf(title, day.toString(), letter.takeUnless { it == title }.orEmpty(),
@@ -140,7 +150,10 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             val (letter, ps) = splitPs(letterOf(m))
             return Mem(m.id, m.title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }, letter, at,
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
-                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps)
+                m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps,
+                m.assets.filter { it.mimeType.startsWith("video/") }.mapNotNull { a ->
+                    files[a.id]?.let { file -> Clip(a.id, file, poster(media.posters, a.sha256, file), clipLength(a.sha256, file)) }
+                })
         }
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
@@ -245,6 +258,30 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             else say((if (fresh.size == 1) "One photo added" else "${fresh.size} photos added") + if (uris.size > room) ". A memory holds $MOST_PHOTOS" else "", "Undo") { change("They are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
         } finally { staged.forEach { media.discardStage(it.stagingId) } }
     } }
+    /** More clips for a memory that is already kept. The ones that work are kept even when another does not. */
+    fun addVideos(id: String, uris: List<Uri>) { if (uris.isNotEmpty()) change("The video was not added. The memory is as it was.") {
+        say(if (uris.size == 1) "Adding your video…" else "Adding your videos…")
+        val staged = ArrayList<StagedMedia>(); var failed: String? = null
+        try {
+            for (uri in uris) try { staged += media.stageVideo(getApplication<Application>().contentResolver, uri) }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { failed = plainProblem(e) }
+            if (staged.isEmpty()) { say(failed ?: "The video was not added."); return@change }
+            val fresh = repo.addMedia(id, staged)
+            val added = when (fresh.size) { 0 -> "Already in this memory"; 1 -> "One video added"; else -> "${fresh.size} videos added" }
+            if (failed != null) say("$added. $failed")
+            else if (fresh.isEmpty()) say(added)
+            else say(added, "Undo") { change("The videos are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
+        } finally { staged.forEach { media.discardStage(it.stagingId) } }
+    } }
+    /** Takes one clip out, keeping a copy aside until Undo is no longer offered. */
+    fun removeVideo(memory: Mem, clip: Clip) = change("The video is still in the memory.") {
+        val asset = memory.record.assets.firstOrNull { it.id == clip.id } ?: return@change
+        val aside = media.stageKept(clip.file, asset.mimeType, asset.sha256)
+        repo.removeMedia(memory.id, listOf(clip.id))
+        say("Video taken out", "Undo") { change("The video could not be put back.") {
+            try { repo.addMedia(memory.id, listOf(aside)); say("Video put back") } finally { media.discardStage(aside.stagingId) }
+        } }
+    }
     private fun putBack(before: Map<String, Set<String>>) = change("That could not be undone.") { repo.setBuckets(before); say("Back where ${if (before.size == 1) "it was" else "they were"}") }
     /** Moves memories to one bucket, or to none. [from] is the bucket they are being looked at in: the other buckets they are in stay as they are. */
     fun move(all: List<Mem>, bucket: BucketEntity?, newName: String?, from: String? = null) = change("Nothing was moved. Try again.") {

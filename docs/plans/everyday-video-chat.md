@@ -149,3 +149,11 @@ These are proposals after the verified video and conversation work. They are not
 - The bucket's "Add photo or voice file" path checks tracks too.
 - Tests: `MediaBytesTest`, `ShareableTest`, `ChatBoundaryTest` with a transport that records every call and byte, on synthetic fixtures in `app/src/test/resources/media/`.
 - Not verified: a real two-account share.
+
+### Phase 2, import and storage
+
+- `PrivateMediaStore.stageVideo` copies and checks a clip. The photo path refuses anything with a video track. `CreateModel.addVideos` adds clips one at a time, bound to the draft that asked; `AppModel.addVideos` does the same for a kept memory. A failed clip does not remove the ones that worked.
+- Clips do not count towards the 20 photo limit.
+- Tests: `VideoImportTest` (silent and WebM clips, wrong types, the size limit and one byte over, a clip beside 20 photos).
+- The system picker entry points are in the Phase 3 commit.
+- Not verified: a real picker, revoked access, low storage, a backup of a large library on a phone.

@@ -36,6 +36,7 @@ class ChatBoundaryTest {
         }
     }
 
+    private var legacy = false
     private val wire = Wire()
     private val repo get() = RositData.repository(app)
     private val sync get() = ChatSync(app, "me", wire)
@@ -54,7 +55,12 @@ class ChatBoundaryTest {
 
     private suspend fun keep(vararg files: File, story: String? = null): String {
         val media = PrivateMediaStore(app)
-        val staged = files.map { media.stage(app.contentResolver, Uri.fromFile(it)) }
+        val staged = files.map { file ->
+            if (MediaBytes.inside(file) != Inside.Moving) media.stage(app.contentResolver, Uri.fromFile(file))
+            else media.stageVideo(app.contentResolver, Uri.fromFile(file), facts = { VideoFacts(64, 48, 500) })
+                // Libraries made before videos could be kept filed some clips as sound.
+                .let { if (legacy) it.copy(mimeType = "audio/mp4") else it }
+        }
         return repo.save(MemoryDraft(title = "A day", story = story, media = staged)).memoryId
     }
 
@@ -62,6 +68,7 @@ class ChatBoundaryTest {
 
     @Test fun photosAndVoiceGoAndTheClipStays() = runBlocking {
         val a = picture(1); val b = picture(2); val clip = fixture("clip.mp4"); val voice = fixture("voice.mp4")
+        legacy = true
         val id = keep(a, clip, b, voice)
         assertEquals("The old sniffer calls this clip sound", "audio/mp4", repo.memory(id)!!.assets[1].mimeType)
         sync.share("bucket", id); sync.flush()
