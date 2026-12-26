@@ -188,7 +188,7 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
             }, Modifier.fillMaxSize())
         }
         Tap("Close video", { st.showing = null }, Modifier.at(16f, 50f).box(48f, 48f), fill = Color.White.copy(alpha = .15f)) { Glyph(Icon.Close) }
-        T(if (clips.size > 1) "${at + 1} of ${clips.size}" else "Video", 18f, 26f, Modifier.at(72f, 61f).width(246f), lines = 1, most = 1.15f, tabular = true, align = androidx.compose.ui.text.style.TextAlign.Center)
+        T(if (clips.size > 1) "${at + 1} of ${clips.size}" else "Video", 18f, 26f, Modifier.at(72f, 61f).width(246.dp), lines = 1, most = 1.15f, tabular = true, align = androidx.compose.ui.text.style.TextAlign.Center)
 
         Column(Modifier.at(24f, tall - 244f).width(342.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             if (projector.state == Reeling.Failed) {
