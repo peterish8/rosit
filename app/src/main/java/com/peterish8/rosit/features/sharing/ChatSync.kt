@@ -183,6 +183,8 @@ internal class ChatSync(private val context: Context, private val uid: String, w
 
         // A file that can not be checked must not travel, not even inside an older unanswered send.
         if (share.unsure > 0) throw SharedRequestException("unverified")
+        // Checked before anything is sent, a replay or a change of name or day included.
+        shareBlock(memory, share)?.let { throw SharedRequestException(it) }
         // Replay a lost acknowledgement with the exact same operation and file IDs.
         if (link.has("pending")) {
             withoutUnsafe(link, share.files.map { it.sha256 }.toSet())
@@ -194,8 +196,6 @@ internal class ChatSync(private val context: Context, private val uid: String, w
         args.put("operationId", op).put("expected", link.optInt("revision")).put("post", link.optBoolean("post"))
             .put("title", memory.title.orEmpty()).put("day", memory.eventDate)
         link.put("op", op).put("nextDetail", detailKey)
-        // Checked before a change of name or day too, not only before an upload.
-        shareBlock(memory, share)?.let { throw SharedRequestException(it) }
         if (link.optString("detail") == detailKey) {
             link.put("pending", args).put("fingerprint", fingerprint)
             store(key, link)
