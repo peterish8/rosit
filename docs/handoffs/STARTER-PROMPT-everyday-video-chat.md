@@ -12,9 +12,10 @@ Read these files in order before editing.
 4. docs/lessons.md
 5. docs/decisions.md
 6. DESIGN.md
-7. docs/handoffs/HANDOFF-2026-12-22-rosit-calendar-buckets-home.md for historical context only.
+7. docs/plans/everyday-video-chat.md in full, including the test matrix and backlog.
+8. docs/handoffs/HANDOFF-2026-12-22-rosit-calendar-buckets-home.md for historical context only.
 
-Verify that cc90f5eb3e1609aa178c0a0c7e5d385cbf03726c is an ancestor of HEAD. The next commit contains these instructions. Use section 7 of the handoff for bundle recovery. Do not start from main alone.
+Verify that cc90f5eb3e1609aa178c0a0c7e5d385cbf03726c is an ancestor of HEAD. Use section 7 of the handoff to check out the latest feature branch directly from GitHub. Make sure docs/plans/everyday-video-chat.md is present. Preserve the checkpoint work, execute phases 0 through 6 in order and report the proposed follow-ups separately.
 
 The owner authorised implementation and testing. Preserve Last Light and existing functionality. Use FBX and Astra Ambition if installed. Work through real user journeys, try to break each one with synthetic data, and verify the rendered results. Follow the handoff defaults for open questions. Ask once only if a consequential choice remains blocked.
 

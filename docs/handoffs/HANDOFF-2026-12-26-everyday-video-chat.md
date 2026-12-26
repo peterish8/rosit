@@ -2,7 +2,7 @@
 
 ## 1. Read first
 
-1. This document and [the starter prompt](STARTER-PROMPT-everyday-video-chat.md).
+1. This document, [the starter prompt](STARTER-PROMPT-everyday-video-chat.md) and [the full phase plan](../plans/everyday-video-chat.md).
 2. [AGENTS.md](../../AGENTS.md), [architecture](../ARCHITECTURE.md), [lessons](../lessons.md) and [decisions](../decisions.md), especially the December 26 entries.
 3. [Last Light design](../../DESIGN.md). Compare actual screenshots with it.
 4. [Previous tracked handoff](HANDOFF-2026-12-22-rosit-calendar-buckets-home.md) for background only. Its release permissions applied to that work. Later local handoffs were untracked and are unnecessary for this task.
@@ -12,7 +12,7 @@
 
 Rosit is a private Android scrapbook built with Kotlin, Compose, Room and app-private files. The shipping source is app/. Work in the checkout of https://github.com/peterish8/rosit on branch `codex/rosit-everyday`. Use JDK 17 or 21, Android SDK 36 and the Gradle wrapper. The defaults in app/build.gradle.kts are 2.2.6 (31). Leave them unchanged. Section 7 has the commands.
 
-The base is `aac152fc019f8455026a4fe724bef21d89d5154f`. The implementation checkpoint is `cc90f5eb3e1609aa178c0a0c7e5d385cbf03726c`. A second documentation commit adds this file. The local branch was absent from origin at handoff. Verify ancestry before editing.
+The base is `aac152fc019f8455026a4fe724bef21d89d5154f`. The implementation checkpoint is `cc90f5eb3e1609aa178c0a0c7e5d385cbf03726c`. The original handoff is f0131db. Use the latest feature branch tip for the complete plan. Verify ancestry before editing.
 
 ## 3. Goal and current status
 
@@ -29,7 +29,8 @@ All requests below were received on 2026-12-26.
 | Rejected | “no proper spacing and btns positioning” | Rework current chat controls and rhythm. Preserve existing actions. |
 | Approved | “pls web search chat animatiosn and ui ux” | Research was started. See section 6. |
 | Presented | Separate attachment action and camera changing to Send | A candidate design. Validate it on screen. |
-| Approved | “Make a checkpoint commit” and “Commit the handoff too” | Two local commits. Continue implementation and tests. No permission here to push, merge, publish, deploy or change accounts. |
+| Approved | “Make a checkpoint commit” and “Commit the handoff too” | Checkpoint and handoff committed. Continue implementation and tests. |
+| Approved | “push the branch to github too” and “ur entire plan detailedly” | Push the checkpoint, handoff and plan to the feature branch. No merge, release, deploy or account changes. |
 | Open | Video-only sharing, clip limits and supported formats | Use section 12 defaults. |
 
 ## 5. What was done this session
@@ -50,21 +51,20 @@ Paths in this section start under `app/src/main/java/com/peterish8/rosit/`.
 | `git show --stat cc90f5e` | Inventory of the 24 checkpoint files. Use `git diff aac152f cc90f5e -- app/src` for exact code. |
 | `build/shots/` | Regenerate with screen tests. Inspect capture-choices, only-photo, continue-home, filter-photos, find-setting, listen-controls and order-photos PNGs. Compare chat-evening, chat-large-still, chat-going-in, chat-empty and chat-failed before editing. |
 | `app/build/test-results/test{Debug,Release}UnitTest/` and `app/build/reports/lint-results-release.txt` | Local generated evidence. Rebuild on the new machine. |
-| `rosit-everyday.bundle` | Optional two-commit transfer outside Git. Requires the base above. No PR or deployment was created. |
+| [GitHub branch](https://github.com/peterish8/rosit/tree/codex/rosit-everyday) | Contains the code, handoff, starter and full implementation plan. |
 | Local skills | 18 FBX skills from [upstream](https://github.com/mugiwaraluffy56/skills/tree/main/skills) installed under the operator's Codex skills directory. Astra Ambition is local too. A cloud checkout may lack these. Work from the goals and acceptance checks here when absent. |
 | Design research | [Compose list animations](https://developer.android.com/develop/ui/compose/lists#item-animations) for stable keys and placement, [keyboard insets](https://developer.android.com/develop/ui/compose/system/insets-ui) for IME movement, [Stream message lists](https://getstream.io/chat/docs/sdk/android/compose/message-components/message-list/) for sender groups and scroll behavior. Use existing Compose components. |
 
 ## 7. How to work with the artifacts
 
-From a full clone containing the base, if the branch is missing and the bundle is attached, run the following in a clean checkout. Replace the bundle path with the attachment location.
+For a fresh workspace use the following commands.
 
 ```sh
-git bundle verify /path/to/rosit-everyday.bundle
-git fetch /path/to/rosit-everyday.bundle refs/heads/codex/rosit-everyday
-git switch -c codex/rosit-everyday FETCH_HEAD
+git clone --branch codex/rosit-everyday https://github.com/peterish8/rosit.git
+cd rosit
 ```
 
-If the branch already exists, switch to it and verify the handoff is present. On a shallow clone fetch the base history first. Preserve unrelated changes. If the checkpoint is unavailable, request the bundle or branch before rebuilding anything.
+In an existing checkout, preserve unrelated work. Fetch the feature ref with `git fetch origin refs/heads/codex/rosit-everyday:refs/remotes/origin/codex/rosit-everyday`. Switch to the branch or create it with `git switch --track origin/codex/rosit-everyday`. Fast-forward an older local copy with `git merge --ff-only origin/codex/rosit-everyday`. Fetch missing history if the checkout is shallow. Verify the plan and checkpoint are present.
 
 ```sh
 git status --short --branch
