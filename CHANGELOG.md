@@ -2,6 +2,12 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
+## 2.3.0 (32)
+
+- A memory can hold videos, and you play them in the app. Videos stay on your phone.
+- Pages that still looked old now look and move like the rest of Rosit: photos open the same way everywhere, with the same menus and questions.
+- An encrypted backup now includes your videos.
+
 ## 2.2.4 (29)
 
 - Settings now keeps Faster screens and Small touches together under Screen and touch.
