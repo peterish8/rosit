@@ -2,6 +2,8 @@
 
 Read the [handoff](../handoffs/HANDOFF-2026-12-26-everyday-video-chat.md) for setup, test commands, source references and permissions. The [starter prompt](../handoffs/STARTER-PROMPT-everyday-video-chat.md) is the entry point for a fresh session. All paths below are relative to app/src/main/java/com/peterish8/rosit/ unless otherwise stated.
 
+Follow the [starter workflow](../handoffs/STARTER-PROMPT-everyday-video-chat.md) throughout phases 0–6. Record evidence, commit and push each phase to codex/rosit-everyday before moving on. Open one PR into main after the complete implementation passes verification. Leave it open for review. The follow-up roadmap is outside this PR.
+
 ## What success looks like
 
 Someone picks two photos and a short video, writes a sentence, leaves halfway through and returns tomorrow. The draft still has all three items in the intended memory. They keep it, reopen it offline, play the clip, then share the memory. Before confirming, they can see that two photos and their words will go to the conversation and the video stays on their phone. The recipient sees the two photos in order, without a broken tile. Replacing the private clip changes nothing in the conversation.

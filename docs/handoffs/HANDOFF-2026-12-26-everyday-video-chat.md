@@ -31,6 +31,7 @@ All requests below were received on 2026-12-26.
 | Presented | Separate attachment action and camera changing to Send | A candidate design. Validate it on screen. |
 | Approved | “Make a checkpoint commit” and “Commit the handoff too” | Checkpoint and handoff committed. Continue implementation and tests. |
 | Approved | “push the branch to github too” and “ur entire plan detailedly” | Push the checkpoint, handoff and plan to the feature branch. No merge, release, deploy or account changes. |
+| Approved | “commits and pushes after each phase and opens a pr once everything is properly implemented and tested” | Follow the [starter workflow](STARTER-PROMPT-everyday-video-chat.md). Commit and push each phase to codex/rosit-everyday. After all phases pass, open one PR into main and leave it open for review. |
 | Open | Video-only sharing, clip limits and supported formats | Use section 12 defaults. |
 
 ## 5. What was done this session
