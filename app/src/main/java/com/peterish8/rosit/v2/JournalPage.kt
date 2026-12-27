@@ -1,5 +1,6 @@
 package com.peterish8.rosit.v2
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
@@ -8,7 +9,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +61,9 @@ import java.time.*
         }
     }
     val thought = entries.firstOrNull { it.id == thoughtId } ?: entries.firstOrNull()
-    Sheet(st, "journal", selected.format(day("d MMMM yyyy")), top = 114f, back = { a.back() }) {
+    BackHandler(active && calendar) { calendar = false }
+    Sheet(st, "journal", selected.format(day("d MMMM yyyy")), top = 114f,
+        back = { if (calendar) calendar = false else a.back() }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Tap(if (calendar) "Previous month" else "Previous day", {
@@ -142,17 +144,23 @@ import java.time.*
                 }
                 Tap("Suggested photos", { a.go("suggested/$selected") }, Modifier.size(48.dp)) { Glyph(Icon.Photo, 20f, SOFT) }
             }
-            if (journal && entries.size > 1) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                entries.forEachIndexed { index, entry ->
+            if (journal && entries.size > 1) {
+                val times = rememberLazyListState()
+                LaunchedEffect(thought?.id, entries) {
+                    val index = entries.indexOf(thought)
+                    if (index >= 0 && times.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                        times.scrollToItem(index)
+                    }
+                }
+                LazyRow(Modifier.fillMaxWidth(), state = times, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
                     val label = journalStamp(entry, lib, selected)
                     val chosen = thought?.id == entry.id
                     Tap("Thought ${index + 1}, $label", { thoughtId = entry.id },
                         Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp),
                         if (chosen) Color.White.copy(.12f) else Color.Transparent, chosen = chosen) {
                         T(label, 15f, 22f, Modifier.padding(horizontal = 12.dp), color = if (chosen) Color.White else SOFT)
+                    }
                     }
                 }
             }

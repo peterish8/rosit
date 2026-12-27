@@ -98,10 +98,19 @@ class JournalSampleLibraryTest {
         assertEquals(expected, EncryptedBackup(context, db).export(file, password.toCharArray()))
         cleanDatabase()
         val fresh = RositData.database(context)
-        EncryptedBackup(context, fresh).restore(file, password.toCharArray(), RestoreMode.ADDITIVE)
-        assertEquals(expected, RositData.repository(context).timeline().size)
-        assertEquals(3, RositData.repository(context).recoveredDraftsWithMedia().size)
-        assertEquals(setOf("collection", "chapter"), fresh.stories().all().map { it.kind }.toSet())
+        val destination = RositData.repository(context)
+        val taken = ordinary.last()
+        destination.save(MemoryDraft(id = taken, story = "Already on this phone"))
+        fresh.stories().put(collection.copy(title = "A different collection", refs = "[]", updated = 3L))
+        repeat(2) { EncryptedBackup(context, fresh).restore(file, password.toCharArray(), RestoreMode.ADDITIVE) }
+        assertEquals(expected + 1, destination.timeline().size)
+        assertEquals("Already on this phone", destination.memory(taken)?.story)
+        assertEquals(3, destination.recoveredDraftsWithMedia().size)
+        val stories = fresh.stories().all()
+        assertEquals(3, stories.size)
+        val imported = stories.single { it.title == collection.title }
+        assertEquals(listOf("collection:${imported.id}", days.first()), stories.single { it.kind == "chapter" }.members())
+        assertEquals(false, "memory:$taken" in imported.members())
     }
 
     private fun samplePhoto(directory: File, index: Int): File {

@@ -662,10 +662,16 @@ class GuardScreensTest : Screens() {
     }
     @Test fun onlyRositsOwnCallCanStartListening() {
         assertEquals(false, NightCall.placed(app, NightCall.open(app)))
-        app.getSharedPreferences("night_call", 0).edit().putString("proof", "right").commit()
+        val pending = app.getSharedPreferences("night_call", 0)
+        val intended = java.time.LocalDate.now().minusDays(1)
+        pending.edit().putString("proof", "right").putLong("rang", System.currentTimeMillis())
+            .putString("ring_day", intended.toString()).commit()
         assertEquals(false, NightCall.placed(app, NightCall.open(app)))
         assertEquals(false, NightCall.placed(app, NightCall.open(app).putExtra("proof", "wrong")))
         assertTrue(NightCall.placed(app, NightCall.open(app).putExtra("proof", "right")))
+        assertEquals(intended, NightCall.journalDay(app))
         assertEquals(false, NightCall.placed(app, NightCall.open(app).putExtra("proof", "right")))
+        pending.edit().putString("proof", "old").putLong("rang", System.currentTimeMillis() - 360_000L).commit()
+        assertFalse(NightCall.placed(app, NightCall.open(app).putExtra("proof", "old")))
     }
 }

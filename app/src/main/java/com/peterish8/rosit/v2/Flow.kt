@@ -157,8 +157,14 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         if (on) st.m.later(.35) { st.feel(Touch.Land) }
         a.say(if (on) "Pinned to the top of Home" else "Not pinned any more", "Undo") { set(before) }
     }
-    fun ring() { a.reset(); a.go("ring") }
-    fun answer() { val day = NightCall.journalDay(context); NightCall.answered(context); c.begin(true, journalDay = day); clear(); talk() }
+    private var ringingDay: java.time.LocalDate? = null
+    fun ring(day: java.time.LocalDate = java.time.LocalDate.now()) { ringingDay = day; a.reset("ring") }
+    fun answer() {
+        if (a.route != "ring" || st.locked) return
+        val day = ringingDay ?: NightCall.journalDay(context)
+        ringingDay = null
+        NightCall.answered(context); c.begin(true, journalDay = day); clear(); talk()
+    }
     fun later(again: Again) { NightCall.later(context, again); st.again = again; c.saveDraft { }; clear(); a.reset("later") }
 
     /* ---------- choosing photos ---------- */

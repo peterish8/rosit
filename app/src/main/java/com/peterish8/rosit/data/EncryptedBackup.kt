@@ -367,6 +367,8 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
 
     private fun buildAdditiveIdMap(sqlite: SupportSQLiteDatabase, tables: JSONObject): Map<String, String> {
         val ids = mutableMapOf<String, String>()
+        fun importedId(table: String, original: String, revision: String) =
+            java.util.UUID.nameUUIDFromBytes("rosit-backup:$table:$original:$revision".toByteArray(Charsets.UTF_8)).toString()
         fun rememberId(table: String, idColumn: String, uniqueColumn: String? = null) {
             val rows = tables.getJSONArray(table)
             for (i in 0 until rows.length()) {
@@ -382,11 +384,11 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         val memoryRows = tables.getJSONArray("memories")
         for (i in 0 until memoryRows.length()) {
             val row = memoryRows.getJSONObject(i); val old = row.getString("id")
-            val existing = sqlite.query("SELECT title,body,eventDate FROM memories WHERE id=?", arrayOf(old)).use { c ->
-                if (!c.moveToFirst()) null else Triple(if (c.isNull(0)) null else c.getString(0), if (c.isNull(1)) null else c.getString(1), c.getLong(2))
+            val identity = row.getString("clientSaveId")
+            val conflict = sqlite.query("SELECT clientSaveId FROM memories WHERE id=?", arrayOf(old)).use {
+                it.moveToFirst() && it.getString(0) != identity
             }
-            val same = existing != null && existing.first == nullableString(row, "title") && existing.second == nullableString(row, "body") && existing.third == row.getLong("eventDate")
-            ids[old] = if (existing == null || same) old else newId()
+            ids[old] = if (conflict) importedId("memories", old, identity) else old
         }
         val books = tables.getJSONArray("books")
         for (i in 0 until books.length()) {
@@ -394,13 +396,21 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             val existing = sqlite.query("SELECT title,said,felt FROM books WHERE id=?", arrayOf(old)).use { c -> if (c.moveToFirst()) List(3) { c.getString(it) } else null }
             ids[old] = if (existing == null || existing == listOf("title", "said", "felt").map(row::getString)) old else newId()
         }
-        listOf("drafts" to "id", "import_batches" to "id").forEach { (table, col) ->
-            val rows = tables.getJSONArray(table)
-            for (i in 0 until rows.length()) {
-                val old = rows.getJSONObject(i).getString(col)
-                val exists = sqlite.query("SELECT 1 FROM $table WHERE $col=?", arrayOf(old)).use { it.moveToFirst() }
-                ids[old] = if (exists) newId() else old
+        val drafts = tables.getJSONArray("drafts")
+        for (i in 0 until drafts.length()) {
+            val draft = drafts.getJSONObject(i)
+            val old = draft.getString("id")
+            val identity = draft.getString("clientSaveId")
+            val conflict = sqlite.query("SELECT clientSaveId FROM drafts WHERE id=?", arrayOf(old)).use {
+                it.moveToFirst() && it.getString(0) != identity
             }
+            ids[old] = if (conflict) importedId("drafts", old, identity) else old
+        }
+        val imports = tables.getJSONArray("import_batches")
+        for (i in 0 until imports.length()) {
+            val id = imports.getJSONObject(i).getString("id")
+            val exists = sqlite.query("SELECT 1 FROM import_batches WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
+            ids[id] = if (exists) newId() else id
         }
         val stories = tables.getJSONArray("life_stories")
         for (i in 0 until stories.length()) {
@@ -409,7 +419,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             val conflict = sqlite.query("SELECT updated FROM life_stories WHERE id=?", arrayOf(id)).use {
                 it.moveToFirst() && it.getLong(0) != story.getLong("updated")
             }
-            ids[id] = if (conflict) newId() else id
+            ids[id] = if (conflict) importedId("life_stories", id, story.getLong("updated").toString()) else id
         }
         return ids
     }
@@ -444,7 +454,8 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             "memory_people" -> { remap("memoryId"); remap("personId") }
             "memory_tags" -> { remap("memoryId"); remap("tagId") }
             "drafts" -> {
-                if (previousDraftId != row.getString("id")) row.put("clientSaveId", newId())
+                if (previousDraftId != row.getString("id")) row.put("clientSaveId",
+                    java.util.UUID.nameUUIDFromBytes("rosit-backup:draft-save:${row.getString("id")}".toByteArray(Charsets.UTF_8)).toString())
                 listOf("bucketIdsCsv", "peopleIdsCsv", "tagIdsCsv").forEach { column ->
                     val remapped = row.optString(column).split(',').filter(String::isNotBlank)
                         .joinToString(",") { ids[it] ?: it }
@@ -459,7 +470,6 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
     }
     /** Written since 2.0.2; an older backup simply has none. */
     private fun strings(from: JSONObject, name: String): List<String> = from.optJSONArray(name)?.let { all -> List(all.length()) { all.getString(it) } }.orEmpty()
-    private fun nullableString(row: JSONObject, key: String): String? = if (row.isNull(key)) null else row.getString(key)
 
     companion object {
         const val MIN_PASSWORD_CHARS = 10

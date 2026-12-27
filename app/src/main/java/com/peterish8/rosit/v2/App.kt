@@ -137,9 +137,11 @@ import kotlin.math.min
             uri.host == "keepsakes" -> a.tab("days")
             uri.host == "talk" -> f.speak()
             uri.host == "draft" -> { a.reset("drafts") }
-            uri.host == "ring" -> if (!NightCall.over(incoming)) f.ring()
+            uri.host == "ring" -> if (!NightCall.over(incoming)) f.ring(NightCall.journalDay(context))
             // Only the call Rosit itself placed may start listening; the same link from anywhere else just rings.
-            uri.host == "call" -> if (NightCall.placed(context, incoming)) { a.reset("ring"); f.answer() } else f.ring()
+            uri.host == "call" -> if (!NightCall.over(incoming)) {
+                if (NightCall.placed(context, incoming)) { f.ring(NightCall.journalDay(context)); f.answer() } else f.ring()
+            }
         } }
         // Already talking: what is being said goes on, and nothing starts over it.
         if (c.state.recording || c.state.finishing || c.state.saving || c.state.adding > 0) {
