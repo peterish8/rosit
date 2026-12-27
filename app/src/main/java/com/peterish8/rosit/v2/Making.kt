@@ -229,7 +229,7 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
         (STYLES + ("My exact words" to c.state.said)).forEachIndexed { i, (name, sample) -> Tap("$name. $sample", { f.answer(i) }, Modifier.fillMaxWidth().heightIn(min = 76.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .13f), align = Alignment.CenterStart) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) { T(name, 20f, 27f, lines = 1, most = 1.2f); T(sample, 15f, 21f, color = SOFT, lines = 2, most = 1.25f) } } }
     } }
-    Kid(st, "w-wait", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && !it.c.state.slow && f.late }) { T("Writing it down…", 22f, 31f, Modifier.fillMaxWidth(), color = DIM, align = TextAlign.Center) }
+    Kid(st, "w-wait", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && !it.c.state.slow && f.late }) { T("Writing your letter…", 22f, 31f, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, color = SOFT, align = TextAlign.Center) }
 }
 private val STYLES = listOf("A diary" to "Dear Diary, the long way home was worth it.", "A text" to "took the long way home, nobody complained", "Just facts" to "Went home by the long route. It rained.")
 private val TAG = floatArrayOf(36f, 190f, 196f, 262f, 64f, 344f, 132f, 424f)
@@ -283,7 +283,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     val top = if (f.quick) 304f else 356f
     val waiting = s.voice != null && s.said.isBlank() && s.draft.story.isNullOrBlank() && f.mute && !f.quick
     val typedOnly = s.said.isBlank()
-    val ways = !f.quick && (s.said.isNotBlank() || !s.draft.sourceText.isNullOrBlank()) && !s.draft.story.isNullOrBlank() && keys == 0f; val tale = st.tale
+    val ways = !f.quick && !s.draft.story.isNullOrBlank() && keys == 0f; val tale = st.tale
     val writing = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(st.s) { if (st.s == "read" && f.typing) { f.typing = false; kotlinx.coroutines.delay((450 / st.m.pace).toLong()); runCatching { writing.requestFocus() } } }
     LaunchedEffect(st.s, s.said, s.draft.story == null, s.draft.sourceText) { if (st.s == "read") f.retold() }
@@ -305,8 +305,10 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         if (typedOnly) Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(if (tale.open) "Close writing styles" else "Change writing style", {
                 if (tale.open) tale.open = false else { focus.clearFocus(); tale.open = true }
-            }, Modifier.size(48.dp)) { Glyph(if (tale.open) Icon.Close else Icon.More, 24f) }
-            if (tale.open) Styles(tale, Modifier.weight(1f), originalLabel = "Original", includeExact = false) { f.tell(it) }
+            }, Modifier.size(48.dp)) { Glyph(if (tale.open) Icon.Close else Icon.Pen, 22f) }
+            if (tale.busy) T("Writing it again…", 16f, 22f, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = SOFT)
+            else if (tale.open) Styles(tale, Modifier.weight(1f), typed = true) { f.tell(it) }
+            else T("Writing styles", 16f, 22f, color = SOFT)
         } else Styles(tale) { f.tell(it) }
     }
     Kid(st, "r-voice", 5, Modifier.at(36f, 408f).width(318.dp), on = { on(it) && waiting && keys == 0f }) {

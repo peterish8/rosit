@@ -123,21 +123,8 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
                         st.menu = false
                         st.touch()
                         mem?.let { memory ->
-                            val photos = memory.record.assets.filter { it.mimeType.startsWith("image/") }.map { it.id }
-                            val ordered = photos.toMutableList().apply { add(to, removeAt(index)) }
                             a.movePhoto(memory, index, to)
-                            val target = ordered.getOrNull(to)
-                            if (target != null) {
-                                var photoAt = 0
-                                val nextFrame = memory.record.assets.mapNotNull { asset ->
-                                    when {
-                                        asset.mimeType.startsWith("image/") -> ordered.getOrNull(photoAt++)
-                                        asset.mimeType.startsWith("video/") -> asset.id
-                                        else -> null
-                                    }
-                                }.indexOf(target)
-                                if (nextFrame >= 0) st.frame = nextFrame
-                            }
+                            st.frame = memory.reelItems.indices.filter { memory.reelItems[it] is MemorySlide.Photo }[to]
                         }
                     }
                     Rows("Photo ${index + 1}", listOfNotNull(

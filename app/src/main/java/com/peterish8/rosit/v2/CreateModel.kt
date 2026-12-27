@@ -295,11 +295,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     private fun applyWords(next: Words) {
         canUndo = before.isNotEmpty()
         canRedo = after.isNotEmpty()
-        set { current ->
-            val source = current.draft.sourceText
-                ?: if (current.said.isBlank()) current.draft.story ?: next.story else null
-            current.copy(draft = current.draft.copy(title = next.title, story = next.story, sourceText = source))
-        }
+        set { it.copy(draft = it.draft.copy(title = next.title, story = next.story)) }
     }
     fun preserveTypedSource(text: String) {
         if (state.said.isNotBlank() || state.draft.sourceText != null || text.isBlank()) return
@@ -393,6 +389,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
                 autosave?.cancel()
                 if (!store()) { state = state.copy(saving = false); return@launch }
                 val into = state.bucket ?: state.newBucket?.let { name -> repo.buckets().find { it.name.equals(name.trim(),true) } ?: repo.createBucket(name) }
+                if (state.said.isBlank()) preserveTypedSource(state.draft.story.orEmpty())
                 val receipt = repo.save(state.draft.copy(transcript = state.said.ifBlank { null }, bucketIds = setOfNotNull(into?.id)))
                 state = state.copy(kept = true, saving = false)
                 runCatching { LetterJobs.forget(getApplication(), state.draft.id) }

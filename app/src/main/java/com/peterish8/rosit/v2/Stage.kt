@@ -263,6 +263,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         } }
     }
     /** The newest memories that are not already higher up on Home. */
+    val recentTop get() = 498f
+    val recentHeight get() = (h - 104f - recentTop).coerceAtLeast(68f)
     fun lately() = lib.memories.filter { it.id != lib.look?.memory?.id && it.id !in pins }.take(20)
     /** Where the sentence of Home begins: pinned memories sit above it. */
     fun sayTop() = if (pinned().isEmpty()) 126f else 164f
@@ -391,7 +393,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
                 top.forEachIndexed { n, e -> val at = Pose(pinAt(n), 102f, 52f, 52f, 18f, z = 6, d = .03f * n)
                     // The memory Home is talking about already has its photo in the sentence, so its pin is a second, small one.
                     if (e.key() in out) { val k = "pin:${e.id}"; out[k] = at; sprite(k).let { it.model = e.face.firstOrNull(); it.tint = e.tint } } else put(e, at) }
-                lately().forEachIndexed { n, e -> put(e, Pose(24f, 502f + 68 * n, 52f, 60f, 16f, d = .05f * n, list = "home")) }
+                lately().forEachIndexed { n, e -> put(e, Pose(24f, recentTop + 4f + 68 * n, 52f, 60f, 16f, d = .05f * n, list = "home")) }
             }
             "all" -> wall().forEachIndexed { j, p -> if (near(p[1])) put(lib.memories[j], Pose(p[0], p[1], p[2], p[3], 26f, z = 5, d = min(.24f, .025f * j), list = "all")) }
             "letter" -> open?.let { if (it.face.isEmpty()) put(it, Pose(0f, -480f, 390f, 470f, 92f, 0f, f = 1f, z = 7)) else put(it, Pose(0f, 0f, 390f, 470f + ly, 92f, f = 1f, z = 7)) }
@@ -468,7 +470,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         val out = LinkedHashMap<String, Line>()
         fun put(e: Mem, l: Line) { if (out.putIfAbsent(e.key(), l) == null) name(e.key()).text = e.title }
         when (s) {
-            "home" -> lately().forEachIndexed { n, e -> put(e, Line(90f, 508f + 68 * n, 18f, 276f, d = .05f * n, list = "home")) }
+            "home" -> lately().forEachIndexed { n, e -> put(e, Line(90f, recentTop + 10f + 68 * n, 18f, 276f, d = .05f * n, list = "home")) }
             "letter" -> open?.let { put(it, Line(24f, 402f + ly, 34f, 342f)) }
             "share" -> open?.let { val t = card().title; put(it, Line(t.x, t.y, t.s, t.w, t.o)) }
             "days" -> today?.let { put(it, Line(192f, 541f + dy, 18.5f, 168f)) }

@@ -144,6 +144,12 @@ private fun DrawScope.units(draw: DrawScope.() -> Unit) = scale(density, density
     }
 }
 
+private fun DrawScope.inList(st: Stage, list: String?, draw: DrawScope.() -> Unit) {
+    if (list != "home") return draw()
+    val top = st.recentTop + st.m["hd"]
+    clipRect(0f, top, 390f, top + st.recentHeight, block = draw)
+}
+
 @Composable fun PhotoLayer(st: Stage) {
     val fade = remember { Fade() }
     val blank = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
@@ -152,7 +158,7 @@ private fun DrawScope.units(draw: DrawScope.() -> Unit) = scale(density, density
         // Anything filling the screen is on top; then by the order of its screen.
         units { for (z in 3..9) for (p in st.sprites) if ((if (p.f.x > .02f) 8 else p.z) == z) {
             // A cover slides under the top of its page, like the words beside it. On its way to another page it is whole.
-            if (p.top > 0 && p.key.startsWith("k:")) clipRect(-400f, min(p.top, p.y.x), 800f, 4000f) { photo(st, p, fade, blank) } else photo(st, p, fade, blank)
+            if (p.top > 0 && p.key.startsWith("k:")) clipRect(-400f, min(p.top, p.y.x), 800f, 4000f) { photo(st, p, fade, blank) } else inList(st, p.list) { photo(st, p, fade, blank) }
         } }
     }
 }
@@ -233,11 +239,11 @@ private val TITLE = style(34f, 42f, track = -.02f)
                 if (y > st.h + 50 || y < -60) continue
                 val wide = made.size.width.toFloat(); val fit = min(1f, max(.62f, n.room / wide)); val s = n.s.x / 34 * fit
                 val seen = if (n.list != null) ((y - 128) / 20).coerceIn(0f, 1f) else 1f
-                lean(st) { withTransform({ translate(n.x.x + st.nudgeX(n.key), y + (1 - fit) * 21 * n.s.x / 34); scale(s, s, Offset.Zero) }) {
+                inList(st, n.list) { lean(st) { withTransform({ translate(n.x.x + st.nudgeX(n.key), y + (1 - fit) * 21 * n.s.x / 34); scale(s, s, Offset.Zero) }) {
                     val color = if (mine && plan != null) ink else Color.White; val alpha = (o * seen).coerceIn(0f, 1f); val room = n.room / fit
                     if (wide <= room + 1) drawText(made, color, alpha = alpha)
                     else drawText(made, Brush.horizontalGradient(0f to color, .88f to color, 1f to color.copy(alpha = 0f), startX = 0f, endX = room), alpha = alpha)
-                } }
+                } } }
             }
             (kept[0] as? TextLayoutResult)?.let { if (m["wdo"] > .01f) lean(st) { translate(m["wdx"], m["wdy"]) { drawText(it, ink, alpha = m["wdo"].coerceIn(0f, 1f)) } } }
             (kept[1] as? TextLayoutResult)?.let { if (m["dto"] > .01f) lean(st) { translate(m["dtx"], m["dty"]) { drawText(it, soft, alpha = m["dto"].coerceIn(0f, 1f)) } } }

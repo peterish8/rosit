@@ -194,7 +194,7 @@ internal fun Flow.clips(source: String?): List<Clip> =
             while (projector.state == Reeling.Playing) { projector.follow(); delay(100) }
         }
         LaunchedEffect(projector.state, clip.id) {
-            if (projector.state == Reeling.Ended && !st.reelPaused && st.s == "letter") {
+            if (projector.state == Reeling.Ended && !st.still && !st.reelPaused && st.s == "letter") {
                 delay(350)
                 st.turn(1)
             }
@@ -225,7 +225,7 @@ internal fun Flow.clips(source: String?): List<Clip> =
 
     Box(
         Modifier.at(x, y).box(width, height)
-            .graphicsLayer { m.tick; alpha = picture.o.x; rotationZ = picture.a.x; shape = RoundedCornerShape(round.dp); clip = true }
+            .graphicsLayer { m.tick; alpha = picture.o.x; rotationZ = picture.a.x; shape = RoundedCornerShape(round.dp); this.clip = true }
     ) {
         if (active) {
             AndroidView({ made ->

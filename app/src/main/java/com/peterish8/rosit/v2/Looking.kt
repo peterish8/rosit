@@ -167,8 +167,7 @@ private const val PILL = "photo"
     }
     Kid(st, "h-rows", 4, on = on) {
         val rows = st.lately()
-        val viewport = (st.h - 104f - 498f).coerceAtLeast(68f)
-        Box(Modifier.at(0f, 498f).then(follow).width(390.dp).height(viewport.dp).verticalScroll(st.scroll("home"))) {
+        Box(Modifier.at(0f, st.recentTop).then(follow).width(390.dp).height(st.recentHeight.dp).verticalScroll(st.scroll("home"))) {
             Column(Modifier.width(390.dp).height((68f * rows.size.coerceAtLeast(1)).dp)) {
                 rows.forEach { m -> Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(68.dp), RoundedCornerShape(22.dp), hold = { f.pin(m) }, holdLabel = "Pin to the top of Home") {
                     T(whenText(m.at), 15f, 20f, Modifier.align(Alignment.TopStart).padding(start = 74.dp, top = 41.dp), 500, META, lines = 1, most = 1.15f) } }

@@ -371,9 +371,9 @@ class MakingScreensTest : Screens() {
     }
     @Test fun typedWordsCanCycleAndReturnToTheOriginal() {
         open(still = true); tap("New memory"); tap("Write"); wait { st.s == "read" }
-        val original = "We walked past the old cinema and found a little tea shop."
-        rule.runOnUiThread { st.c.edit(letter = original) }
-        wait { st.c.state.draft.sourceText == original && !st.tale.busy }
+        val original = "so, we walked past the old cinema and found a little tea shop."
+        rule.runOnUiThread { st.c.edit(letter = "s"); st.c.edit(letter = original) }
+        wait { st.c.state.draft.story == original }
         tapReady("Change writing style"); tapReady("Facts"); wait { !st.tale.busy }
         assertTrue(st.c.state.draft.story != original)
         tapReady("Original"); assertEquals(original, st.c.state.draft.story)
