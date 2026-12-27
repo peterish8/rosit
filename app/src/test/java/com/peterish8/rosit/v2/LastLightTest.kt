@@ -177,19 +177,19 @@ class BackupTest {
         repo.save(journal)
         val memory = repo.save(MemoryDraft(story = "An ordinary moment", media = listOf(photo()))).memoryId
         val asset = checkNotNull(repo.memory(memory)).assets.single()
-        val voiceOrPhoto = checkNotNull(repo.assetFile(asset.id))
+        val photoFile = media.file(checkNotNull(db.memoryDao().asset(asset.id)).relativePath)
         assertEquals(asset.id, checkNotNull(repo.memory(journal.id)).assets.single().id)
         db.stories().put(StoryRow("linked-day", "collection", "A few evenings", "", null, null, "[]", 1L, 1L)
             .withMembers(listOf("day:$day")))
         repo.moveToTrash(journal.id)
         assertTrue(runCatching { repo.permanentlyDelete(journal.id) }.isFailure)
-        assertTrue(voiceOrPhoto.isFile)
+        assertTrue(photoFile.isFile)
         db.stories().remove("linked-day")
-        assertTrue(voiceOrPhoto.isFile)
+        assertTrue(photoFile.isFile)
         repo.permanentlyDelete(journal.id)
         assertNull(db.stories().entry(journal.id))
         assertEquals(asset.id, checkNotNull(repo.memory(memory)).assets.single().id)
-        assertTrue(voiceOrPhoto.isFile)
+        assertArrayEquals(image.readBytes(), photoFile.readBytes())
     }
 
     @Test fun missingTemporaryPhotoFallsBack() {

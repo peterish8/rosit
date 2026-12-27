@@ -44,12 +44,17 @@ internal data class Proposal(val journal: Boolean, val photos: List<Candidate>) 
     val fingerprints get() = photos.flatMap { listOf(it.identity, "f${it.fingerprint}") }.toSet()
     fun hidden(blocks: Set<String>) = blocks.any { record ->
         val parts = record.split(':')
-        if (parts.size < 3 || parts[0] != kind || parts[1] != day.toString()) false
-        else {
-            val old = parts[2].split(',').toSet()
-            val overlap = fingerprints.count { it in old }
-            overlap >= minOf(old.size, fingerprints.size).coerceAtLeast(2) / 2 || journal
+        if (parts.size < 3 || parts[0] != kind) return@any false
+        val sameDay = parts[1] == day.toString()
+        if (journal) return@any sameDay
+        val old = parts[2].split(',').toSet()
+        val current = fingerprints
+        if (!sameDay) {
+            // Capture dates can change without changing the photos.
+            return@any old.count { it.startsWith('f') && it in current } >= 2
         }
+        val overlap = current.count { it in old }
+        overlap >= minOf(old.size, current.size).coerceAtLeast(2) / 2
     }
 }
 

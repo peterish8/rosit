@@ -141,6 +141,7 @@ The letter menu starts a separate capture draft. VoiceCapture sends the same PCM
 
 ## Tests
 
+- [Journal acceptance checks](plans/journal-acceptance.md) follow journal capture, suggestions, story links, and restore through their public workflows.
 - `ScreensTest.kt` draws the real app with Robolectric, moves time forward itself and saves pictures. Its classes are `LookingScreensTest`, `SharingScreensTest`, `RoomsScreensTest`, `MakingScreensTest`, `MotionScreensTest` and `GuardScreensTest`.
 - `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `ChatTest.kt` and `ChatScreenTest.kt` cover the conversation's rules and draw it over the real stage, with made-up messages, and open, read, stop and lose a shared memory there; the server rules are in `backend/tests/chat.test.ts`. `FakeKeys.kt` stands in for the phone's key store.
 - `backend/tests/` covers membership, uploads, clean-up, the letters Worker and the password.

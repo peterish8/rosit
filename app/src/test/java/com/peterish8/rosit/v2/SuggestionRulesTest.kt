@@ -55,4 +55,16 @@ class SuggestionRulesTest {
         assertEquals(ordered, ideas(rows.reversed()))
         assertEquals(ordered, ideas(listOf(rows[1], rows[2], rows[0])))
     }
+
+    @Test fun aDismissedIncidentStaysHiddenWhenCaptureMetadataMovesItToAnotherDay() {
+        val original = ideas(listOf(shot(1, hash = 24L), shot(2, hash = -17L))).single { !it.journal }
+        val decision = "event:${original.day}:${original.fingerprints.joinToString(",")}"
+        val rescanned = listOf(
+            shot(1, day = 2, hash = 24L), shot(2, day = 2, hash = -17L),
+            shot(9, day = 2, seconds = 15_000, hash = 125L),
+            shot(10, day = 2, seconds = 15_060, hash = -125L),
+        )
+        val offered = ideas(rescanned, hidden = setOf(decision)).filterNot { it.journal }
+        assertEquals(listOf(listOf(9L, 10L)), offered.map { it.photos.map(Candidate::id) })
+    }
 }
