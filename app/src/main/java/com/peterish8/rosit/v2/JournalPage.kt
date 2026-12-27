@@ -63,32 +63,12 @@ import java.time.*
     val thought = entries.firstOrNull { it.id == thoughtId } ?: entries.firstOrNull()
     BackHandler(active && calendar) { calendar = false }
     Sheet(st, "journal", selected.format(day("d MMMM yyyy")), top = 114f,
-        back = { if (calendar) calendar = false else a.back() }) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Tap(if (calendar) "Previous month" else "Previous day", {
-                    if (calendar) monthText = month.minusMonths(1).toString()
-                    else a.swap("journal/${selected.minusDays(1)}")
-                }, Modifier.size(48.dp)) {
-                    Glyph(Icon.Back, 20f)
-                }
-                Tap(if (calendar) "Close calendar" else "Calendar", { calendar = !calendar },
-                    Modifier.weight(1f).heightIn(min = 48.dp), chosen = calendar) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(if (calendar) Icon.Close else Icon.Calendar, 18f, SOFT)
-                        T(if (calendar) month.format(day("MMMM yyyy")) else "Calendar", 16f, 23f, color = SOFT)
-                    }
-                }
-                Box(Modifier.size(48.dp)) {
-                    if (if (calendar) month < YearMonth.from(today) else selected < today) Tap(
-                        if (calendar) "Next month" else "Next day", {
-                            if (calendar) monthText = month.plusMonths(1).toString()
-                            else a.swap("journal/${selected.plusDays(1)}")
-                        }, Modifier.fillMaxSize()) {
-                        Glyph(Icon.Next, 20f)
-                    }
-                }
+        back = { if (calendar) calendar = false else a.back() }, headerAction = {
+            Round(if (calendar) Icon.Close else Icon.Calendar, if (calendar) "Close calendar" else "Calendar", 326f) {
+                calendar = !calendar
             }
+        }) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
             val motion: FiniteAnimationSpec<IntSize> =
                 if (st.still) snap() else spring(stiffness = 420f * st.m.pace, dampingRatio = .88f)
             AnimatedVisibility(calendar, enter = expandVertically(motion, expandFrom = Alignment.Top),
@@ -98,6 +78,18 @@ import java.time.*
                 val first = month.atDay(1).dayOfWeek.value - 1
                 Column(Modifier.fillMaxWidth().heightIn(max = (st.h - 365f).coerceAtLeast(124f).dp)
                     .verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Tap("Previous month", { monthText = month.minusMonths(1).toString() }, Modifier.size(48.dp)) {
+                            Glyph(Icon.Back, 20f)
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            T(month.format(day("MMMM yyyy")), 18f, 25f, color = SOFT)
+                        }
+                        Box(Modifier.size(48.dp)) {
+                            if (month < YearMonth.from(today)) Tap("Next month", { monthText = month.plusMonths(1).toString() },
+                                Modifier.fillMaxSize()) { Glyph(Icon.Next, 20f) }
+                        }
+                    }
                     Row(Modifier.fillMaxWidth()) {
                         DayOfWeek.entries.forEach {
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {

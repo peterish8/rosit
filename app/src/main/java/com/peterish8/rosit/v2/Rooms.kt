@@ -403,9 +403,17 @@ private var padRight: ((String) -> Unit)? = null
 }
 
 /* ---------- pages on the night sheet ---------- */
-@Composable internal fun Sheet(st: Stage, name: String, title: String, top: Float = 138f, back: () -> Unit, content: @Composable (Float) -> Unit) {
+@Composable internal fun Sheet(
+    st: Stage, name: String, title: String, top: Float = 138f, back: () -> Unit,
+    headerAction: (@Composable () -> Unit)? = null, content: @Composable (Float) -> Unit,
+) {
     val on = { s: Stage -> s.s == name }; val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
-    Kid(st, "$name-top", 0, on = on) { Round(Icon.Back, "Back", 16f, onClick = back); T(title, 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
+    Kid(st, "$name-top", 0, on = on) {
+        Round(Icon.Back, "Back", 16f, onClick = back)
+        T(title, 24f, 48f, Modifier.at(80f, 50f).width(if (headerAction == null) 286.dp else 236.dp),
+            track = -.02f, lines = 1, most = 1.1f)
+        headerAction?.invoke()
+    }
     Kid(st, "$name-body", 1, Modifier.at(0f, top).box(390f, max(120f, st.h + st.foot - top - keys)), on = on) { content(top) }
 }
 
