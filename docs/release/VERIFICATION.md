@@ -3,6 +3,18 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.3.1 production release
+
+- [PR #34](https://github.com/peterish8/rosit/pull/34) merged as `f65494ad222920fd7cabd7002299d0ba87506ba3`. [Main checks](https://github.com/peterish8/rosit/actions/runs/52105686637) and [production signing](https://github.com/peterish8/rosit/actions/runs/52105690719) passed. The [latest release](https://github.com/peterish8/rosit/releases/tag/v2.3.1) used those exact artifacts, with tag v2.3.1 at the merge.
+- The final local debug and release runs each passed 155 tests. One measurement was skipped in each because its models were unavailable. On the same revision, the local release search test initially saw different tints for the same ordered results. Two hosted chat screen tests failed on the first PR run. Full reruns passed. Main and signing passed on their first runs.
+- The three APKs passed checksum, production signer, package, version 2.3.1 (33) and native ABI checks. All six release asset digests matched before publication. SHA-256 values follow.
+  - `rosit.apk` — `51ea2a7ebe7a89732eeebff1c9f6845e3599c34546afecd25fc7ede79b4eafb8`
+  - `rosit-arm64-v8a.apk` — `cf3215b755f3d69c8c16616f99a706a1abf0e0c4f610937e3dd37959495481ac`
+  - `rosit-armeabi-v7a.apk` — `fbb857fc96069e421e1df4f26aca79f6021d71684d51a4ea409213e6d45c7f73`
+- On Android 15, the signed universal APK upgraded published 2.3.0 (32) in place. The existing app lock opened with the same PIN. Both synthetic memories appeared on Home, the bucket retained its member and the draft retained its words. On that draft, selecting Diary then Original and reopening restored the typed text.
+- The downloaded public universal APK matched the candidate. A second Android 15 emulator updated from 2.3.0 through Settings and the system installer. The installed package was version 33 and matched the ARM64 digest. Install permission was returned to default.
+- Physical devices, ARMv7 installation, real video playback and live online rewriting were not checked.
+
 ## 2.2.6 production release
 
 - [Hosted build](https://github.com/peterish8/rosit/actions/runs/51824706885), source `cce0c8b`. The [three published APKs](https://github.com/peterish8/rosit/releases/tag/v2.2.6) are those same files, version 2.2.6 (31), original production key:
