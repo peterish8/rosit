@@ -4,9 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -70,7 +72,7 @@ import java.time.*
         }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
             val motion: FiniteAnimationSpec<IntSize> =
-                if (st.still) snap() else spring(stiffness = 420f * st.m.pace, dampingRatio = .88f)
+                if (st.still) snap() else bounce(.88f, 420f, st.m.pace)
             AnimatedVisibility(calendar, enter = expandVertically(motion, expandFrom = Alignment.Top),
                 exit = shrinkVertically(motion, shrinkTowards = Alignment.Top)) {
                 val saved = remember(lib) { lib.memories.map { lib.journals[it.id]?.day ?: it.day.toString() }.toSet() }
@@ -202,9 +204,17 @@ import java.time.*
                     }
                 }
             }
-            if (selected <= today) Tap(null, { if (journal) f.newJournal(selected) else f.plus(selected) },
-                Modifier.padding(bottom = (24f + st.foot).dp).fillMaxWidth().heightIn(min = 60.dp), RoundedCornerShape(30.dp), Color.White) {
-                T(if (journal) "Add a thought" else "New memory", 18f, 26f, color = NIGHT_INK)
+            if (selected <= today) {
+                val shape = RoundedCornerShape(30.dp)
+                Tap(null, { if (journal) f.newJournal(selected) else f.plus(selected) },
+                    Modifier.padding(bottom = (24f + st.foot).dp).fillMaxWidth().heightIn(min = 60.dp)
+                        .shadow(5.dp, shape, clip = false), shape, Color.White) {
+                    Canvas(Modifier.matchParentSize()) {
+                        drawRect(Brush.verticalGradient(0f to Color.White, .42f to Color(0xFFFFFCF8),
+                            .92f to Color(0xFFE8EDF9), 1f to Color(0xFFCCD7F0)))
+                    }
+                    T(if (journal) "Add a thought" else "New memory", 18f, 26f, color = NIGHT_INK)
+                }
             }
         }
     }
