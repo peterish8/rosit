@@ -148,13 +148,13 @@ import java.time.*
                 }
                 LazyRow(Modifier.fillMaxWidth(), state = times, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
-                    val label = journalStamp(entry, lib, selected)
-                    val chosen = thought?.id == entry.id
-                    Tap("Thought ${index + 1}, $label", { thoughtId = entry.id },
-                        Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp),
-                        if (chosen) Color.White.copy(.12f) else Color.Transparent, chosen = chosen) {
-                        T(label, 15f, 22f, Modifier.padding(horizontal = 12.dp), color = if (chosen) Color.White else SOFT)
-                    }
+                        val label = journalStamp(entry, lib, selected)
+                        val chosen = thought?.id == entry.id
+                        Tap("Thought ${index + 1}, $label", { thoughtId = entry.id },
+                            Modifier.heightIn(min = 48.dp), RoundedCornerShape(24.dp),
+                            if (chosen) Color.White.copy(.12f) else Color.Transparent, chosen = chosen) {
+                            T(label, 15f, 22f, Modifier.padding(horizontal = 12.dp), color = if (chosen) Color.White else SOFT)
+                        }
                     }
                 }
             }

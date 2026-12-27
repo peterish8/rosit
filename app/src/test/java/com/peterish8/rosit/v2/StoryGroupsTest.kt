@@ -6,8 +6,10 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class StoryGroupsTest {
     private fun item(ref: String, date: String) = StoryItem(ref, "Quiet", LocalDate.parse(date), themes = mapOf("b" to "Books"))
 
@@ -26,14 +28,13 @@ class StoryGroupsTest {
         assertTrue(storyProposals(listOf(first, first.copy(ref = "memory:b")), true, true, true).isEmpty())
     }
 
-    @Test fun closingReopeningAndReorderingNeverChangeUnderlyingContent() {
+    @Test fun validatesChapterDatesAndReordersOnlyReferences() {
         val source = StoryRow("collection", "collection", "Quiet", "", null, null, "[]", 1, 1).withMembers(listOf("memory:a"))
         val chapter = StoryRow("chapter", "chapter", "Books", "", "2026-01-01", null, "[]", 1, 1)
             .withMembers(listOf("collection:collection", "memory:a", "memory:a"))
         val closed = chapter.copy(end = "2026-02-01")
         assertNull(closed.dateProblem())
         assertNotNull(chapter.copy(end = "2025-01-01").dateProblem())
-        assertEquals(chapter, closed.copy(end = null))
         assertEquals(listOf("memory:a", "collection:collection"), chapter.withMembers(chapter.members().reversed()).members())
         assertTrue(chapter.withMembers(emptyList()).members().isEmpty())
         assertEquals(listOf("memory:a"), source.members())

@@ -39,4 +39,20 @@ class SuggestionRulesTest {
         assertTrue(result.all { it.photos == it.photos.sortedBy { p -> p.time } })
         assertEquals(result.size, result.map { it.key }.distinct().size)
     }
+
+    @Test fun excludedPhotoStaysHiddenAfterReindexingAndOtherDaysStayVisible() {
+        val old = shot(4, hash = 123L)
+        val rediscovered = old.copy(id = 91L, revision = "changed source")
+        val otherDay = shot(5, day = 2, hash = 456L)
+        val result = ideas(listOf(rediscovered, otherDay), excluded = setOf(old.identity, "f${old.fingerprint}"))
+        assertEquals(listOf(otherDay), result.single().photos)
+    }
+
+    @Test fun albumReadOrderCannotChangeTheIdentityOfAnUnchangedSuggestion() {
+        val rows = listOf(shot(1, seconds = 300, hash = 10L), shot(2, seconds = 300, hash = 10L),
+            shot(3, seconds = 300, hash = -1L))
+        val ordered = ideas(rows)
+        assertEquals(ordered, ideas(rows.reversed()))
+        assertEquals(ordered, ideas(listOf(rows[1], rows[2], rows[0])))
+    }
 }

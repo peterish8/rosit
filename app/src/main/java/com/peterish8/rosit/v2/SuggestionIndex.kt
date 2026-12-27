@@ -56,7 +56,7 @@ internal data class Proposal(val journal: Boolean, val photos: List<Candidate>) 
 internal fun proposals(input: List<Candidate>, excluded: Set<String>, dismissed: Set<String>,
                        journals: Boolean, events: Boolean): List<Proposal> = buildList {
     val byDay = input.filterNot { it.identity in excluded || "f${it.fingerprint}" in excluded }
-        .sortedByDescending { it.time }.groupBy { it.day }
+        .sortedWith(compareByDescending<Candidate> { it.time }.thenByDescending { it.id }).groupBy { it.day }
     for ((_, rows) in byDay) {
         val shots = rows.asReversed().distinctBy { it.fingerprint }
         if (journals) {

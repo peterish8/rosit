@@ -323,6 +323,9 @@ class MakingScreensTest : Screens() {
         wait { st.s == "journal" }
         tapReady("Calendar")
         run(.5); shot("journal-calendar")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        wait { st.s == "journal" && st.id == row.day }
+        tapReady("Calendar")
         val today = java.time.LocalDate.parse(row.day)
         val previous = today.minusDays(1)
         if (today.month != previous.month) tapReady("Previous month")

@@ -163,6 +163,35 @@ class BackupTest {
         assertFalse(repo.recoveredDraftsWithMedia().any { it.draft.id == next.id })
     }
 
+    @Test fun removingAJournalLinkDoesNotDeleteSharedMedia() = runBlocking {
+        fresh()
+        val repo = RositData.repository(ctx)
+        val db = RositData.database(ctx)
+        val media = PrivateMediaStore(ctx)
+        val image = java.io.File(ctx.cacheDir, "shared-sample.jpg")
+        image.writeBytes(ByteArray(4096) { (it % 97).toByte() })
+        suspend fun photo() = media.stage(ctx.contentResolver, android.net.Uri.fromFile(image), "image/jpeg")
+        val day = "2026-12-24"
+        val reflection = MemoryDraft(story = "An evening thought", media = listOf(photo()))
+        val journal = reflection.copy(journal = JournalRow(reflection.id, day, 1L, "UTC"))
+        repo.save(journal)
+        val memory = repo.save(MemoryDraft(story = "An ordinary moment", media = listOf(photo()))).memoryId
+        val asset = checkNotNull(repo.memory(memory)).assets.single()
+        val voiceOrPhoto = checkNotNull(repo.assetFile(asset.id))
+        assertEquals(asset.id, checkNotNull(repo.memory(journal.id)).assets.single().id)
+        db.stories().put(StoryRow("linked-day", "collection", "A few evenings", "", null, null, "[]", 1L, 1L)
+            .withMembers(listOf("day:$day")))
+        repo.moveToTrash(journal.id)
+        assertTrue(runCatching { repo.permanentlyDelete(journal.id) }.isFailure)
+        assertTrue(voiceOrPhoto.isFile)
+        db.stories().remove("linked-day")
+        assertTrue(voiceOrPhoto.isFile)
+        repo.permanentlyDelete(journal.id)
+        assertNull(db.stories().entry(journal.id))
+        assertEquals(asset.id, checkNotNull(repo.memory(memory)).assets.single().id)
+        assertTrue(voiceOrPhoto.isFile)
+    }
+
     @Test fun missingTemporaryPhotoFallsBack() {
         val missing = java.io.File("missing-" + java.util.UUID.randomUUID())
         assertEquals(DEFAULT_TINT, tintOf(missing))
