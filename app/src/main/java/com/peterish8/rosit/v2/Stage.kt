@@ -188,8 +188,9 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var keepPhoto by mutableStateOf(true); var keepTitle by mutableStateOf(true); var keepWords by mutableStateOf(true); var keepDate by mutableStateOf(true)
     var sent by mutableStateOf(false)
     var solo by mutableStateOf(false)
-    /** Which photo of the open memory is showing. */
+    /** Which photo or video in the open memory is showing. */
     var frame by mutableIntStateOf(0)
+    val reelIndex get() = open?.reelItems?.let { if (it.isEmpty()) 0 else frame.coerceIn(0, it.lastIndex) } ?: 0
     /** The photo that was just taken, still where the camera was. */
     var snap by mutableStateOf<String?>(null)
     var pin by mutableIntStateOf(0)
@@ -262,7 +263,9 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         } }
     }
     /** The newest memories that are not already higher up on Home. */
-    fun lately() = lib.memories.filter { it.id != lib.look?.memory?.id && it.id !in pins }.take(max(1, ((h - 94 - 502) / 68).toInt()))
+    val recentTop get() = 498f
+    val recentHeight get() = (h - 104f - recentTop).coerceAtLeast(68f)
+    fun lately() = lib.memories.filter { it.id != lib.look?.memory?.id && it.id !in pins }.take(20)
     /** Where the sentence of Home begins: pinned memories sit above it. */
     fun sayTop() = if (pinned().isEmpty()) 126f else 164f
     fun pinAt(n: Int) = 24f + 62 * n
@@ -317,6 +320,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (next != s) { gone = adding != null; if (gone) sprites.forEach { if (it.key != today?.key()) m.set(it.o, 0f) }; adding = null; m.to("dx", 0f, 12f); if (next == "home" && s == "all") m.jump("hd", 0f) else m.to("hd", 0f, 9f, 1f, if (next == "all") .3f else 0f) }
         if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
         if (next !in setOf("days", "file", "letter")) picked = false
+        if (s == "read" && next != s) tale.clear()
         if (next != s || key != id) showing = null
         if (next != s) { view = false; menu = false; sure = false; ask = null; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST; reelPaused = false }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
@@ -374,7 +378,15 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     /** Every photo this screen shows, and where. */
     private fun poses(): LinkedHashMap<String, Pose> {
         val out = LinkedHashMap<String, Pose>()
-        fun put(e: Mem, pose: Pose) { if (out.putIfAbsent(e.key(), pose) == null) sprite(e.key()).let { it.model = e.face.getOrNull(if (e.id == last) frame else 0) ?: e.face.firstOrNull(); it.tint = e.tint; it.spoken = e.voice != null } }
+        fun put(e: Mem, pose: Pose) { if (out.putIfAbsent(e.key(), pose) == null) sprite(e.key()).let {
+            val slide = e.reelItems.getOrNull(if (e.id == last) reelIndex else 0)
+            it.model = when (slide) {
+                is MemorySlide.Photo -> slide.file
+                is MemorySlide.Video -> slide.clip.still ?: e.face.firstOrNull()
+                null -> e.face.firstOrNull()
+            }
+            it.tint = e.tint; it.spoken = e.voice != null
+        } }
         when (s) {
             "home" -> {
                 val top = pinned()
@@ -382,7 +394,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
                 top.forEachIndexed { n, e -> val at = Pose(pinAt(n), 102f, 52f, 52f, 18f, z = 6, d = .03f * n)
                     // The memory Home is talking about already has its photo in the sentence, so its pin is a second, small one.
                     if (e.key() in out) { val k = "pin:${e.id}"; out[k] = at; sprite(k).let { it.model = e.face.firstOrNull(); it.tint = e.tint } } else put(e, at) }
-                lately().forEachIndexed { n, e -> put(e, Pose(24f, 502f + 68 * n, 52f, 60f, 16f, d = .05f * n)) }
+                lately().forEachIndexed { n, e -> put(e, Pose(24f, recentTop + 4f + 68 * n, 52f, 60f, 16f, d = .05f * n, list = "home")) }
             }
             "all" -> wall().forEachIndexed { j, p -> if (near(p[1])) put(lib.memories[j], Pose(p[0], p[1], p[2], p[3], 26f, z = 5, d = min(.24f, .025f * j), list = "all")) }
             "letter" -> open?.let { if (it.face.isEmpty()) put(it, Pose(0f, -480f, 390f, 470f, 92f, 0f, f = 1f, z = 7)) else put(it, Pose(0f, 0f, 390f, 470f + ly, 92f, f = 1f, z = 7)) }
@@ -459,7 +471,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         val out = LinkedHashMap<String, Line>()
         fun put(e: Mem, l: Line) { if (out.putIfAbsent(e.key(), l) == null) name(e.key()).text = e.title }
         when (s) {
-            "home" -> lately().forEachIndexed { n, e -> put(e, Line(90f, 508f + 68 * n, 18f, 276f, d = .05f * n)) }
+            "home" -> lately().forEachIndexed { n, e -> put(e, Line(90f, recentTop + 10f + 68 * n, 18f, 276f, d = .05f * n, list = "home")) }
             "letter" -> open?.let { put(it, Line(24f, 402f + ly, 34f, 342f)) }
             "share" -> open?.let { val t = card().title; put(it, Line(t.x, t.y, t.s, t.w, t.o)) }
             "days" -> today?.let { put(it, Line(192f, 541f + dy, 18.5f, 168f)) }
@@ -692,10 +704,11 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         reelPaused = !reelPaused
         if (!reelPaused) touched = m.t - REST
     }
-    val reel get() = (open?.photos?.size ?: 0) > 1
-    /** Someone moved the photos themselves: the reel waits, then goes on from the photo they stopped at. */
+    val reel get() = open?.let { it.photos.isNotEmpty() && it.reelItems.size > 1 } == true
+    /** Someone moved the reel themselves: it waits, then goes on from the item they stopped at. */
     fun touch() { touched = m.t }
-    fun turn(by: Int) { val n = open?.photos?.size ?: 0; if (n > 1) { touch(); frame = (frame + by).mod(n) } }
+    fun turn(by: Int) { val n = open?.reelItems?.size ?: 0; if (n > 1) { touch(); frame = (reelIndex + by).mod(n) } }
+    fun photoIndex(at: Int = reelIndex): Int = open?.reelItems?.take(at.coerceAtLeast(0))?.count { it is MemorySlide.Photo } ?: 0
     /** The next photo is ready to be seen. Slow when the reel turns it, at any pace; quick under a finger. */
     fun swapped(p: Sprite) {
         val mix = "mix_${p.key}"
@@ -707,10 +720,12 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (s != "letter" || still || reelPaused || held || pulled || menu || sure || read > 4 || !reel || m.t - touched < REST) return
         if (abs(m["zm"] - 1) > .01f && m.spring("zm").goal != 1f) { val w = 2.2f / m.pace; m.to("zm", 1f, w); m.to("zx", 0f, w); m.to("zy", 0f, w) }
         val p = sprites.firstOrNull { it.key == "m:$last" } ?: return; if (p.picture == null) return
+        val all = open!!.reelItems
+        if (all.getOrNull(reelIndex) is MemorySlide.Video) return
         drift += dt
         // A photo that can not be read is passed over instead of stopping the reel.
-        val all = open!!.photos; val here = p.shownModel == all.getOrNull(frame)
-        if (drift > STAY && here || drift > STAY * 2) { if (!here) drift = STAY / 2; frame = (frame + 1).mod(all.size) }
+        val here = (all.getOrNull(reelIndex) as? MemorySlide.Photo)?.file == p.shownModel
+        if (drift > STAY && here || drift > STAY * 2) { if (!here) drift = STAY / 2; frame = (reelIndex + 1).mod(all.size) }
     }
 
     /* ---------- long letters: 0 is at rest, 290 is the whole page ---------- */
@@ -749,8 +764,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     }
     fun look(on: Boolean) {
         pulled = false
-        // With no photo to look at closely, a touch on the picture opens the clip it came from.
-        if (on && open?.photos?.isEmpty() == true) { open?.takeIf { it.videos.isNotEmpty() }?.let { menu = false; showing = Showing(it.id) }; m.to("vw", 0f, 9f); return }
+        if (on && open?.face?.isEmpty() == true) { m.to("vw", 0f, 9f); return }
         view = on; menu = false; m.to("vw", if (on) 1f else 0f, 6.2f); m.to("zm", 1f, 7f); m.to("zx", 0f, 7f); m.to("zy", 0f, 7f) }
 
     companion object {

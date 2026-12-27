@@ -16,7 +16,7 @@ data class MemoryWithAssets(
 @Dao
 interface MemoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertMemory(entity: MemoryEntity): Long
-    @Query("UPDATE memories SET title=:title, body=:body, story=:story, transcript=:transcript, eventDate=:eventDate, favorite=:favorite, updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun editMemory(id: String, title: String?, body: String?, story: String?, transcript: String?, eventDate: Long, favorite: Boolean, at: Long): Int
+    @Query("UPDATE memories SET title=:title, body=:body, story=:story, transcript=:transcript, sourceText=:sourceText, eventDate=:eventDate, favorite=:favorite, updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun editMemory(id: String, title: String?, body: String?, story: String?, transcript: String?, sourceText: String?, eventDate: Long, favorite: Boolean, at: Long): Int
     @Query("UPDATE memories SET eventDate=:day, updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun setDay(id: String, day: Long, at: Long): Int
     @Query("UPDATE memories SET updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun touch(id: String, at: Long): Int
     @Query("SELECT COALESCE(MAX(position), -1) FROM memory_assets WHERE memoryId=:id") suspend fun lastPosition(id: String): Int
@@ -34,7 +34,7 @@ interface MemoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertBucket(entity: BucketEntity): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertPerson(entity: PersonEntity): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertDraft(entity: DraftEntity)
-    @Query("UPDATE drafts SET clientSaveId=:clientSaveId, title=:title, body=:body, story=:story, transcript=:transcript, peopleIdsCsv=:peopleIdsCsv, tagIdsCsv=:tagIdsCsv, bucketIdsCsv=:bucketIdsCsv, eventDate=:eventDate, favorite=:favorite, updatedAt=:updatedAt WHERE id=:id") suspend fun updateDraft(id: String, clientSaveId: String, title: String?, body: String?, story: String?, transcript: String?, peopleIdsCsv: String, tagIdsCsv: String, bucketIdsCsv: String, eventDate: Long, favorite: Boolean, updatedAt: Long)
+    @Query("UPDATE drafts SET clientSaveId=:clientSaveId, title=:title, body=:body, story=:story, transcript=:transcript, peopleIdsCsv=:peopleIdsCsv, tagIdsCsv=:tagIdsCsv, bucketIdsCsv=:bucketIdsCsv, sourceText=:sourceText, eventDate=:eventDate, favorite=:favorite, updatedAt=:updatedAt WHERE id=:id") suspend fun updateDraft(id: String, clientSaveId: String, title: String?, body: String?, story: String?, transcript: String?, peopleIdsCsv: String, tagIdsCsv: String, bucketIdsCsv: String, sourceText: String?, eventDate: Long, favorite: Boolean, updatedAt: Long)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertDraftAsset(entity: DraftAssetEntity)
     @Query("DELETE FROM draft_assets WHERE draftId=:id") suspend fun clearDraftAssets(id: String)
     @Query("SELECT * FROM drafts WHERE id=:id") suspend fun draft(id: String): DraftEntity?
@@ -54,7 +54,7 @@ interface MemoryDao {
     @Transaction @Query("SELECT * FROM memories WHERE trashedAt IS NULL ORDER BY eventDate DESC, createdAt DESC") suspend fun liveMemories(): List<MemoryWithAssets>
     @Transaction @Query("SELECT * FROM memories WHERE trashedAt IS NOT NULL ORDER BY trashedAt DESC") suspend fun trashedMemories(): List<MemoryWithAssets>
     @Transaction @Query("SELECT * FROM memories WHERE id=:id") suspend fun memory(id: String): MemoryWithAssets?
-    @Transaction @Query("SELECT * FROM memories WHERE trashedAt IS NULL AND (title LIKE '%' || :query || '%' COLLATE NOCASE OR body LIKE '%' || :query || '%' COLLATE NOCASE OR story LIKE '%' || :query || '%' COLLATE NOCASE OR transcript LIKE '%' || :query || '%' COLLATE NOCASE OR id IN (SELECT mp.memoryId FROM memory_people mp JOIN people p ON p.id=mp.personId WHERE p.name LIKE '%' || :query || '%' COLLATE NOCASE) OR id IN (SELECT mt.memoryId FROM memory_tags mt JOIN tags t ON t.id=mt.tagId WHERE t.name LIKE '%' || :query || '%' COLLATE NOCASE)) ORDER BY eventDate DESC") suspend fun search(query: String): List<MemoryWithAssets>
+    @Transaction @Query("SELECT * FROM memories WHERE trashedAt IS NULL AND (title LIKE '%' || :query || '%' COLLATE NOCASE OR body LIKE '%' || :query || '%' COLLATE NOCASE OR story LIKE '%' || :query || '%' COLLATE NOCASE OR transcript LIKE '%' || :query || '%' COLLATE NOCASE OR sourceText LIKE '%' || :query || '%' COLLATE NOCASE OR id IN (SELECT mp.memoryId FROM memory_people mp JOIN people p ON p.id=mp.personId WHERE p.name LIKE '%' || :query || '%' COLLATE NOCASE) OR id IN (SELECT mt.memoryId FROM memory_tags mt JOIN tags t ON t.id=mt.tagId WHERE t.name LIKE '%' || :query || '%' COLLATE NOCASE)) ORDER BY eventDate DESC") suspend fun search(query: String): List<MemoryWithAssets>
     @Query("SELECT * FROM buckets ORDER BY pinned DESC, name COLLATE NOCASE") suspend fun buckets(): List<BucketEntity>
     @Query("SELECT * FROM people ORDER BY name COLLATE NOCASE") suspend fun people(): List<PersonEntity>
     @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE") suspend fun tags(): List<TagEntity>

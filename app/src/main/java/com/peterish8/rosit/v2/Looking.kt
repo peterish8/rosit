@@ -167,8 +167,12 @@ private const val PILL = "photo"
     }
     Kid(st, "h-rows", 4, on = on) {
         val rows = st.lately()
-        rows.forEachIndexed { n, m -> Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, follow.at(16f, 498f + 68 * n).box(358f, 68f), RoundedCornerShape(22.dp), hold = { f.pin(m) }, holdLabel = "Pin to the top of Home") {
-            T(whenText(m.at), 15f, 20f, Modifier.align(Alignment.TopStart).padding(start = 74.dp, top = 41.dp), 500, META, lines = 1, most = 1.15f) } }
+        Box(Modifier.at(0f, st.recentTop).then(follow).width(390.dp).height(st.recentHeight.dp).verticalScroll(st.scroll("home"))) {
+            Column(Modifier.width(390.dp).height((68f * rows.size.coerceAtLeast(1)).dp)) {
+                rows.forEach { m -> Tap("${m.title}, ${whenText(m.at)}", { a.go("memory/${m.id}") }, Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(68.dp), RoundedCornerShape(22.dp), hold = { f.pin(m) }, holdLabel = "Pin to the top of Home") {
+                    T(whenText(m.at), 15f, 20f, Modifier.align(Alignment.TopStart).padding(start = 74.dp, top = 41.dp), 500, META, lines = 1, most = 1.15f) } }
+            }
+        }
         if (lib.loaded && lib.memories.isEmpty() && lib.problem == null) Column(Modifier.at(24f, 500f).width(342.dp)) {
             Entry("Bring back a backup") { a.go("backup") }; Entry("Put a lock on Rosit") { a.go("opening") }
         }
@@ -227,6 +231,7 @@ private fun Modifier.glass(radius: Float = 24f) = background(FROST, RoundedCorne
     awaitEachGesture {
         val pass = PointerEventPass.Initial; val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
         if (!st.canPull) return@awaitEachGesture
+        if (st.s == "home" && down.position.y / density in st.recentTop..(st.recentTop + st.recentHeight) && st.offset("home") > 0f) return@awaitEachGesture
         val screen = st.s; val velocity = VelocityTracker(); velocity.addPosition(down.uptimeMillis, down.position); var dragging = false; var lastY = down.position.y
         while (true) {
             val point = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: break
@@ -461,19 +466,23 @@ internal val GLASS = Color(30, 20, 40, 87)
     }
     Kid(st, "l-gone", 2, Modifier.at(24f, 320f).width(342.dp), on = { gone }) { T(quiet("This memory is not here any more. *It may be in the bin.*"), 28f, 36f, track = -.02f) }
 
-    Kid(st, "l-photo", 0, Modifier.fillMaxSize(), on = { on(it) && it.view }) { if (st.view) Viewer(st) }
-    Kid(st, "l-many", 0, Modifier.at(0f, st.h - 68f).width(390.dp), on = { on(it) && it.view && it.reel }) {
+    Kid(st, "l-photo", 0, Modifier.fillMaxSize(), on = { on(it) && it.view && it.open?.reelItems?.getOrNull(it.reelIndex) !is MemorySlide.Video }) { if (st.view) Viewer(st) }
+    Kid(st, "l-many", 0, Modifier.at(0f, st.h - 68f).width(390.dp), on = { on(it) && it.view && it.reel && it.open?.reelItems?.getOrNull(it.reelIndex) !is MemorySlide.Video }) {
         Row(Modifier.align(Alignment.Center).background(Color(15, 12, 30, 195), RoundedCornerShape(26.dp)),
             verticalAlignment = Alignment.CenterVertically) {
-            Tap("Previous photo", { st.turn(-1) }, Modifier.size(48.dp)) { Glyph(Icon.Back, 20f) }
-            T("${st.frame + 1} of ${mem?.photos?.size ?: 1}", 16f, 22f, most = 1.2f)
-            Tap("Next photo", { st.turn(1) }, Modifier.size(48.dp)) { Glyph(Icon.Next, 20f) }
+            val item = if (mem?.videos.isNullOrEmpty()) "photo" else "item"
+            Tap("Previous $item", { st.turn(-1) }, Modifier.size(48.dp)) { Glyph(Icon.Back, 20f) }
+            T("${st.reelIndex + 1} of ${mem?.reelItems?.size ?: 1}", 16f, 22f, most = 1.2f)
+            Tap("Next $item", { st.turn(1) }, Modifier.size(48.dp)) { Glyph(Icon.Next, 20f) }
             if (!st.still) Tap(if (st.reelPaused) "Play slideshow" else "Pause slideshow", st::toggleReel, Modifier.size(48.dp)) {
                 Glyph(if (st.reelPaused) Icon.Play else Icon.Pause, 20f)
             }
         }
     }
 
+    InlineVideoLayer(f, tape)
+    PlayerBar(st, tape)
+    TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() || it.record.sourceText != null } == true, tape, f::tellAgain, f::tell)
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
     // Clips are found by name at the top, and by a large button on the picture when the memory is only video.
@@ -513,13 +522,17 @@ internal val RED = Color(214, 48, 58, 150)
     }
 }
 
-/** The photo on its own: pinch, move, double tap, swipe to the next, swipe up to go back to the words. */
+/** A photo or video: pinch, move, double tap, swipe to the next item, swipe up to go back to the words. */
 @Composable private fun Viewer(st: Stage) {
+    val total = st.open?.reelItems?.size ?: 1
+    Box(Modifier.fillMaxSize().semantics { contentDescription = "The picture. Double tap to zoom" }.reelGestures(st, total))
+}
+
+internal fun Modifier.reelGestures(st: Stage, total: Int, onTap: () -> Unit = {}): Modifier {
     val m = st.m
     fun edge(z: Float): Triple<Float, Float, Float> { val p = st.sprites.firstOrNull { it.key == "m:${st.last}" }?.picture?.ratio ?: .8f; val tall = st.h + st.foot; val cw = max(390f, tall * p); return Triple(max(0f, (cw * z - 390) / 2), max(0f, (cw / p * z - tall) / 2), min(1f, 390 / cw * 1.006f)) }
     fun settle(z: Float, x: Float, y: Float) { val q = z.coerceIn(edge(1f).third, 4f); val e = edge(q); m.to("zm", q, 9f); m.to("zx", x.coerceIn(-e.first, e.first), 9f); m.to("zy", y.coerceIn(-e.second, e.second), 9f) }
-    val total = st.open?.photos?.size ?: 1
-    Box(Modifier.fillMaxSize().semantics { contentDescription = "The photo. Double tap to zoom" }.pointerInput(total) {
+    return pointerInput(total) {
         var tapped = 0L; val k = density
         awaitEachGesture {
             val down = awaitFirstDown(); val began = down.uptimeMillis; st.held = true
@@ -543,13 +556,17 @@ internal val RED = Color(214, 48, 58, 150)
             when (mode) {
                 "close" -> st.look(!(m["vw"] < .8f || speed < -.3f))
                 "turn" -> { if (abs(dx) > 40) st.turn(if (dx < 0) 1 else -1); settle(m["zm"], 0f, 0f) }
-                "" -> if (at - began < 300) { if (began - tapped < 330) { tapped = 0; val z = if (m["zm"] > 1.1f) 1f else 2.4f; settle(z, if (z == 1f) 0f else (195 - px) * (z - 1), if (z == 1f) 0f else (st.h / 2 - py) * (z - 1)) } else tapped = began }
+                "" -> if (at - began < 300) {
+                    onTap()
+                    if (began - tapped < 330) { tapped = 0; val z = if (m["zm"] > 1.1f) 1f else 2.4f; settle(z, if (z == 1f) 0f else (195 - px) * (z - 1), if (z == 1f) 0f else (st.h / 2 - py) * (z - 1)) }
+                    else tapped = began
+                }
                 else -> settle(m["zm"], m["zx"], m["zy"])
             }
             if (mode.isNotEmpty() || m.spring("zm").goal != 1f) st.touch()
             } finally { st.held = false }
         }
-    })
+    }
 }
 
 /* ---------- the card to share ---------- */

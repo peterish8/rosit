@@ -183,7 +183,6 @@ import kotlin.math.min
             World(st); Listening(st)
             Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st).then(if (st.ask != null) Modifier.clearAndSetSemantics { } else Modifier)) {
                 SheetLayer(st); DayRing(st)
-                PlayerBar(st, tape); TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() } == true, tape, f::tellAgain, f::tell)
                 PhotoLayer(st)
                 val e = held(st.s == "letter" || st.s == "share", st.open)
                 NameLayer(st, e?.letter.orEmpty(), e?.at?.format(day("EEEE d MMMM")).orEmpty())
@@ -364,7 +363,8 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
 /** The card leaves the screen while the real one, four times as sharp, is made behind it. */
 private fun share(st: Stage, context: Context, scope: CoroutineScope) {
     if (st.sent || st.s != "share") return
-    val m = st.m; val e = st.open ?: return; val plan = st.card(); val alone = st.solo; val photo = e.photos.getOrNull(st.frame) ?: e.photos.firstOrNull()
+    val m = st.m; val e = st.open ?: return; val plan = st.card(); val alone = st.solo
+    val photo = (e.reelItems.getOrNull(st.reelIndex) as? MemorySlide.Photo)?.file ?: e.photos.firstOrNull()
     if (alone && photo == null) { st.a.back(); return }
     m.to("gs", .92f, 13f)
     val made = scope.async(Dispatchers.Default) { runCatching {

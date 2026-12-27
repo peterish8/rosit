@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class, BookEntity::class, BookFileEntity::class, BookNoteEntity::class, MeaningEntity::class], version = 10, exportSchema = true)
+@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class, BookEntity::class, BookFileEntity::class, BookNoteEntity::class, MeaningEntity::class], version = 11, exportSchema = true)
 abstract class RositDatabase : RoomDatabase() {
     abstract fun memoryDao(): MemoryDao
     abstract fun settingsDao(): SettingsDao
@@ -85,6 +85,13 @@ abstract class RositDatabase : RoomDatabase() {
         /** More thoughts about one book. Only adds a table. */
         val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("CREATE TABLE IF NOT EXISTS book_notes (bookId TEXT NOT NULL, part TEXT NOT NULL, text TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(bookId, part), FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        }
+        /** Keeps typed source words apart from the letter that may be restyled. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE memories ADD COLUMN sourceText TEXT")
+                db.execSQL("ALTER TABLE drafts ADD COLUMN sourceText TEXT")
+            }
         }
     }
 }

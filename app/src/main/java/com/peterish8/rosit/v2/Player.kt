@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -65,6 +68,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.peterish8.rosit.data.clipTime
 import kotlinx.coroutines.delay
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -155,6 +159,135 @@ internal fun Flow.clips(source: String?): List<Clip> =
     if (source == null) c.state.videos.map { Clip(it.stagingId, c.file(it), null, 0) }
     else st.mem(source)?.videos.orEmpty()
 
+/** Plays a clip in the same place as its photo in a mixed-media memory. */
+@Composable internal fun InlineVideoLayer(f: Flow, tape: Tape) {
+    val st = f.st
+    val memory = st.open ?: return
+    if (st.s != "letter" || st.showing != null || memory.photos.isEmpty()) return
+    val clip = (memory.reelItems.getOrNull(st.reelIndex) as? MemorySlide.Video)?.clip ?: return
+    val picture = st.sprites.firstOrNull { it.key == "m:${memory.id}" } ?: return
+    val context = LocalContext.current
+    val projector = remember(clip.id) { Projector(context.applicationContext) }
+    var active by remember(clip.id) { mutableStateOf(false) }
+    var startRequested by remember(clip.id) { mutableStateOf(false) }
+    var controls by remember(clip.id) { mutableStateOf(false) }
+    val m = st.m
+
+    if (active) {
+        DisposableEffect(clip.id, projector) {
+            tape.pause()
+            val noisy = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, intent: Intent?) { projector.pause() }
+            }
+            ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
+            onDispose { runCatching { context.unregisterReceiver(noisy) }; projector.close() }
+        }
+        LaunchedEffect(clip.id) { projector.show(clip.file, clip.millis) }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { startRequested = false; projector.pause() }
+        LaunchedEffect(startRequested, projector.state) {
+            if (startRequested && projector.state == Reeling.Paused) {
+                startRequested = false
+                projector.play()
+            }
+        }
+        LaunchedEffect(projector.state) {
+            while (projector.state == Reeling.Playing) { projector.follow(); delay(100) }
+        }
+        LaunchedEffect(projector.state, clip.id) {
+            if (projector.state == Reeling.Ended && !st.still && !st.reelPaused && st.s == "letter") {
+                delay(350)
+                st.turn(1)
+            }
+        }
+        LaunchedEffect(controls, projector.state) {
+            if (controls && projector.state == Reeling.Playing) {
+                delay(3200)
+                controls = false
+            }
+        }
+    }
+
+    m.tick
+    val ff = picture.f.x
+    val vw = m["vw"]
+    val up = m["sc"]
+    val width = max(1f, picture.w.x)
+    val height = max(1f, picture.h.x + (st.h + st.foot - 470 - st.ly) * vw * ff)
+    val x = picture.x.x + st.nudgeX(picture.key)
+    val y = picture.y.x - st.offset(picture.list) - up * (480 + st.ly) + st.nudgeY(picture)
+    val gap = (maxOf(x, 390 - x - width, picture.y.x) / 46).coerceIn(0f, 1f)
+    val round = min(picture.r.x, width / 2) * (1 - ff + ff * gap * gap * (3 - 2 * gap))
+    val sourceRatio = if (projector.width > 0 && projector.height > 0) projector.width / projector.height.toFloat() else 4f / 3f
+    val boxRatio = width / height
+    val zoomEffect = (abs(m["zm"] - 1) * 5).coerceAtMost(1f)
+    val near = if (st.reel) 1 + st.drift * .011f * ff * (1 - zoomEffect) else 1f
+    val sway = if (st.reel) 0f else st.live * .03f * wave(m.t, .22)
+    val live = if (ff > .01f) max(ff, .6f) * (.045f + sway) * (if (st.reel) 1 - zoomEffect else 1 - vw) else 0f
+
+    Box(
+        Modifier.at(x, y).box(width, height)
+            .graphicsLayer { m.tick; alpha = picture.o.x; rotationZ = picture.a.x; shape = RoundedCornerShape(round.dp); this.clip = true }
+    ) {
+        if (active) {
+            AndroidView({ made ->
+                TextureView(made).apply {
+                    isOpaque = false
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) { projector.surface(Surface(s)) }
+                        override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) = Unit
+                        override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { projector.surface(null); return true }
+                        override fun onSurfaceTextureUpdated(s: SurfaceTexture) = Unit
+                    }
+                }
+            }, Modifier.fillMaxSize().graphicsLayer {
+                m.tick
+                val zoom = 1 + (m["zm"] - 1) * vw
+                scaleX = max(1f, sourceRatio / boxRatio) * zoom * (1 + live) * near
+                scaleY = max(1f, boxRatio / sourceRatio) * zoom * (1 + live) * near
+                translationX = m["zx"] * vw * density
+                translationY = m["zy"] * vw * density
+            }, update = { it.keepScreenOn = projector.state == Reeling.Playing })
+        }
+        if (st.view) {
+            Box(Modifier.fillMaxSize().reelGestures(st, memory.reelItems.size) { controls = true })
+        } else if (active) {
+            Box(Modifier.fillMaxSize().pointerInput(clip.id) { detectTapGestures { controls = true } })
+        }
+        if (active && controls) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color(7, 10, 30, 190), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (projector.state == Reeling.Failed) {
+                    T("This video did not play. It is still kept.", 14f, 20f, color = SOFT, lines = 2, most = 1.2f)
+                    Tap("Try video again", { projector.retry(); startRequested = true }, Modifier.heightIn(min = 48.dp)) {
+                        T("Try again", 15f, 20f, lines = 1, most = 1.2f)
+                    }
+                } else Track(projector)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Tap(if (projector.state == Reeling.Playing) "Pause video" else "Play video", {
+                        if (projector.state == Reeling.Failed) { projector.retry(); startRequested = true } else projector.toggle()
+                        controls = true
+                    }, Modifier.size(48.dp)) {
+                        Glyph(if (projector.state == Reeling.Playing) Icon.Pause else Icon.Play, 22f)
+                    }
+                    T(clipTime(projector.at), 14f, 20f, color = SOFT, tabular = true, lines = 1, most = 1.2f)
+                }
+            }
+        }
+        if (!active) {
+            Tap("Play video, ${clipTime(clip.millis)}", {
+                active = true
+                controls = true
+                startRequested = true
+            }, Modifier.align(Alignment.Center).size(64.dp), fill = Color(7, 10, 30, 190)) { Glyph(Icon.Play, 28f) }
+        }
+    }
+}
+
 /** Opens a clip. The voice stops first, so the two are never heard together. */
 fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Showing(source, at) }
 
@@ -232,7 +365,7 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
                         val item = f.c.state.videos.getOrNull(at) ?: return@Tap
                         val place = f.c.state.draft.media.indexOf(item)
                         f.c.drop(item); f.a.say("Video taken out", "Undo") { f.c.putBack(item, place) }
-                    } else st.mem(showing.source)?.let { f.a.removeVideo(it, clip) }
+                    } else st.mem(showing.source)?.let { f.a.removeVideo(it, clip); st.frame = 0 }
                     st.showing = null
                 }, Modifier.size(width = 180.dp, height = 48.dp), RoundedCornerShape(24.dp)) { T("Remove video", 16f, 22f, color = Color(0xFFFF7A72), lines = 1, most = 1.2f) }
                 T("Videos stay on this phone.", 14f, 20f, color = NIGHT_META, lines = 1, most = 1.2f)

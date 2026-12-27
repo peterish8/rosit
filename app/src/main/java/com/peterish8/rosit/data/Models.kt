@@ -16,6 +16,7 @@ data class MemoryDraft(
     val tagIds: Set<String> = emptySet(),
     val bucketIds: Set<String> = emptySet(),
     val media: List<StagedMedia> = emptyList(),
+    val sourceText: String? = null,
 )
 
 data class StagedMedia(val stagingId: String, val mimeType: String, val byteCount: Long, val sha256: String)
@@ -25,6 +26,7 @@ data class MemoryRecord(
     val assets: List<AssetRecord> = emptyList(), val buckets: List<String> = emptyList(),
     val people: List<PersonEntity> = emptyList(), val tags: List<TagEntity> = emptyList(),
     val story: String? = null, val transcript: String? = null,
+    val sourceText: String? = null,
 )
 data class AssetRecord(val id: String, val mimeType: String, val byteCount: Long, val sha256: String)
 /** A bucket that was taken away, and which buckets its memories were in, so it can come back as it was. */

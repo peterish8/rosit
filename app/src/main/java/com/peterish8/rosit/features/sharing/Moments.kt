@@ -51,12 +51,12 @@ internal val REACTIONS = listOf("❤️", "😂", "😮", "🥺", "🔥")
 /** Upright, no larger than 1600, and drawn again so that nothing the camera wrote travels with it. */
 internal fun upright(file: File, max: Int = 1600): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
+    file.decodePhoto(bounds)
     if (bounds.outWidth <= 0) return null
     val options = BitmapFactory.Options().apply { inSampleSize = 1; while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > max) inSampleSize *= 2 }
-    val raw = BitmapFactory.decodeFile(file.path, options) ?: return null
+    val raw = file.decodePhoto(options) ?: return null
     val turn = Matrix()
-    when (runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)) {
+    when (runCatching { file.inputStream().use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) } }.getOrDefault(1)) {
         2 -> turn.setScale(-1f, 1f)
         3 -> turn.setRotate(180f)
         4 -> turn.setScale(1f, -1f)

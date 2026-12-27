@@ -54,7 +54,7 @@ data class Create(
     val photos get() = draft.media.filter { it.mimeType.startsWith("image/") }
     val videos get() = draft.media.filter { it.mimeType.startsWith("video/") }
     val voice get() = draft.media.firstOrNull { it.mimeType.startsWith("audio/") }
-    val empty get() = draft.media.isEmpty() && listOf(draft.title, draft.story, draft.body, draft.transcript).all { it.isNullOrBlank() }
+    val empty get() = draft.media.isEmpty() && listOf(draft.title, draft.story, draft.body, draft.transcript, draft.sourceText).all { it.isNullOrBlank() }
     val bucketName get() = bucket?.name ?: newBucket
 }
 
@@ -237,7 +237,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         if (file.length() < WavFile.HEADER + WavFile.BYTES_PER_SECOND / 2) { file.delete(); return }
         try {
             val item = media.stage(getApplication<Application>().contentResolver, Uri.fromFile(file), "audio/wav")
-            val saved = state.draft.copy(media = state.draft.media.filterNot { it.mimeType.startsWith("audio/") } + item)
+            val saved = state.draft.copy(sourceText = null, media = state.draft.media.filterNot { it.mimeType.startsWith("audio/") } + item)
             repo.saveDraft(saved.copy(transcript = state.said.ifBlank { null }))
             state = state.copy(draft = saved)
             file.delete()
@@ -296,6 +296,10 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         canUndo = before.isNotEmpty()
         canRedo = after.isNotEmpty()
         set { it.copy(draft = it.draft.copy(title = next.title, story = next.story)) }
+    }
+    fun preserveTypedSource(text: String) {
+        if (state.said.isNotBlank() || state.draft.sourceText != null || text.isBlank()) return
+        set { it.copy(draft = it.draft.copy(sourceText = text)) }
     }
     fun undoWords() {
         if (before.isEmpty() || state.saving || state.kept) return
@@ -385,7 +389,8 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
                 autosave?.cancel()
                 if (!store()) { state = state.copy(saving = false); return@launch }
                 val into = state.bucket ?: state.newBucket?.let { name -> repo.buckets().find { it.name.equals(name.trim(),true) } ?: repo.createBucket(name) }
-                val receipt = repo.save(state.draft.copy(transcript = state.said.ifBlank { null }, bucketIds = setOfNotNull(into?.id)))
+                val original = if (state.said.isBlank()) state.draft.sourceText ?: state.draft.story?.takeIf { it.isNotBlank() } else null
+                val receipt = repo.save(state.draft.copy(sourceText = original, transcript = state.said.ifBlank { null }, bucketIds = setOfNotNull(into?.id)))
                 state = state.copy(kept = true, saving = false)
                 runCatching { LetterJobs.forget(getApplication(), state.draft.id) }
                 handle.remove<String>("draft")

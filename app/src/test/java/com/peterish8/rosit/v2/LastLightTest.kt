@@ -84,13 +84,19 @@ class LastLightTest {
 class BackupTest {
     private val ctx get()=InstrumentationRegistry.getInstrumentation().targetContext
     private fun fresh() { RositData::class.java.getDeclaredField("instance").apply { isAccessible=true;(get(null) as? RositDatabase)?.close();set(null,null) };ctx.deleteDatabase(RositData.DATABASE_NAME) }
+    @Test fun missingTemporaryPhotoFallsBack() {
+        val missing = java.io.File("missing-" + java.util.UUID.randomUUID())
+        assertEquals(DEFAULT_TINT, tintOf(missing))
+        assertEquals(null, com.peterish8.rosit.features.sharing.upright(missing))
+    }
+
     @Test fun everythingComesBackOnce()=kotlinx.coroutines.runBlocking {
         fresh();val repo=RositData.repository(ctx);val media=PrivateMediaStore(ctx)
         fun file(name:String,n:Int)=java.io.File(ctx.cacheDir,name).also { it.writeBytes(ByteArray(n) { i->(i%97).toByte() }) }
         val photo=media.stage(ctx.contentResolver,android.net.Uri.fromFile(file("p.jpg",5000)),"image/jpeg");val voice=media.stage(ctx.contentResolver,android.net.Uri.fromFile(file("v.wav",7000)),"audio/wav")
         val sea=repo.createBucket("Sea");val chai=repo.createBucket("Chai");assertEquals(chai.id,repo.createBucket("chai").id)
-        val id=repo.save(MemoryDraft(title="Both",story="One day",eventDate=100,media=listOf(photo,voice),bucketIds=setOf(sea.id,chai.id))).memoryId
-        val draft=MemoryDraft(story="Half",eventDate=200);repo.saveDraft(draft);V2Store.chooseDay(ctx,draft.id,true);V2Store.update(ctx) { it.copy(pins=listOf(id)) }
+        val id=repo.save(MemoryDraft(title="Both",story="One day",sourceText="The original words",eventDate=100,media=listOf(photo,voice),bucketIds=setOf(sea.id,chai.id))).memoryId
+        val draft=MemoryDraft(story="Half",sourceText="Typed source",eventDate=200);repo.saveDraft(draft);V2Store.chooseDay(ctx,draft.id,true);V2Store.update(ctx) { it.copy(pins=listOf(id)) }
         val books=BookStore(ctx,RositData.database(ctx));books.save(BookEntity("bk","Tea","Two sisters","Calm",1,1,true),listOf(books.take(android.net.Uri.fromFile(file("b.jpg",4000)),"image/jpeg","bk",BookStore.PHOTO,0),books.take(android.net.Uri.fromFile(file("b.wav",3000)),"audio/wav","bk",BookStore.SAID,0)),listOf(com.peterish8.rosit.data.BookNoteEntity("bk","note-1","A year later it means more",9)))
         val pack=java.io.File(ctx.cacheDir,"all.rosit");assertEquals(1,EncryptedBackup(ctx,RositData.database(ctx)).export(pack,"a made up one".toCharArray()))
         fresh();media.file("x").parentFile!!.deleteRecursively();media.file("books/x").parentFile!!.deleteRecursively();V2Store.chooseDay(ctx,draft.id,false);V2Store.update(ctx) { it.copy(pins=emptyList()) }
@@ -107,6 +113,9 @@ class BackupTest {
         val db=RositData.database(ctx).openHelper.readableDatabase;fun count(t:String)=db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst();it.getInt(0) }
         assertEquals(listOf(1,2,2,2,2),listOf("memories","assets","buckets","memory_buckets","memory_assets").map(::count))
         assertEquals("Half",db.query("SELECT story FROM drafts WHERE id='${draft.id}'").use { assertTrue(it.moveToFirst());it.getString(0) })
+        assertEquals("Typed source", db.query("SELECT sourceText FROM drafts WHERE id='${draft.id}'").use { assertTrue(it.moveToFirst()); it.getString(0) })
+        assertEquals("The original words", db.query("SELECT sourceText FROM memories WHERE id='$id'").use { assertTrue(it.moveToFirst()); it.getString(0) })
+        assertEquals("The original words", RositData.repository(ctx).memory(id)?.sourceText)
         db.query("SELECT relativePath,byteCount FROM assets").use { while(it.moveToNext()) assertEquals(it.getLong(1),media.file(it.getString(0)).length()) }
         val back=BookStore(ctx,RositData.database(ctx)).all().single();assertEquals("Two sisters",back.first.said);assertEquals("A year later it means more",back.third.single().text);assertEquals(2,back.second.size);back.second.forEach { assertEquals(it.sha256,PrivateMediaStore.sha256(media.file(it.relativePath))) }
         RositData.repository(ctx).reconcileMedia();back.second.forEach { assertTrue("Tidying memories leaves books alone",media.file(it.relativePath).isFile) }
@@ -134,23 +143,28 @@ class UpgradeTest {
             }
             version=7
             execSQL("INSERT INTO memories(id,clientSaveId,title,eventDate,createdAt,updatedAt,favorite) VALUES('m','s','Sunset',100,100,100,1)")
+            execSQL("UPDATE memories SET story='The old letter' WHERE id='m'")
             execSQL("INSERT INTO assets VALUES('photo','hash','image/jpeg',3,'photos/test.jpg',100)")
             execSQL("INSERT INTO memory_assets VALUES('m','photo',0)")
             execSQL("INSERT INTO buckets VALUES('b','Sea',0,NULL,1,100,100)")
             execSQL("INSERT INTO memory_buckets VALUES('m','b')")
             execSQL("INSERT INTO drafts(id,clientSaveId,title,eventDate,favorite,updatedAt) VALUES('d','sd','Unfinished',100,0,100)")
+            execSQL("UPDATE drafts SET story='The old draft' WHERE id='d'")
             execSQL("INSERT INTO settings VALUES('sample','preserved')")
             close()
         }
         PreUpgradeCopy.make(ctx)
         val copy=java.io.File(PreUpgradeCopy.folder(ctx),name)
         assertTrue(copy.isFile)
-        val room=androidx.room.Room.databaseBuilder(ctx,RositDatabase::class.java,name).allowMainThreadQueries().addMigrations(RositDatabase.MIGRATION_7_8,RositDatabase.MIGRATION_8_9,RositDatabase.MIGRATION_9_10).build()
+        val room=androidx.room.Room.databaseBuilder(ctx,RositDatabase::class.java,name).allowMainThreadQueries().addMigrations(RositDatabase.MIGRATION_7_8,RositDatabase.MIGRATION_8_9,RositDatabase.MIGRATION_9_10,RositDatabase.MIGRATION_10_11).build()
         room.openHelper.writableDatabase.use { db ->
             fun read(q:String)=db.query(q).use { assertTrue(it.moveToFirst());it.getString(0) }
             assertEquals("Sunset",read("SELECT title FROM memories JOIN memory_assets ON id=memoryId WHERE assetId='photo'"))
             assertEquals("Sea",read("SELECT name FROM buckets JOIN memory_buckets ON id=bucketId WHERE memoryId='m'"))
             assertEquals("Unfinished",read("SELECT title FROM drafts"))
+            assertEquals("The old letter",read("SELECT story FROM memories WHERE id='m'"))
+            assertEquals("The old draft",read("SELECT story FROM drafts WHERE id='d'"))
+            assertEquals("0",read("SELECT count(sourceText) FROM memories"));assertEquals("0",read("SELECT count(sourceText) FROM drafts"))
             assertEquals("preserved",read("SELECT value FROM settings"))
             assertEquals("0",read("SELECT count(*) FROM jobs"));assertEquals("0",read("SELECT (SELECT count(*) FROM books)+(SELECT count(*) FROM book_files)+(SELECT count(*) FROM book_notes)+(SELECT count(*) FROM meaning)"))
         }
