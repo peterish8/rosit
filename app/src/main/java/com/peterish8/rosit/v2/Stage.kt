@@ -115,6 +115,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var locked by mutableStateOf(false)
     var month by mutableStateOf(YearMonth.now())
     var day by mutableStateOf<LocalDate?>(null)
+    var journalFocus by mutableStateOf<String?>(null)
     var nth by mutableIntStateOf(0)
     /** The day was chosen by a finger, so what is made next belongs to it. */
     var picked by mutableStateOf(false)
@@ -345,6 +346,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         showing = null
+        journalFocus = null
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
         names.forEach { n -> NAME.forEach { m.forget(it + n.key) } }; names.clear()
         kids.values.forEach { m.set(it.u, 0f); it.shown = false }; leaving.clear()

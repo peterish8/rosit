@@ -74,6 +74,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             st.selecting && st.s == "bucket" -> { st.selecting = false; st.select = emptySet() }
             st.s == "letter" && st.read > 1f && st.open?.face?.isNotEmpty() == true -> st.glide(0f)
             st.s == "ring" -> { NightCall.hush(context); a.back() }
+            st.s == "how" && a.stack.getOrNull(a.stack.lastIndex - 1)?.substringBefore('/') == "suggested" -> close()
             st.s == "cam" && !quick || st.s == "how" -> a.back()
             st.s == "cam" && c.state.photos.isNotEmpty() -> a.swap("read")
             st.s == "pick" && "read" in a.stack.dropLast(1) -> a.back()
@@ -87,11 +88,15 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         if (c.state.saving || c.state.finishing || c.state.kept) return
         waiting?.cancel(); val working = st.s == "write" && answer == null
         val journal = c.state.draft.journal?.day
+        val fromSuggestions = a.stack.takeWhile { it !in MAKING }.lastOrNull()
+            ?.takeIf { it.substringBefore('/') == "suggested" }
         c.saveDraft { saved ->
             clear()
             if (quick) leave()
             else {
-                if (journal == null) a.reset() else returnToJournal(journal)
+                if (journal != null) returnToJournal(journal)
+                else if (fromSuggestions != null) while (a.route != fromSuggestions && a.back()) Unit
+                else a.reset()
                 if (working) a.say("Your letter will be waiting in Drafts")
                 else if (saved && journal == null) a.say("Saved in Drafts", "Open") { a.go("drafts") }
                 else if (saved) a.say("Thought saved as a draft")
@@ -121,6 +126,15 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun newJournal(day: java.time.LocalDate) {
         if (day > java.time.LocalDate.now()) return
         plus(on = day, journalDay = day)
+    }
+    fun reviewSuggestion(day: java.time.LocalDate, journal: Boolean, photos: List<Uri>, title: String) {
+        if (journal && day > java.time.LocalDate.now()) return
+        c.begin(on = day, journalDay = day.takeIf { journal })
+        clear()
+        picked(photos)
+        hand()
+        if (!journal) c.edit(title = title)
+        a.go("how")
     }
     fun plus(on: java.time.LocalDate? = if (st.s == "days" && st.picked) st.day else null, journalDay: java.time.LocalDate? = null) {
         if (st.adding == null) st.ripple(195f, 784f + st.dy)
@@ -239,6 +253,12 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         c.doneTalking { heard ->
             val voice = c.state.voice; val id = c.state.draft.id
             val target = attachTo?.takeIf { it.first == id }?.second
+            if (target != null && voice == null) {
+                clear()
+                while (a.route != "memory/$target" && a.back()) Unit
+                a.say("No recording was added")
+                return@doneTalking
+            }
             if (target != null && voice != null) {
                 waiting = scope.launch {
                     if (!heard || c.cut) {
@@ -251,11 +271,10 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
                         clear()
                         a.reload()
                         if (a.route == "write") {
-                            a.reset()
+                            while (a.route != "memory/$target" && a.back()) Unit
                             if (saved) {
-                                a.go("memory/$target")
                                 a.say(if (c.state.said.isNotBlank()) "Recording added" else "Recording added without words")
-                            } else a.say("Couldn’t add the recording. Check Drafts.")
+                            } else a.say("Couldn’t add the recording", "Drafts") { a.go("drafts") }
                         }
                     }
                 }
@@ -331,15 +350,16 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             }
         } else st.open?.let { memory ->
             tellAgain()
-            st.tale.tell(style, memory.letter, st.tale.preview ?: memory.letter, scope,
+            st.tale.tell(style, memory.writtenLetter, st.tale.preview ?: memory.letter, scope,
                 if (style in 0..2) restyler() else null, ::untold) { st.tale.preview = it }
         }
     }
     fun tellAgain() {
         st.open?.let { memory ->
+            val written = memory.writtenLetter
             val original = memory.record.sourceText.orEmpty().ifBlank { memory.record.transcript.orEmpty() }
-                .ifBlank { memory.letter }
-            st.tale.begin(SavedRewrite(memory.id, memory.letter, original), original, memory.letter,
+                .ifBlank { written }
+            st.tale.begin(SavedRewrite(memory.id, written, original), original, memory.letter,
                 preserveOriginal = true)
         }
     }
@@ -448,6 +468,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
                 val date = java.time.LocalDate.parse(row.day)
                 st.day = date
                 st.month = YearMonth.from(date)
+                st.journalFocus = id
                 clear()
                 returnToJournal(row.day)
                 a.say("Added to your journal", "Open") { a.go("memory/$id") }

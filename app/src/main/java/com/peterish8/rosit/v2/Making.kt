@@ -95,7 +95,10 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
             }
         }
     }
-    Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) { T("Pick the moment", 35f, 44f, track = -.025f, lines = 1, most = 1f) }
+    Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) {
+        T(if (f.c.state.draft.journal == null) "Pick the moment" else "A thought",
+            35f, 44f, track = -.025f, lines = 1, most = 1f)
+    }
     val dated = held(st.s == "pick", f.c.state.takeIf { it.dated }?.draft?.eventDate)
     Kid(st, "p-day", 1, Modifier.at(24f, 98f), on = { on(it) && it.c.state.dated }) { if (dated != null) T("For ${java.time.Instant.ofEpochMilli(dated).atZone(java.time.ZoneId.systemDefault()).format(day("EEEE d MMMM"))}", 18f, 26f, color = SOFT, lines = 1, most = 1.15f) }
     Kid(st, "p-clips", 2, Modifier.at(0f, 696f + st.dy).width(390.dp), on = { on(it) && !it.c.state.call && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0 && it.chosen.isEmpty()) }) { Box(Modifier.align(Alignment.Center)) { Clips(f) } }

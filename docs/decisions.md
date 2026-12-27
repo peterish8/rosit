@@ -5,6 +5,7 @@
 - Group thoughts by an immutable local date. Ordinary memories and journal entries share media storage and the capture pipeline. Do not create a day record for a missed call.
 - Photo suggestions default off. Analyze only on the open, unlocked Suggested screen. Background processing is deferred.
 - Show one thought at a time. Open the month from the journal header and let the reading panel move down. Picking a date closes the month. Keep the full Look Back calendar available for long-press photo actions.
+- Put accepted suggestion photos straight into the same Talk, Write and photos-only choices. Return to the journal day after saving a thought, select the saved thought, and let people add the whole day to a story from entry details.
 
 - Home has one numbered Drafts button. It always opens the list. This supersedes the previous Continue action.
 - Diary, Text and Facts for a kept memory use the current saved letter. Compare versions by swipe or tap, then keep the chosen text explicitly. The exact saved text keys the in-session cache. My words and Original still show the source material. Empty memories offer the editor.

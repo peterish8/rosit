@@ -107,7 +107,7 @@ class VoiceCapture(
 
     /** Closes the recording, then gives the recogniser a moment for its last words. */
     fun stop(done: (words: String) -> Unit) {
-        if (!running) { done(settled); return }
+        if (!running) { done(listOf(settled, forming).filter(String::isNotBlank).joinToString(" ")); return }
         running = false
         recorder?.join(1_500)
         val wait = if (recognizer != null) 1_200L else 0L
@@ -128,6 +128,7 @@ class VoiceCapture(
         recognizer = service
         fun restart() {
             if (recognizer !== service) return
+            if (running) cut = true
             stopListening()
             if (running) main.postDelayed({
                 if (running && recognizer == null) runCatching { listen() }.onFailure { cut = true; stopListening() }

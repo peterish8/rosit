@@ -387,7 +387,9 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
 /** Where shared copies are while they are looked at. Nothing here is backed up or kept. */
 internal fun guestFiles(context: android.content.Context) = File(context.cacheDir, GUEST)
 
-fun letterOf(m: MemoryRecord): String = listOfNotNull(m.body, m.story).filter(String::isNotBlank).joinToString("\n\n").ifBlank { m.transcript.orEmpty() }.trim()
+fun letterOf(m: MemoryRecord): String = writtenWords(m).ifBlank { m.transcript.orEmpty() }.trim()
+private fun writtenWords(m: MemoryRecord) = listOfNotNull(m.body, m.story).filter(String::isNotBlank).joinToString("\n\n")
+internal val Mem.writtenLetter: String get() = splitPs(writtenWords(record).trim()).first
 fun titleOf(title: String?, letter: String, at: ZonedDateTime) = title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }
 fun day(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
 fun part(hour: Int) = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..20 -> "evening"; else -> "night" }

@@ -53,7 +53,7 @@ internal data class SavedRewrite(val memoryId: String, val text: String, val ori
     private val told = HashMap<Int, String>()
     private val askedOnline = HashSet<Int>()
     private data class SavedVersions(val key: SavedRewrite, val versions: Map<Int, String>, val asked: Set<Int>)
-    private var saved: SavedVersions? = null
+    private val saved = LinkedHashMap<String, SavedVersions>(8, .75f, true)
     private var showing = MINE
     private var initial = MINE
     private var job: Job? = null
@@ -74,9 +74,9 @@ internal data class SavedRewrite(val memoryId: String, val text: String, val ori
         if (this.key == key) return
         clear(keepSaved = true); this.key = key
         if (key is SavedRewrite) {
-            val previous = saved
+            val previous = saved[key.memoryId]
             if (previous?.key == key) { told.putAll(previous.versions); askedOnline.addAll(previous.asked) }
-            else saved = null
+            else saved.remove(key.memoryId)
         }
         showing = if (known != MINE) known else if (preserveOriginal) { if (now == said) EXACT else MINE } else if (now.trim() == said.trim()) EXACT else if (now.startsWith("Dear Diary", true)) 0 else MINE
         style = showing
@@ -86,8 +86,11 @@ internal data class SavedRewrite(val memoryId: String, val text: String, val ori
     fun clear(keepSaved: Boolean = false) {
         job?.cancel()
         val current = key
-        if (!keepSaved) saved = null
-        else if (current is SavedRewrite) saved = SavedVersions(current, told.toMap(), askedOnline.toSet())
+        if (!keepSaved) saved.clear()
+        else if (current is SavedRewrite) {
+            saved[current.memoryId] = SavedVersions(current, told.toMap(), askedOnline.toSet())
+            if (saved.size > 8) saved.remove(saved.keys.first())
+        }
         key = null; told.clear(); askedOnline.clear(); showing = MINE; style = MINE
         busy = false; moving = false; before = ""; turned = -1.0; open = false; preview = null
     }
@@ -180,7 +183,7 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
         translationY = (754f + st.dy + 170 * m["vw"]) * density
     }
     if (r.open || m.seen { m["tl"] > .01f }) androidx.compose.runtime.CompositionLocalProvider(LocalLive provides (on && r.open)) {
-        if (memory.letter.isBlank()) {
+        if (memory.writtenLetter.isBlank()) {
             Tap("Add words", { r.close(); st.a.go("edit/${memory.id}") }, Modifier.beside(24f).size(180.dp, 48.dp), fill = Color.White.copy(.16f)) {
                 T("Add words", 17f, 24f)
             }

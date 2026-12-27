@@ -171,9 +171,7 @@ private fun SuggestionList(f: Flow, date: java.time.LocalDate?) {
                     val selected = idea.photos.filterNot { it.id in skip }
                     fun review() {
                         if (f.a.route.substringBefore('/') != "suggested" || !f.canSee() || f.st.locked || generation != epoch || selected.isEmpty()) return
-                        if (idea.journal) f.newJournal(idea.day) else f.plus(idea.day)
-                        f.picked(selected.map { it.uri })
-                        if (!idea.journal) f.c.edit(title = idea.title)
+                        f.reviewSuggestion(idea.day, idea.journal, selected.map { it.uri }, idea.title)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (selected.isNotEmpty()) Chip("Review photos", true, ink = NIGHT_INK) { review() }

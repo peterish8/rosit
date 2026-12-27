@@ -33,18 +33,18 @@ class LastLightTest {
             return result
         }
         open()
-        assertEquals(plainLetter(saved, 0).body, show(0))
+        for (style in 0..2) assertEquals(plainLetter(saved, style).body, show(style))
         assertEquals(original, show(EXACT))
         assertEquals(plainLetter(saved, 0).body, show(0))
         retell.close()
         retell.clear(keepSaved = true)
         open()
-        show(0)
-        assertEquals(listOf(saved to 0), asked)
+        for (style in 0..2) show(style)
+        assertEquals((0..2).map { saved to it }, asked)
         saved = "The cup was Blue."
         open()
         assertEquals(plainLetter(saved, 0).body, show(0))
-        assertEquals(listOf("The cup was blue." to 0, "The cup was Blue." to 0), asked)
+        assertEquals((0..2).map { "The cup was blue." to it } + ("The cup was Blue." to 0), asked)
     }
 
     @Test fun whoWasThere() { assertEquals("Meera" to null,company(listOf("Meera"))); assertEquals("Meera" to "Arun",company(listOf("Meera","Arun"))); assertEquals("Meera" to "3 others",company(listOf("Meera","Arun","Divya","Kabir"))) }

@@ -139,24 +139,33 @@ internal suspend fun scanSuggestions(context: Context, camera: Boolean, cache: M
                 val (id, revision, time, source) = row
                 val uri = ContentUris.withAppendedId(all, id)
                 val thumb = try { thumbnail(context, uri) } catch (_: Exception) { null } ?: continue
-                val labels = try {
-                    val ready = CompletableDeferred<Set<String>>()
-                    labeler.value.process(InputImage.fromBitmap(thumb, 0)).addOnCompleteListener { task ->
-                        ready.complete(if (task.isSuccessful) task.result.take(4).map { it.text }.toSet() else emptySet())
-                    }
-                    ready.await()
-                } catch (cancel: CancellationException) { throw cancel }
-                  catch (_: Exception) { emptySet() }
-                val small = Bitmap.createScaledBitmap(thumb, 9, 8, true)
                 var hash = 0L
                 var sharp = 0
-                for (y in 0..7) for (x in 0..7) {
-                    val difference = (small.getPixel(x,y) shr 8 and 255) - (small.getPixel(x+1,y) shr 8 and 255)
-                    hash = (hash shl 1) or if (difference > 0) 1L else 0L
-                    sharp += kotlin.math.abs(difference)
+                val labels = try {
+                    val small = Bitmap.createScaledBitmap(thumb, 9, 8, true)
+                    try {
+                        for (y in 0..7) for (x in 0..7) {
+                            val difference = (small.getPixel(x,y) shr 8 and 255) - (small.getPixel(x+1,y) shr 8 and 255)
+                            hash = (hash shl 1) or if (difference > 0) 1L else 0L
+                            sharp += kotlin.math.abs(difference)
+                        }
+                    } finally { if (small !== thumb) small.recycle() }
+                    // ML Kit can still be reading the bitmap after the scan is cancelled.
+                    withContext(NonCancellable) {
+                        val ready = CompletableDeferred<Set<String>>()
+                        labeler.value.process(InputImage.fromBitmap(thumb, 0)).addOnCompleteListener { task ->
+                            ready.complete(if (task.isSuccessful) task.result.take(4).map { it.text }.toSet() else emptySet())
+                        }
+                        ready.await()
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    emptySet()
+                } finally {
+                    thumb.recycle()
                 }
-                if (small !== thumb) small.recycle()
-                thumb.recycle()
+                ensureActive()
                 val quality = if (sharp < 90 || labels.any { it in setOf("Text", "Document", "Receipt", "Screenshot") }) -1 else sharp
                 val item = Candidate(id, revision, time, source, hash, quality, labels)
                 index[id.toString()] = item.encode()

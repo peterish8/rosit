@@ -346,6 +346,19 @@ class MakingScreensTest : Screens() {
         rule.runOnUiThread { st.c.edit(letter = "The orange cup was still warm.") }
         tapReady("Keep it")
         wait { st.s == "journal" && st.a.library.journals.containsKey(another.id) }
+        val story = com.peterish8.rosit.data.StoryRow("journal-test-story", "collection",
+            "Little things", "", null, null, "[]", 1L, 1L)
+        runBlocking { RositData.database(app).stories().put(story) }
+        tapReady("About this entry, Added later")
+        tapReady("Add day to a story")
+        wait { st.s == "stories" }
+        tapReady("Little things")
+        tapReady("Save")
+        wait { st.id == story.id }
+        assertEquals(listOf("day:$earlier"),
+            runBlocking { RositData.database(app).stories().all().single { it.id == story.id }.members() })
+        tapReady("Back")
+        wait { st.s == "journal" && st.id == earlier }
         tapReady("Thought 2, Added later")
         run(.5); shot("journal-thoughts")
         tapReady("The orange cup was still warm.")

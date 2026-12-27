@@ -27,16 +27,16 @@ import androidx.compose.ui.unit.IntSize
 import coil3.compose.AsyncImage
 import java.time.*
 
-@Composable internal fun JournalPage(f: Flow) {
+@Composable internal fun JournalPage(f: Flow, today: LocalDate) {
     val st = f.st
     val pages = rememberSaveableStateHolder()
     val date = remember(st.s, st.id) { if (st.s == "journal") runCatching { LocalDate.parse(st.id) }.getOrNull() else null }
     val active = st.s == "journal" && date != null
     val selected = held(active, date) ?: return
-    pages.SaveableStateProvider(selected.toString()) { JournalDay(f, selected, active) }
+    pages.SaveableStateProvider(selected.toString()) { JournalDay(f, selected, today, active) }
 }
 
-@Composable private fun JournalDay(f: Flow, selected: LocalDate, active: Boolean) {
+@Composable private fun JournalDay(f: Flow, selected: LocalDate, today: LocalDate, active: Boolean) {
     val st = f.st
     val a = f.a
     var journal by rememberSaveable { mutableStateOf(true) }
@@ -53,8 +53,14 @@ import java.time.*
         else lib.memories.filter { it.id !in lib.journals && it.day == selected }.sortedBy { it.at }
     }
     val drafts = remember(lib, selected) { lib.drafts.filter { it.draft.journal?.day == selected.toString() } }
+    LaunchedEffect(active, entries, st.journalFocus) {
+        val id = st.journalFocus
+        if (active && id != null && entries.any { it.id == id }) {
+            thoughtId = id
+            st.journalFocus = null
+        }
+    }
     val thought = entries.firstOrNull { it.id == thoughtId } ?: entries.firstOrNull()
-    val today = LocalDate.now()
     Sheet(st, "journal", selected.format(day("d MMMM yyyy")), top = 114f, back = { a.back() }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -212,7 +218,10 @@ import java.time.*
             row?.started?.let { append("\nRecording started " + stamp(it)) }
             row?.ended?.let { append("\nRecording ended " + stamp(it)) }
             if (memory.record.updatedAt > memory.record.createdAt) append("\nUpdated " + stamp(memory.record.updatedAt))
-        }, no = "Close", close = { details = null })
+        }, yes = "Add day to a story".takeIf { row != null }, no = "Close", close = { details = null }, run = {
+            details = null
+            a.go("stories/day:$selected")
+        })
     }
 }
 

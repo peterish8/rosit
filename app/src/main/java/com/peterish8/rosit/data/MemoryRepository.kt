@@ -95,7 +95,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         val before = dao.orderedAssets(id); val room = (most - before.count { it.mimeType.startsWith("image/") }).coerceAtLeast(0)
         val fresh = items.distinctBy { it.sha256 }.filter { item -> before.none { it.sha256 == item.sha256 } }; check(fresh.isEmpty() || room > 0) { "No room for more photos" }
         val promoted = fresh.take(room).map { it to files.promote(it) }; val now = System.currentTimeMillis()
-        db.withTransaction {
+        val attached = db.withTransaction {
             check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
             if (voiceDraft != null) {
                 check(promoted.size == 1 && promoted.single().first.mimeType.startsWith("audio/"))
@@ -103,7 +103,9 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
                 val old = checkNotNull(dao.memoryEntity(id))
                 val extra = voiceDraft.transcript
                 fun append(previous: String?) = listOfNotNull(previous, extra).filter(String::isNotBlank).joinToString("\n\n").ifBlank { null }
-                val original = old.sourceText ?: if (old.transcript.isNullOrBlank()) old.story ?: old.body else null
+                val original = old.sourceText ?: if (old.transcript.isNullOrBlank())
+                    listOfNotNull(old.body, old.story).filter(String::isNotBlank).joinToString("\n\n").ifBlank { null }
+                else null
                 check(dao.appendVoiceWords(id, append(old.transcript), original?.let(::append)) == 1)
                 dao.deleteDraft(voiceDraft.id)
             }
@@ -114,6 +116,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
                 dao.linkAsset(MemoryAssetEntity(id, asset.id, ++at)); asset.id
             }
         }
+        if (voiceDraft != null) promoted.forEach { (item, _) -> files.discardStage(item.stagingId) }
+        attached
     } }
     /** Reorder existing links only. Reject stale edits, including Undo after a photo was added. */
     suspend fun orderPhotos(id: String, expected: List<String>, next: List<String>) = db.withTransaction {

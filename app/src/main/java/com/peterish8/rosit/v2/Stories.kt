@@ -50,6 +50,7 @@ private fun StoryRow.summary(index: Map<String, StoryItem>): StoryItem {
 @Composable internal fun StoriesPage(f: Flow) {
     val st = f.st
     val a = f.a
+    val addDay = st.id?.takeIf { it.startsWith("day:") }
     var editing by remember(st.locked, st.id) { mutableStateOf<StoryRow?>(null) }
     var chapters by remember(st.locked) { mutableStateOf(false) }
     var deleting by remember(st.id) { mutableStateOf(false) }
@@ -64,7 +65,11 @@ private fun StoryRow.summary(index: Map<String, StoryItem>): StoryItem {
     }
     val active = !st.locked && st.s == "stories"
     BackHandler(active && (editing != null || deleting || busy)) { back() }
-    Sheet(st, "stories", if (editing != null) "Edit story" else "Stories", back = { back() }) {
+    Sheet(st, "stories", when {
+        editing != null -> "Edit story"
+        addDay != null -> "Add day to a story"
+        else -> "Stories"
+    }, back = { back() }) {
         if (st.locked || !a.library.loaded) return@Sheet
         val db = remember { RositData.database(f.context.applicationContext) }
         val scope = rememberCoroutineScope()
@@ -118,7 +123,11 @@ private fun StoryRow.summary(index: Map<String, StoryItem>): StoryItem {
                     if (!st.locked && st.s == "stories") {
                         editing = null
                         deleting = false
-                        if (remove) a.back() else a.go("stories/${row.id}")
+                        if (remove) a.back()
+                        else if (addDay != null) {
+                            a.swap("stories/${row.id}")
+                            a.say("Day added")
+                        } else a.go("stories/${row.id}")
                     }
                 } catch (ex: CancellationException) { throw ex }
                 catch (_: Exception) { a.say("Couldn’t save. Reopen Stories and try again.") }
@@ -157,15 +166,16 @@ private fun StoryRow.summary(index: Map<String, StoryItem>): StoryItem {
                     }
                 }
             }
-            st.id != null -> T("This story is unavailable.", 18f, 26f, Modifier.padding(26.dp))
-            else -> StoryShelf(f, stories, index, content, chapters, padding, { chapters = it }, { editing = it })
+            addDay != null && addDay !in index -> T("This journal day is unavailable.", 18f, 26f, Modifier.padding(26.dp))
+            st.id != null && addDay == null -> T("This story is unavailable.", 18f, 26f, Modifier.padding(26.dp))
+            else -> StoryShelf(f, stories, index, content, chapters, padding, { chapters = it }, { editing = it }, addDay)
         }
     }
 }
 
 @Composable private fun StoryShelf(
     f: Flow, rows: List<StoryRow>, index: Map<String, StoryItem>, content: List<StoryItem>,
-    chapters: Boolean, padding: PaddingValues, tab: (Boolean) -> Unit, edit: (StoryRow) -> Unit,
+    chapters: Boolean, padding: PaddingValues, tab: (Boolean) -> Unit, edit: (StoryRow) -> Unit, addDay: String?,
 ) {
     val prefs = remember { f.context.getSharedPreferences("story_options", 0) }
     var settings by remember { mutableStateOf(false) }
@@ -190,21 +200,30 @@ private fun StoryRow.summary(index: Map<String, StoryItem>): StoryItem {
                 Chip("Chapters", chapters, Modifier.weight(1f), side = 6.dp) { tab(true) }
             }
         }
-        if (!chapters) item { Entry("Suggested photos") { f.a.go("suggested") } }
+        if (!chapters && addDay == null) item { Entry("Suggested photos") { f.a.go("suggested") } }
         item {
             RositPrimaryButton("New $noun", {
-                edit(StoryRow(UUID.randomUUID().toString(), noun, "", "", if (chapters) LocalDate.now().toString() else null, null, "[]", 0L, 0L))
+                val start = if (chapters) addDay?.substringAfter(':') ?: LocalDate.now().toString() else null
+                val story = StoryRow(UUID.randomUUID().toString(), noun, "", "", start, null, "[]", 0L, 0L)
+                edit(story.withMembers(listOfNotNull(addDay)))
             }, Modifier.fillMaxWidth())
         }
         if (saved.isEmpty()) item {
             T(if (chapters) "Start a chapter with the days and memories you choose." else "Bring memories and journals together across days.", 18f, 26f, color = NIGHT_META)
         }
         items(saved, key = { it.id }) { row ->
-            StoryLine(row.summary(index), if (chapters) row.end?.let { "Closed $it" } ?: "Open" else row.start.orEmpty()) {
-                f.a.go("stories/${row.id}")
+            val members = row.members()
+            val detail = when {
+                addDay in members -> "Day already added"
+                chapters -> row.end?.let { "Closed $it" } ?: "Open"
+                else -> row.start.orEmpty()
+            }
+            StoryLine(row.summary(index), detail) {
+                if (addDay == null || addDay in members) f.a.go("stories/${row.id}")
+                else edit(row.withMembers(members + addDay))
             }
         }
-        if (!chapters) {
+        if (!chapters && addDay == null) {
             item { Entry("Collection suggestions", value = if (settings) "Hide" else null, arrow = !settings) { settings = !settings } }
             if (settings) item {
                 Column {
