@@ -65,7 +65,9 @@ class VideoScreensTest : Screens() {
         go("memory/$id"); wait { st.s == "letter" }; run(1.0)
         st.turn(1); run(.5)
         assertTrue(st.open?.reelItems?.getOrNull(st.frame) is MemorySlide.Video)
-        assertTrue(rule.onAllNodes(hasContentDescription("Play video, 0:00")).fetchSemanticsNodes().isNotEmpty())
+        val duration = com.peterish8.rosit.data.clipTime(memory.videos.single().millis)
+        wait { rule.onAllNodes(hasContentDescription("Play video, $duration")).fetchSemanticsNodes().isNotEmpty() }
+        shot("inline-video")
     }
 
     @Test fun aClipCanBeTakenOutAndPutBack() {

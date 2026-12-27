@@ -320,6 +320,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (next != s) { gone = adding != null; if (gone) sprites.forEach { if (it.key != today?.key()) m.set(it.o, 0f) }; adding = null; m.to("dx", 0f, 12f); if (next == "home" && s == "all") m.jump("hd", 0f) else m.to("hd", 0f, 9f, 1f, if (next == "all") .3f else 0f) }
         if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
         if (next !in setOf("days", "file", "letter")) picked = false
+        if (s == "read" && next != s) tale.clear()
         if (next != s || key != id) showing = null
         if (next != s) { view = false; menu = false; sure = false; ask = null; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST; reelPaused = false }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }

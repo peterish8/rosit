@@ -291,8 +291,8 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         if (!tale.open || keys > 0f || !typedOnly) return@pointerInput
         var distance = 0f
         detectHorizontalDragGestures(onDragEnd = {
-            if (abs(distance) > 48f) {
-                val choices = listOf(MINE, 0, 1, 2)
+            if (abs(distance) > 48f * density) {
+                val choices = listOf(EXACT, 0, 1, 2)
                 val current = choices.indexOf(tale.style).coerceAtLeast(0)
                 f.tell(choices[(current + if (distance < 0) 1 else -1).mod(choices.size)])
             }

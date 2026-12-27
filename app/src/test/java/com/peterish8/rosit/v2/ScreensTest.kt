@@ -370,18 +370,21 @@ class MakingScreensTest : Screens() {
         tap("Keep it"); wait { st.a.library.memories.any { it.letter == "We only went for tea." } }
     }
     @Test fun typedWordsCanCycleAndReturnToTheOriginal() {
-        open(still = true); tap("New memory"); tap("Write"); wait { st.s == "read" }
+        open(still = true); tap("New memory"); tapReady("Write"); wait { st.s == "read" }
         val original = "so, we walked past the old cinema and found a little tea shop."
         rule.runOnUiThread { st.c.edit(letter = "s"); st.c.edit(letter = original) }
         wait { st.c.state.draft.story == original }
-        tapReady("Change writing style"); tapReady("Facts"); wait { !st.tale.busy }
+        tapReady("Change writing style"); run(.5); shot("typed-styles"); tapReady("Facts"); wait { !st.tale.busy }
         assertTrue(st.c.state.draft.story != original)
         tapReady("Original"); assertEquals(original, st.c.state.draft.story)
-        tapReady("Keep it"); wait { st.a.library.memories.any { it.letter == original } }
-        val memory = st.a.library.memories.first { it.letter == original }
+        tapReady("Diary"); wait { !st.tale.busy && st.c.state.draft.story != original }
+        val rewritten = st.c.state.draft.story
+        tapReady("Keep it"); wait { st.a.library.memories.any { it.letter == rewritten } }
+        val memory = st.a.library.memories.first { it.letter == rewritten }
         assertEquals(original, memory.record.sourceText)
         go("memory/${memory.id}"); wait { st.s == "letter" }
-        tapReady("Tell it another way"); tapReady("Facts"); wait { !st.tale.busy }
+        tapReady("Tell it another way")
+        run(.5); shot("saved-styles")
         tapReady("Original"); assertEquals(original, st.tale.preview)
         tapReady("Keep it this way"); wait { st.mem(memory.id)?.letter == original }
         assertEquals(original, st.mem(memory.id)?.record?.sourceText)

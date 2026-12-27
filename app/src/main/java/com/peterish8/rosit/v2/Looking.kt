@@ -469,9 +469,10 @@ internal val GLASS = Color(30, 20, 40, 87)
     Kid(st, "l-many", 0, Modifier.at(0f, st.h - 68f).width(390.dp), on = { on(it) && it.view && it.reel && it.open?.reelItems?.getOrNull(it.reelIndex) !is MemorySlide.Video }) {
         Row(Modifier.align(Alignment.Center).background(Color(15, 12, 30, 195), RoundedCornerShape(26.dp)),
             verticalAlignment = Alignment.CenterVertically) {
-            Tap("Previous item", { st.turn(-1) }, Modifier.size(48.dp)) { Glyph(Icon.Back, 20f) }
+            val item = if (mem?.videos.isNullOrEmpty()) "photo" else "item"
+            Tap("Previous $item", { st.turn(-1) }, Modifier.size(48.dp)) { Glyph(Icon.Back, 20f) }
             T("${st.reelIndex + 1} of ${mem?.reelItems?.size ?: 1}", 16f, 22f, most = 1.2f)
-            Tap("Next item", { st.turn(1) }, Modifier.size(48.dp)) { Glyph(Icon.Next, 20f) }
+            Tap("Next $item", { st.turn(1) }, Modifier.size(48.dp)) { Glyph(Icon.Next, 20f) }
             if (!st.still) Tap(if (st.reelPaused) "Play slideshow" else "Pause slideshow", st::toggleReel, Modifier.size(48.dp)) {
                 Glyph(if (st.reelPaused) Icon.Play else Icon.Pause, 20f)
             }

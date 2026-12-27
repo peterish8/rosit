@@ -109,7 +109,7 @@ class BackupTest {
         assertEquals("Half",db.query("SELECT story FROM drafts WHERE id='${draft.id}'").use { assertTrue(it.moveToFirst());it.getString(0) })
         assertEquals("Typed source", db.query("SELECT sourceText FROM drafts WHERE id='${draft.id}'").use { assertTrue(it.moveToFirst()); it.getString(0) })
         assertEquals("The original words", db.query("SELECT sourceText FROM memories WHERE id='$id'").use { assertTrue(it.moveToFirst()); it.getString(0) })
-        assertEquals("The original words", repo.memory(id)?.sourceText)
+        assertEquals("The original words", RositData.repository(ctx).memory(id)?.sourceText)
         db.query("SELECT relativePath,byteCount FROM assets").use { while(it.moveToNext()) assertEquals(it.getLong(1),media.file(it.getString(0)).length()) }
         val back=BookStore(ctx,RositData.database(ctx)).all().single();assertEquals("Two sisters",back.first.said);assertEquals("A year later it means more",back.third.single().text);assertEquals(2,back.second.size);back.second.forEach { assertEquals(it.sha256,PrivateMediaStore.sha256(media.file(it.relativePath))) }
         RositData.repository(ctx).reconcileMedia();back.second.forEach { assertTrue("Tidying memories leaves books alone",media.file(it.relativePath).isFile) }
