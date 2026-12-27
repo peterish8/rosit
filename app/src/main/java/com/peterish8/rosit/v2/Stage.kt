@@ -76,7 +76,7 @@ data class CardPlan(val x: Float, val y: Float, val w: Float, val h: Float, val 
 val NIGHT_SHEET = Color(7, 10, 30)
 val WHITE_INK = Color(0xFF2A0A22)
 val NIGHT_INK = Color(0xFF0C1A4A)
-val LISTS = setOf("findsettings", "drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening", "bucketnew", "bucketedit", "join", "meaning")
+val LISTS = setOf("journal", "stories", "suggested", "findsettings", "drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening", "bucketnew", "bucketedit", "join", "meaning")
 /** From one row of books, or of photos being added, to the next. */
 const val SHELF_ROW = 198f
 const val MAKE_ROW = 106f
@@ -115,6 +115,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var locked by mutableStateOf(false)
     var month by mutableStateOf(YearMonth.now())
     var day by mutableStateOf<LocalDate?>(null)
+    var journalFocus by mutableStateOf<String?>(null)
     var nth by mutableIntStateOf(0)
     /** The day was chosen by a finger, so what is made next belongs to it. */
     var picked by mutableStateOf(false)
@@ -240,7 +241,11 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     /* ---------- what there is to show ---------- */
     val lib get() = a.library
     fun mem(id: String?): Mem? = if (id == null) null else guest?.takeIf { it.id == id } ?: lib.memories.firstOrNull { it.id == id } ?: lib.trash.firstOrNull { it.id == id }
-    val open: Mem? get() = mem(last)
+    var recordingIndex by mutableIntStateOf(0)
+    val open: Mem? get() = mem(last)?.let { memory ->
+        val selected = memory.recordings.getOrNull(recordingIndex)
+        if (selected == null || selected == memory.voice) memory else memory.copy(voice = selected)
+    }
     fun pinned() = pins.mapNotNull { id -> lib.memories.firstOrNull { it.id == id } }
     /** The memory someone swiped to in the sentence of Home. Without one it is the memory of today. */
     var say by mutableStateOf<String?>(null)
@@ -285,8 +290,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         return bricks
     }
     fun wallEnd(): Float { wall(); return bricksEnd }
-    fun inMonth() = lib.memories.filter { YearMonth.from(it.at) == month }
-    fun onDay(d: LocalDate?) = if (d == null) emptyList() else lib.memories.filter { it.day == d }.sortedBy { it.at }
+    fun inMonth() = lib.memories.filter { it.id !in lib.journals && YearMonth.from(it.at) == month }
+    fun onDay(d: LocalDate?) = if (d == null) emptyList() else lib.memories.filter { it.id !in lib.journals && it.day == d }.sortedBy { it.at }
     val today: Mem? get() = onDay(day).let { if (it.isEmpty()) null else it[nth % it.size] }
     fun of(bucket: String?) = lib.memories.filter { m -> m.buckets.any { it.id == bucket } }
     fun weeks() = (month.atDay(1).dayOfWeek.value - 1 + month.lengthOfMonth() + 6) / 7
@@ -320,8 +325,8 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (next != s) { gone = adding != null; if (gone) sprites.forEach { if (it.key != today?.key()) m.set(it.o, 0f) }; adding = null; m.to("dx", 0f, 12f); if (next == "home" && s == "all") m.jump("hd", 0f) else m.to("hd", 0f, 9f, 1f, if (next == "all") .3f else 0f) }
         if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
         if (next !in setOf("days", "file", "letter")) picked = false
-        if (s == "read" && next != s) tale.clear()
-        if (next != s || key != id) showing = null
+        if (s == "read" || s == "letter") tale.clear(keepSaved = true)
+        if (next != s || key != id) { showing = null; recordingIndex = 0 }
         if (next != s) { view = false; menu = false; sure = false; ask = null; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST; reelPaused = false }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
         // Back in the conversation it is the cover again, as on its card.
@@ -341,6 +346,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
         showing = null
+        journalFocus = null
         sprites.forEach { p -> SPRITE.forEach { m.forget(it + p.key) } }; sprites.clear()
         names.forEach { n -> NAME.forEach { m.forget(it + n.key) } }; names.clear()
         kids.values.forEach { m.set(it.u, 0f); it.shown = false }; leaving.clear()
@@ -397,7 +403,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
                 lately().forEachIndexed { n, e -> put(e, Pose(24f, recentTop + 4f + 68 * n, 52f, 60f, 16f, d = .05f * n, list = "home")) }
             }
             "all" -> wall().forEachIndexed { j, p -> if (near(p[1])) put(lib.memories[j], Pose(p[0], p[1], p[2], p[3], 26f, z = 5, d = min(.24f, .025f * j), list = "all")) }
-            "letter" -> open?.let { if (it.face.isEmpty()) put(it, Pose(0f, -480f, 390f, 470f, 92f, 0f, f = 1f, z = 7)) else put(it, Pose(0f, 0f, 390f, 470f + ly, 92f, f = 1f, z = 7)) }
+            "letter" -> open?.let { if (it.reelItems.isEmpty()) put(it, Pose(0f, -480f, 390f, 470f, 92f, 0f, f = 1f, z = 7)) else put(it, Pose(0f, 0f, 390f, 470f + ly, 92f, f = 1f, z = 7)) }
             "share" -> open?.let { put(it, card().photo) }
             "days" -> {
                 today?.let { put(it, Pose(30f, 510f + dy, 146f, 186f, 20f, z = 9)) }
@@ -704,7 +710,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         reelPaused = !reelPaused
         if (!reelPaused) touched = m.t - REST
     }
-    val reel get() = open?.let { it.photos.isNotEmpty() && it.reelItems.size > 1 } == true
+    val reel get() = open?.let { it.reelItems.size > 1 } == true
     /** Someone moved the reel themselves: it waits, then goes on from the item they stopped at. */
     fun touch() { touched = m.t }
     fun turn(by: Int) { val n = open?.reelItems?.size ?: 0; if (n > 1) { touch(); frame = (reelIndex + by).mod(n) } }
@@ -742,13 +748,13 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     private fun reading() {
         if (s != "letter") return
         glideTo?.let { g -> read = m["rs"]; if (abs(read - g) < .5f) { read = g; glideTo = null } }
-        val now = if (open?.face?.isEmpty() == true) 1f else (read / 290f).coerceIn(0f, 1f)
+        val now = if (open?.reelItems?.isEmpty() == true) 1f else (read / 290f).coerceIn(0f, 1f)
         if (m["sc"] != now) m.jump("sc", now)
     }
     fun glide(y: Float) { m.jump("rs", read); m.to("rs", y, 6.5f); glideTo = y }
     /** A finger on the letter. Positive is down. Gives back what it did not use. */
     fun drag(by: Float) {
-        glideTo = null; val bare = open?.face?.isEmpty() == true
+        glideTo = null; val bare = open?.reelItems?.isEmpty() == true
         if (by > 0) { val up = min(by, read); read -= up; if (by - up > 0 && !bare && rested && read <= 0f) { pulled = true; m.jump("vw", min(1f, m["vw"] + (by - up) / 340)) } }
         else { val back = if (pulled) min(-by, m["vw"] * 340) else 0f; if (back > 0) m.jump("vw", max(0f, m["vw"] - back / 340)); if (opens) read = min(max(read, limit()), read + -by - back) }
     }
@@ -756,7 +762,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     /** Let go: the photo opens, the page settles, or the words run on. [speed] is units a second, down is positive. */
     fun release(speed: Float): Float {
         if (pulled) { pulled = false; look(m["vw"] > .22f || speed > 350); return 0f }
-        if (!opens || open?.face?.isEmpty() == true) return if (long) speed else 0f
+        if (!opens || open?.reelItems?.isEmpty() == true) return if (long) speed else 0f
         val go = read - speed * .26f
         if (read < 290) { glide(if (speed < -150 || speed <= 150 && read > 145) max(290f, min(limit(), go)) else 0f); return 0f }
         if (go < 290) { glide(if (go < 100) 0f else 290f); return 0f }
@@ -764,7 +770,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     }
     fun look(on: Boolean) {
         pulled = false
-        if (on && open?.face?.isEmpty() == true) { m.to("vw", 0f, 9f); return }
+        if (on && open?.reelItems?.isEmpty() == true) { m.to("vw", 0f, 9f); return }
         view = on; menu = false; m.to("vw", if (on) 1f else 0f, 6.2f); m.to("zm", 1f, 7f); m.to("zx", 0f, 7f); m.to("zy", 0f, 7f) }
 
     companion object {

@@ -2,6 +2,9 @@ package com.peterish8.rosit.features.sharing
 
 import com.peterish8.rosit.v2.*
 import android.content.Intent
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import com.peterish8.rosit.design.rise
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -204,7 +207,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
     val drafts = remember(activeUid) { mutableMapOf<String, androidx.compose.runtime.MutableState<String>>() }
     val thread = bucketId
     if (chat && thread != null && activeUid != null) {
-        LiveChat(activeUid, thread, bucketName, { toList() }, onShut,
+        LiveChat(activeUid, thread, buckets.find { it.id == thread }?.peer ?: bucketName, { toList() }, onShut,
             draftState = drafts.getOrPut(thread) { mutableStateOf("") }, notice = error, clearNotice = { error = null },
             actions = listOfNotNull(
                 Triple("Invite someone", Icon.Share) { invite() }.takeIf { role == "owner" },
@@ -215,10 +218,14 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
             invite = if (role == "owner" && members.size == 1) ({ invite() }) else null)
     } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = RositSpace.gutter, end = RositSpace.gutter, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(RositSpace.s)) {
         item {
-            RositHeader(if (bucketId == null) "Shared buckets" else bucketName, RositTint.Buckets, RositIcons.Buckets, onBack = { if (bucketId == null) onBack() else chat = true }) {
+            RositHeader(if (bucketId == null) "Chats" else bucketName, RositTint.Buckets, RositIcons.Buckets, onBack = { if (bucketId == null) onBack() else chat = true }) {
                 if (signedIn && configured) {
                     if (thread != null) RositIconButton(com.peterish8.rosit.v2.Icon.Chat, "Chat", { chat = true }, enabled = !busy)
-                    GlassButton(Icon.More, "Shared bucket options", lines(listOfNotNull(
+                    if (thread == null) RositIconButton(Icon.Info, "Chat info", { dialog = "info" })
+                    GlassButton(Icon.More, "More", lines(listOfNotNull(
+                        Triple("New chat", Icon.Plus) { openDialog("create") }.takeIf { thread == null && !offlineCopy },
+                        Triple("Join with a code", Icon.People) { openDialog("join") }.takeIf { thread == null && !offlineCopy },
+                        Triple("Refresh", Icon.Down) { perform { refresh() } }.takeIf { thread == null },
                         Triple("Members", Icon.People) { showMembers() }.takeIf { bucketId != null },
                         Triple("Invite someone", Icon.Share) { invite() }.takeIf { bucketId != null && role == "owner" },
                         Triple("Shared account", Icon.Lock) { accountDialog = true },
@@ -249,17 +256,26 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
             if (initialLoading) item { Text("Loading shared content…") }
             if (offlineCopy) item { Text("Showing up to 30 saved items. Membership and shared content may have changed since this offline copy was saved.") }
             if (bucketId == null) {
-                // Off until wanted. The switch lives in here, so nothing outside speaks of it.
-                item {
-                    val prefs by V2Store.watch(context).collectAsState()
-                    Entry("Button beside the bar", switch = prefs.beside, ink = NIGHT_INK) { V2Store.update(context) { it.copy(beside = !it.beside) } }
-                    if (prefs.beside) Text("On Home, swipe the bar at the bottom to the right.")
+                if (buckets.isEmpty() && !busy && !initialLoading && error == null) item {
+                    T("No chats yet. Open More to start or join one.", 17f, 25f)
                 }
-                if (buckets.isEmpty() && !busy && !initialLoading && error == null) item { Text("Nothing here yet. Make a bucket and invite someone, or join with the invitation they sent you.") }
-                items(buckets, key = { it.id }) { bucket -> RositSecondaryButton(bucket.name, { openBucket(bucket) }, Modifier.fillMaxWidth()) }
-                item { RositPrimaryButton("New shared bucket", { openDialog("create") }, Modifier.fillMaxWidth(), enabled = !busy && !offlineCopy) }
-                item { RositTextButton("Join with a code", { openDialog("join") }, enabled = !busy && !offlineCopy) }
-                item { Text("Shared online with the people you invite. Personal buckets stay on this device.") }
+                items(buckets, key = { it.id }) { bucket ->
+                    val name = bucket.peer ?: bucket.name
+                    val detail = bucket.peer != null && buckets.count { it.peer == name } > 1
+                    Tap(if (detail) "$name, ${bucket.name}" else name, { openBucket(bucket) },
+                        Modifier.fillMaxWidth().heightIn(min = 72.dp).rise(bucket.id), RoundedCornerShape(20.dp),
+                        align = Alignment.CenterStart) {
+                        Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                            Box(Modifier.size(50.dp).background(Color(0x33FFCCA8), CircleShape), Alignment.Center) {
+                                T(name.take(1).uppercase(), 21f, 28f)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                T(name, 19f, 26f, lines = 2)
+                                if (detail) T(bucket.name, 15f, 21f, color = SOFT)
+                            }
+                        }
+                    }
+                }
             } else {
                 item { Text("Members can see the memories you add here.") }
                 item { RositPrimaryButton("Add a note", { openDialog("note") }, Modifier.fillMaxWidth(), enabled = !busy) }
@@ -308,10 +324,15 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                 }
             }
             if (next != null) item { RositTextButton("Load more", { perform { refresh(next) } }) }
-            item { RositTextButton("Refresh", { perform { refresh() } }, enabled = !busy) }
+            if (thread != null) item { RositTextButton("Refresh", { perform { refresh() } }, enabled = !busy) }
         }
     }
     if (accountDialog) SharedAccountDialog { accountDialog = false; signedIn = account.currentUser != null; sessionRevision++; if (!signedIn) { onShut(); bucketId = null; buckets = emptyList(); contributions = emptyList(); members = emptyList(); offlineCopy = false } }
+    if (dialog == "info") Question("Chat info", "Only what you share here is visible to members. Your personal memories stay on this phone.", no = "Close", close = { dialog = null }) {
+        val prefs by V2Store.watch(context).collectAsState()
+        Entry("Home shortcut", switch = prefs.beside, ink = NIGHT_INK) { V2Store.update(context) { it.copy(beside = !it.beside) } }
+        if (prefs.beside) T("Swipe right on the bottom bar to find the lock.", 16f, 23f, color = NIGHT_INK)
+    }
     fun shut() { if (!busy) dialog = null }
     dialog?.takeIf { it in setOf("create", "join", "note") }?.let { current ->
         WordsSheet(current, value, { value = it }, error, busy, ::shut) { perform {

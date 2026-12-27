@@ -5,8 +5,9 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class, BookEntity::class, BookFileEntity::class, BookNoteEntity::class, MeaningEntity::class], version = 11, exportSchema = true)
+@Database(entities = [MemoryEntity::class, AssetEntity::class, MemoryAssetEntity::class, BucketEntity::class, MemoryBucketEntity::class, PersonEntity::class, TagEntity::class, MemoryPersonEntity::class, MemoryTagEntity::class, DraftEntity::class, DraftAssetEntity::class, SaveReceiptEntity::class, ImportBatchEntity::class, ImportItemEntity::class, SettingEntity::class, SharedCacheEntity::class, JobEntity::class, PhotoTintEntity::class, BookEntity::class, BookFileEntity::class, BookNoteEntity::class, MeaningEntity::class, JournalRow::class, StoryRow::class], version = 12, exportSchema = true)
 abstract class RositDatabase : RoomDatabase() {
+    abstract fun stories(): StoriesDao
     abstract fun memoryDao(): MemoryDao
     abstract fun settingsDao(): SettingsDao
     abstract fun sharedCacheDao(): SharedCacheDao
@@ -14,6 +15,12 @@ abstract class RositDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
 
     companion object {
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS journal_entries (id TEXT NOT NULL PRIMARY KEY, day TEXT NOT NULL, created INTEGER NOT NULL, zone TEXT NOT NULL, started INTEGER, ended INTEGER)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS life_stories (id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, start TEXT, end TEXT, refs TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
+            }
+        }
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS people (id TEXT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")

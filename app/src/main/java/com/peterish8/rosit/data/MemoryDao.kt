@@ -18,6 +18,8 @@ interface MemoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertMemory(entity: MemoryEntity): Long
     @Query("UPDATE memories SET title=:title, body=:body, story=:story, transcript=:transcript, sourceText=:sourceText, eventDate=:eventDate, favorite=:favorite, updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun editMemory(id: String, title: String?, body: String?, story: String?, transcript: String?, sourceText: String?, eventDate: Long, favorite: Boolean, at: Long): Int
     @Query("UPDATE memories SET eventDate=:day, updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun setDay(id: String, day: Long, at: Long): Int
+    @Query("UPDATE memories SET transcript=:words, sourceText=:original WHERE id=:id AND trashedAt IS NULL")
+    suspend fun appendVoiceWords(id: String, words: String?, original: String?): Int
     @Query("UPDATE memories SET updatedAt=:at WHERE id=:id AND trashedAt IS NULL") suspend fun touch(id: String, at: Long): Int
     @Query("SELECT COALESCE(MAX(position), -1) FROM memory_assets WHERE memoryId=:id") suspend fun lastPosition(id: String): Int
     @Query("DELETE FROM memory_assets WHERE memoryId=:id AND assetId IN (:assets)") suspend fun unlinkAssets(id: String, assets: List<String>)

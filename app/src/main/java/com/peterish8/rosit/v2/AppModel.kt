@@ -49,7 +49,7 @@ import java.util.Locale
 data class Mem(
     val id: String, val title: String, val letter: String, val at: ZonedDateTime, val photos: List<File>, val voice: File?,
     val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
-    val videos: List<Clip> = emptyList(), val guest: Guest? = null, val slides: List<MemorySlide> = emptyList(),
+    val videos: List<Clip> = emptyList(), val guest: Guest? = null, val slides: List<MemorySlide> = emptyList(), val recordings: List<File> = emptyList(),
 ) {
     val day: LocalDate get() = at.toLocalDate()
     val reelItems: List<MemorySlide> get() = slides.ifEmpty {
@@ -82,6 +82,7 @@ data class Library(
     val loaded: Boolean = false, val problem: String? = null, val memories: List<Mem> = emptyList(), val buckets: List<BucketEntity> = emptyList(),
     val drafts: List<DraftCard> = emptyList(), val look: Look? = null, val trash: List<Mem> = emptyList(),
     val rotation: List<Mem> = emptyList(), val excluded: Set<String> = emptySet(),
+    val journals: Map<String, com.peterish8.rosit.data.JournalRow> = emptyMap(),
 )
 
 /** A line at the bottom of the screen, with one way back when there is one. */
@@ -183,7 +184,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
             return Mem(m.id, titleOf(m.title, letter, at), letter, at,
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
                 m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps,
-                videos, slides = slides)
+                videos, slides = slides, recordings = m.assets.filter { it.mimeType.startsWith("audio/") }.mapNotNull { files[it.id] })
         }
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
@@ -194,7 +195,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         val eligible = hidden?.let { KeepsakeRules.eligible(records, it, zone) }.orEmpty()
         val ids = eligible.mapTo(hashSetOf()) { it.id }
         Library(true, null, memories, buckets, drafts, hidden?.let { look(eligible, memories, zone, it) },
-            binned.map(::ui), memories.filter { it.id in ids }, hidden?.memoryIds.orEmpty())
+            binned.map(::ui), memories.filter { it.id in ids }, hidden?.memoryIds.orEmpty(), db.stories().entries().associateBy { it.id })
     }
 
     /** What to bring back today. People, days and memories the owner hid stay hidden. */
@@ -241,7 +242,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         say("Moved to the bin", "Undo") { restore(m) }
     }
     fun restore(m: Mem) = change("It could not be brought back. It is still in the bin.") { repo.restore(m.id); say("Back where it was") }
-    fun erase(m: Mem) = change("It could not be deleted.") { repo.permanentlyDelete(m.id); say("Deleted for good") }
+    fun erase(m: Mem) = change("Couldn’t delete it. Check for links in Collections and Chapters.") { repo.permanentlyDelete(m.id); say("Deleted for good") }
     fun edit(m: Mem, title: String, letter: String, ps: String, done: () -> Unit) = change("Your change was not saved. The words are still in the box.") {
         val r = m.record
         // The old note and story become one letter; what was actually said stays as it was.
@@ -306,6 +307,22 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         } finally { staged.forEach { media.discardStage(it.stagingId) } }
     } }
     /** Takes one clip out, keeping a copy aside until Undo is no longer offered. */
+    fun removePhoto(memory: Mem, photo: MemorySlide.Photo) = change("The photo is still in the memory.") {
+        val asset = memory.record.assets.firstOrNull { it.id == photo.id } ?: return@change
+        if (memory.record.assets.size == 1 && memory.letter.isBlank()) {
+            say("Add words or another photo first")
+            return@change
+        }
+        val aside = media.stageKept(photo.file, asset.mimeType, asset.sha256)
+        try { repo.removeMedia(memory.id, listOf(photo.id)) }
+        catch (e: Exception) { media.discardStage(aside.stagingId); throw e }
+        say("Photo removed", "Undo") {
+            change("Couldn’t put the photo back.") {
+                try { repo.addMedia(memory.id, listOf(aside)) }
+                finally { media.discardStage(aside.stagingId) }
+            }
+        }
+    }
     fun removeVideo(memory: Mem, clip: Clip) = change("The video is still in the memory.") {
         val asset = memory.record.assets.firstOrNull { it.id == clip.id } ?: return@change
         val aside = media.stageKept(clip.file, asset.mimeType, asset.sha256)
@@ -370,7 +387,9 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
 /** Where shared copies are while they are looked at. Nothing here is backed up or kept. */
 internal fun guestFiles(context: android.content.Context) = File(context.cacheDir, GUEST)
 
-fun letterOf(m: MemoryRecord): String = listOfNotNull(m.body, m.story).filter(String::isNotBlank).joinToString("\n\n").ifBlank { m.transcript.orEmpty() }.trim()
+fun letterOf(m: MemoryRecord): String = writtenWords(m).ifBlank { m.transcript.orEmpty() }.trim()
+private fun writtenWords(m: MemoryRecord) = listOfNotNull(m.body, m.story).filter(String::isNotBlank).joinToString("\n\n")
+internal val Mem.writtenLetter: String get() = splitPs(writtenWords(record).trim()).first
 fun titleOf(title: String?, letter: String, at: ZonedDateTime) = title?.takeIf(String::isNotBlank) ?: plainTitle(letter).ifBlank { "${at.format(day("EEEE"))} ${part(at.hour)}" }
 fun day(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.getDefault())
 fun part(hour: Int) = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..20 -> "evening"; else -> "night" }

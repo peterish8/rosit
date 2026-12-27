@@ -26,13 +26,13 @@ import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
 /** The plain WAV that holds a voice. The header is refreshed every second, so a crash costs a second at most. */
-class WavFile(val file: File) {
+class WavFile(val file: File) : java.io.Closeable {
     private val out = RandomAccessFile(file.apply { parentFile?.mkdirs() }, "rw")
     init { if (out.length() < HEADER) { out.setLength(0); out.write(header(0)) } else seal(); out.seek(out.length()) }
     val seconds: Float get() = (out.length() - HEADER).toFloat() / BYTES_PER_SECOND
     fun write(bytes: ByteArray, count: Int) = out.write(bytes, 0, count)
     fun seal() { val end = out.length(); out.seek(0); out.write(header((end - HEADER).toInt())); out.seek(end); out.fd.sync() }
-    fun close() { runCatching { seal() }; out.close() }
+    override fun close() { runCatching { seal() }; out.close() }
 
     companion object {
         const val RATE = 16_000
@@ -57,11 +57,11 @@ class VoiceCapture(
     private val onStopped: (String) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private val queue = ArrayBlockingQueue<ByteArray>(300)
+    @Volatile private var queue = ArrayBlockingQueue<ByteArray>(300)
     @Volatile private var running = false
     @Volatile var paused = false; private set
     private var recorder: Thread? = null
-    private var recognizer: SpeechRecognizer? = null
+    @Volatile private var recognizer: SpeechRecognizer? = null
     private var pipe: ParcelFileDescriptor? = null
     private var pipeOut: ParcelFileDescriptor? = null
     private var settled = ""
@@ -76,7 +76,9 @@ class VoiceCapture(
         if (mic.state != AudioRecord.STATE_INITIALIZED) { mic.release(); error("microphone") }
         val wav = try { WavFile(file) } catch (e: Exception) { mic.release(); throw e }
         running = true
-        if (Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) listen()
+        if (Build.VERSION.SDK_INT >= 33) runCatching {
+            if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) listen()
+        }.onFailure { cut = true; stopListening() }
         recorder = thread(name = "rosit-voice") {
             val chunk = ByteArray(3_200)
             var problem: String? = null
@@ -90,7 +92,7 @@ class VoiceCapture(
                     if (n <= 0) { problem = "The microphone stopped. What you said so far is kept."; break }
                     wav.write(chunk, n)
                     if (wav.seconds - sealed > 1f) { wav.seal(); sealed = wav.seconds }
-                    if (recognizer != null) queue.offer(chunk.copyOf(n))
+                    if (recognizer != null && !queue.offer(chunk.copyOf(n))) cut = true
                     val level = level(chunk, n); val at = wav.seconds
                     main.post { if (running) onLevel(level, at) }
                 }
@@ -105,7 +107,7 @@ class VoiceCapture(
 
     /** Closes the recording, then gives the recogniser a moment for its last words. */
     fun stop(done: (words: String) -> Unit) {
-        if (!running) { done(settled); return }
+        if (!running) { done(listOf(settled, forming).filter(String::isNotBlank).joinToString(" ")); return }
         running = false
         recorder?.join(1_500)
         val wait = if (recognizer != null) 1_200L else 0L
@@ -118,24 +120,38 @@ class VoiceCapture(
 
     @RequiresApi(33)
     private fun listen() {
+        val session = ArrayBlockingQueue<ByteArray>(300)
+        queue = session
         val ends = ParcelFileDescriptor.createPipe()
         pipe = ends[0]; pipeOut = ends[1]
         val service = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         recognizer = service
+        fun restart() {
+            if (recognizer !== service) return
+            if (running) cut = true
+            stopListening()
+            if (running) main.postDelayed({
+                if (running && recognizer == null) runCatching { listen() }.onFailure { cut = true; stopListening() }
+            }, 200L)
+        }
         service.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
-            override fun onError(error: Int) { if (running) cut = true; stopListening() }
-            override fun onResults(results: Bundle?) { settle(results) }
-            override fun onSegmentResults(results: Bundle) { settle(results) }
-            override fun onEndOfSegmentedSession() { if (running) cut = true }
-            override fun onPartialResults(results: Bundle?) { forming = first(results); onWords(settled, forming) }
+            override fun onError(error: Int) {
+                if (recognizer !== service) return
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) restart()
+                else { if (running) cut = true; stopListening() }
+            }
+            override fun onResults(results: Bundle?) { if (recognizer === service) { settle(results); restart() } }
+            override fun onSegmentResults(results: Bundle) { if (recognizer === service) settle(results) }
+            override fun onEndOfSegmentedSession() { restart() }
+            override fun onPartialResults(results: Bundle?) { if (recognizer !== service) return; forming = first(results); onWords(settled, forming) }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
-        fun begin(language: String) { if (recognizer === service) service.startListening(speechIntent(language).apply {
+        fun begin(language: String) { if (recognizer === service) runCatching { service.startListening(speechIntent(language).apply {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
@@ -143,11 +159,12 @@ class VoiceCapture(
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, WavFile.RATE)
             putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
             putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
-        }) }
+        }) }.onFailure { cut = true; stopListening() } }
         // The pack may be for another kind of English than the phone's own setting. Asking for one that is not there ends in silence.
         val mine = Locale.getDefault()
         service.checkRecognitionSupport(speechIntent(mine.toLanguageTag()), context.mainExecutor, object : RecognitionSupportCallback {
             override fun onSupportResult(support: RecognitionSupport) {
+                if (recognizer !== service) return
                 val language = support.installedOnDeviceLanguages.let { all -> all.firstOrNull { it.equals(mine.toLanguageTag(), true) } ?: all.firstOrNull { Locale.forLanguageTag(it).language == mine.language } }
                 if (language != null) begin(language) else { cut = true; stopListening() }
             }
@@ -157,7 +174,7 @@ class VoiceCapture(
         thread(name = "rosit-words") {
             runCatching {
                 ParcelFileDescriptor.AutoCloseOutputStream(ends[1]).use { sink ->
-                    while (running || queue.isNotEmpty()) queue.poll(200, TimeUnit.MILLISECONDS)?.let(sink::write)
+                    while (recognizer === service && (running || session.isNotEmpty())) session.poll(200, TimeUnit.MILLISECONDS)?.let(sink::write)
                 }
             }
         }
@@ -171,9 +188,11 @@ class VoiceCapture(
         onWords(settled, "")
     }
     private fun stopListening() {
-        recognizer?.let { runCatching { it.destroy() } }
+        val old = recognizer
         recognizer = null
+        runCatching { old?.destroy() }
         runCatching { pipe?.close() }
+        runCatching { pipeOut?.close() }
         queue.clear()
     }
 

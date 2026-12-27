@@ -44,13 +44,18 @@ const val EXACT = 3
 /** Words that match none of the styles, such as a letter written by hand. */
 const val MINE = -1
 private val NAMES = listOf("Diary", "Text", "Facts", "My words")
+internal data class SavedRewrite(val memoryId: String, val text: String, val original: String)
 
 /** The same spoken words, told another way. It only shows; the page decides when anything is kept. */
 @Stable class Retell(private val m: Motion) {
-    private var key = ""
+    private var key: Any? = null
     /** Every version seen here, with whatever was changed by hand, so going back and forth loses nothing. */
     private val told = HashMap<Int, String>()
+    private val askedOnline = HashSet<Int>()
+    private data class SavedVersions(val key: SavedRewrite, val versions: Map<Int, String>, val asked: Set<Int>)
+    private val saved = LinkedHashMap<String, SavedVersions>(8, .75f, true)
     private var showing = MINE
+    private var initial = MINE
     private var job: Job? = null
     var style by mutableIntStateOf(MINE); private set
     var busy by mutableStateOf(false); private set
@@ -63,22 +68,38 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
     /** A kept memory: the row beside the voice is open, and what it would look like. */
     var open by mutableStateOf(false)
     var preview by mutableStateOf<String?>(null)
-    val mine get() = key.isNotEmpty() && (MINE in told || showing == MINE)
+    val mine get() = key != null && (MINE in told || showing == MINE)
 
-    fun begin(key: String, said: String, now: String, known: Int = MINE, preserveOriginal: Boolean = false) {
+    fun begin(key: Any, said: String, now: String, known: Int = MINE, preserveOriginal: Boolean = false) {
         if (this.key == key) return
-        clear(); this.key = key
+        clear(keepSaved = true); this.key = key
+        if (key is SavedRewrite) {
+            val previous = saved[key.memoryId]
+            if (previous?.key == key) { told.putAll(previous.versions); askedOnline.addAll(previous.asked) }
+            else saved.remove(key.memoryId)
+        }
         showing = if (known != MINE) known else if (preserveOriginal) { if (now == said) EXACT else MINE } else if (now.trim() == said.trim()) EXACT else if (now.startsWith("Dear Diary", true)) 0 else MINE
         style = showing
+        initial = showing
         if (preserveOriginal) told[EXACT] = said
     }
-    fun clear() { job?.cancel(); key = ""; told.clear(); showing = MINE; style = MINE; busy = false; moving = false; before = ""; turned = -1.0; open = false; preview = null }
+    fun clear(keepSaved: Boolean = false) {
+        job?.cancel()
+        val current = key
+        if (!keepSaved) saved.clear()
+        else if (current is SavedRewrite) {
+            saved[current.memoryId] = SavedVersions(current, told.toMap(), askedOnline.toSet())
+            if (saved.size > 8) saved.remove(saved.keys.first())
+        }
+        key = null; told.clear(); askedOnline.clear(); showing = MINE; style = MINE
+        busy = false; moving = false; before = ""; turned = -1.0; open = false; preview = null
+    }
 
     internal fun tell(to: Int, said: String, now: String, scope: CoroutineScope, online: LetterWriter?, failed: (String) -> Unit = {}, apply: (String) -> Unit) {
         if (said.isBlank() || busy && to == style) return
         // Only tidied words can be written properly once there is somebody to ask. Anything else is left as it is.
         val seen = if (to == style) now else told[to]
-        val redo = online != null && to in 0..2 && seen?.trim() == plainLetter(said, to).body.trim()
+        val redo = online != null && to in 0..2 && to !in askedOnline && seen?.trim() == plainLetter(said, to).body.trim()
         if (to == style && !redo) return
         job?.cancel(); if (showing != EXACT || EXACT !in told) told[showing] = now; before = now; style = to; turned = -1.0; moving = true
         val known = if (to == EXACT) told[EXACT] ?: said.trim() else if (redo) null else told[to]
@@ -90,6 +111,7 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
                 catch (e: CloudProblem) { busy = false; moving = false; style = showing; failed(e.reason); return@launch }
             // Long enough to be seen happening, even when the phone is quick.
             if (!m.calm) delay(((900 - (m.trip - from) * 1000) / m.pace).toLong().coerceIn(0, 900))
+            if (online != null && to in 0..2) askedOnline += to
             busy = false; land(to, text, true, apply)
             if (online == null && to != EXACT && text == plainLetter(said, to).body.trim()) failed("off")
         }
@@ -101,7 +123,8 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
     /** Puts the row away. A version that was not kept goes with it. */
     fun close() {
         open = false; val shown = preview; if (shown == null) { if (busy) { job?.cancel(); busy = false; moving = false; style = showing }; return }
-        job?.cancel(); busy = false; before = shown; preview = null; written = false; key = ""; turn()
+        job?.cancel(); busy = false; before = shown; preview = null; written = false
+        showing = initial; style = initial; turn()
     }
 
     companion object { const val QUICK = .4; const val LONGEST = 2.2 }
@@ -149,20 +172,22 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
 }
 
 /** Beside the voice: three dots. The voice slides away to the left and the ways to tell it come in from the right. */
-@Composable fun TellBar(st: Stage, can: Boolean, tape: Tape, begin: () -> Unit, pick: (Int) -> Unit) {
+@Composable fun TellBar(st: Stage, tape: Tape, begin: () -> Unit, pick: (Int) -> Unit) {
     val m = st.m; val r = st.tale
-    val withVoice = st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() } == true
-    if (!withVoice && (st.s != "letter" || st.view)) return
-    if (!can || withVoice && !m.seen { m["po"] > .01f || m.spring("po").goal > 0f }) return
-    val on = st.s == "letter" && !st.view && (!withVoice || m.seen { m.spring("po").goal > 0f })
+    val memory = st.open ?: return
+    if (st.s != "letter" || st.view || memory.guest != null) return
+    val on = !st.menu && st.showing == null
     fun Modifier.beside(x: Float) = graphicsLayer {
         m.tick
         translationX = x * density
-        translationY = (if (withVoice) m["pl"] + 6 + 170 * m["vw"] else st.h - 246f) * density
-        alpha = if (withVoice) m["po"].coerceIn(0f, 1f) else 1f
+        translationY = (754f + st.dy + 170 * m["vw"]) * density
     }
     if (r.open || m.seen { m["tl"] > .01f }) androidx.compose.runtime.CompositionLocalProvider(LocalLive provides (on && r.open)) {
-        Box(Modifier.beside(24f).width(296.dp)) { Styles(r, Modifier.graphicsLayer { m.tick; val u = m["tl"]; translationX = (1 - u) * 110 * density; alpha = ((u - .25f) / .75f).coerceIn(0f, 1f) },
+        if (memory.writtenLetter.isBlank()) {
+            Tap("Add words", { r.close(); st.a.go("edit/${memory.id}") }, Modifier.beside(24f).size(180.dp, 48.dp), fill = Color.White.copy(.16f)) {
+                T("Add words", 17f, 24f)
+            }
+        } else Box(Modifier.beside(24f).width(296.dp)) { Styles(r, Modifier.graphicsLayer { m.tick; val u = m["tl"]; translationX = (1 - u) * 110 * density; alpha = ((u - .25f) / .75f).coerceIn(0f, 1f) },
             typed = st.open?.record?.sourceText != null, pick = pick) }
     }
     Tap(if (r.open) "Close, and leave it as it was" else "Tell it another way", { if (r.open) r.close() else { tape.pause(); begin(); r.open = true } }, Modifier.beside(326f).size(48.dp), enabled = on) {

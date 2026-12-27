@@ -32,7 +32,15 @@ export const listMine = query({
     if (!identity) throw new ConvexError("Sign in required");
     await requirePass(ctx, identity.tokenIdentifier);
     const memberships = await ctx.db.query("members").withIndex("by_subject", q => q.eq("subject", identity.tokenIdentifier)).paginate(paginationOpts);
-    const page = await Promise.all(memberships.page.map(async m => ({ role: m.role, bucket: await ctx.db.get(m.bucketId) })));
+    const page = await Promise.all(memberships.page.map(async m => {
+      // A third member makes this a group. Never return a roster with the list.
+      const members = await ctx.db.query("members")
+        .withIndex("by_bucket_subject", q => q.eq("bucketId", m.bucketId)).take(3);
+      const peer = members.length === 2
+        ? members.find(other => other.subject !== identity.tokenIdentifier)?.displayName?.trim()
+        : undefined;
+      return { role: m.role, bucket: await ctx.db.get(m.bucketId), ...(peer ? { peer } : {}) };
+    }));
     return { ...memberships, page };
   },
 });

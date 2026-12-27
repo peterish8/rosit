@@ -144,22 +144,30 @@ private const val PILL = "photo"
     Kid(st, "h-lately", 3, Modifier.at(24f, 454f).box(350f, 48f), on = on) {
         if (lib.memories.isNotEmpty()) Box(follow.at(155f, -8f).box(40f, 5f).background(Color.White.copy(alpha = .28f), CircleShape))
         Row(follow.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            if (lib.memories.isEmpty()) T("Been here before?", 18f, 24f, Modifier.weight(1f), most = 1.2f)
+            if (lib.memories.isEmpty()) T("Welcome", 18f, 24f, Modifier.weight(1f), most = 1.2f)
             else Box(Modifier.weight(1f)) { Tap("Lately. See all memories", { a.go("all") }, Modifier.height(48.dp), RoundedCornerShape(16.dp)) { Row(Modifier.padding(end = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { T("Lately", 18f, 24f, most = 1.2f); Glyph(Icon.Down, 20f, META) } } }
-            lib.drafts.maxByOrNull { it.updatedAt }?.let { latest ->
-                val label = when (latest.job?.state) {
-                    LetterJobs.WORKING -> "Writing…"
-                    LetterJobs.READY -> "Read draft"
-                    LetterJobs.FAILED -> "Review"
-                    else -> "Continue"
+            Tap("Today’s journal", { a.go("journal/$today") }, Modifier.height(48.dp), RoundedCornerShape(24.dp)) {
+                Row(Modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    Glyph(Icon.Pen, 17f)
+                    T("Journal", 16f, 22f, most = 1.1f)
                 }
-                Row(Modifier.background(Color.White.copy(alpha = .12f), RoundedCornerShape(24.dp)), verticalAlignment = Alignment.CenterVertically) {
-                    Tap("$label, latest draft", { f.open(latest.draft.id) }, Modifier.height(48.dp), RoundedCornerShape(24.dp)) {
-                        T(label, 16f, 22f, Modifier.padding(horizontal = 12.dp), lines = 1, most = 1.15f)
+            }
+            if (lib.drafts.isNotEmpty()) {
+                val count = lib.drafts.size
+                Tap("Drafts, $count", { a.go("drafts") }, Modifier.size(48.dp)) {
+                    Canvas(Modifier.size(40.dp)) {
+                        drawCircle(Brush.linearGradient(listOf(Color(0x35FFE4D8), Color(0x22EAA2A7))))
+                        val grain = kotlin.random.Random(31)
+                        repeat(165) {
+                            val point = androidx.compose.ui.geometry.Offset(grain.nextFloat() * size.width, grain.nextFloat() * size.height)
+                            if ((point - center).getDistance() < size.width * .47f)
+                                drawCircle(if (it % 2 == 0) Color.White.copy(.12f) else Color(0x220E0810), .52.dp.toPx(), point)
+                        }
+                        drawCircle(Color.White.copy(.22f), size.width * .435f,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx(),
+                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))))
                     }
-                    Tap("Drafts, ${lib.drafts.size}", { a.go("drafts") }, Modifier.size(48.dp)) {
-                        T(lib.drafts.size.toString(), 16f, 22f, lines = 1, most = 1.15f)
-                    }
+                    T(count.toString(), if (count < 100) 17f else 12f, 22f, color = Color(0xFFF4DFDB), lines = 1, most = 1.15f)
                 }
             }
             if (lib.memories.isNotEmpty()) Tap("Search", { a.go("search") }, Modifier.size(48.dp)) { Glyph(Icon.Search) }
@@ -267,6 +275,9 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
             Tap(null, { a.swap("buckets") }, Modifier.at(79f, 2f).box(96f, 48f), give = false, chosen = st.s == "buckets") { T("Buckets", 16f, 22f, color = if (st.s == "buckets") NIGHT_INK else Color.White, lines = 1, most = 1.1f) }
         }
     }
+    Kid(st, "d-stories", 1, Modifier.at(211f, 118f), on = days) {
+        Tap("Collections and chapters", { a.go("stories") }, Modifier.size(48.dp)) { Glyph(Icon.Card) }
+    }
     Kid(st, "d-today", 1, Modifier.at(268f, 118f), on = { days(it) && it.day != today && it.adding == null }) {
         Tap("Go to today", {
             st.month = YearMonth.from(today); st.day = today; st.nth = 0; st.picked = true
@@ -277,10 +288,17 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
     Kid(st, "d-grid", 2, Modifier.fillMaxSize(), on = days) {
         Box(Modifier.at(0f, 184f).box(390f, 300f).pointerInput(st.month) { var x = 0f; detectHorizontalDragGestures(onDragStart = { x = 0f }, onDragEnd = { if (abs(x) > 56 * density) turn(if (x < 0) 1 else -1) }) { _, by -> x += by } })
         val month = st.inMonth().groupBy { it.day }
+        val journalDays = remember(lib) { lib.memories.mapNotNull { lib.journals[it.id]?.day }.toSet() }
+        val pending = remember(lib) { lib.drafts.mapNotNull { it.draft.journal?.day }.toSet() }
         for (n in 1..st.month.lengthOfMonth()) {
             val d = st.month.atDay(n); val (x, y) = st.cell(d); val here = month[d].orEmpty(); val pictured = here.any { it.face.isNotEmpty() }; val chosen = d == st.day
-            Tap(d.format(day("d MMMM")) + ", " + if (here.isEmpty()) "nothing kept" else if (here.size == 1) here[0].title else count(here.size), { st.adding = null; st.day = d; st.nth = 0; st.picked = true }, Modifier.at(x - 24, y - 24).falls(st, x, y).box(48f, 48f), chosen = chosen,
-                hold = { st.day = d; st.nth = 0; st.picked = true; st.adding = d }, holdLabel = "Add to this day") { if (here.isNotEmpty()) {
+            val saved = d.toString() in journalDays
+            val draft = d.toString() in pending
+            val hint = (if (saved) ", journal" else "") + (if (draft) ", unfinished thought" else "")
+            Tap(d.format(day("d MMMM")) + hint + ", " + if (here.isEmpty()) "no memories" else if (here.size == 1) here[0].title else count(here.size), { st.adding = null; st.day = d; st.nth = 0; st.picked = true; if (d <= today) a.go("journal/$d") }, Modifier.at(x - 24, y - 24).falls(st, x, y).box(48f, 48f), chosen = chosen,
+                hold = { st.day = d; st.nth = 0; st.picked = true; st.adding = d }, holdLabel = "Add to this day") {
+                if (saved || draft) Box(Modifier.align(Alignment.BottomCenter).size(5.dp).background(if (draft) Color(0xFFFFD6AF) else SOFT, CircleShape))
+                if (here.isNotEmpty()) {
                 Box(Modifier.size(38.dp).then(if (pictured || chosen) Modifier else Modifier.border(2.dp, hue(here[0].at.hour), CircleShape)), Alignment.Center) { if (!pictured || chosen) T("$n", 17f, 22f, weight = if (pictured) 600 else 500, most = 1.05f) }
             } else { T("$n", 17f, 22f, weight = 500, color = if (d > today) Color.White.copy(alpha = .62f) else Color.White, most = 1.05f) } }
         }
@@ -421,7 +439,6 @@ internal val GLASS = Color(30, 20, 40, 87)
         val was = remember(tale.before, k) { measurer.measure(tale.before, style(19f * k, line, 500), constraints = Constraints(maxWidth = 342), density = unit) }
         // Kept: the library has it now, so there is nothing left to preview.
         LaunchedEffect(mem?.letter, tale.open) { if (!tale.open && tale.preview != null && tale.preview == mem?.letter) tale.preview = null }
-        LaunchedEffect(st.s, mem?.id) { if (st.s != "letter") tale.clear() }
         val under = remember(meta, k) { measurer.measure(meta, style(16f * k, 24f * k, 600, Color.White.copy(alpha = .82f)), constraints = Constraints(maxWidth = 342), density = unit) }
         val dots = remember(k) { measurer.measure("…", style(19f * k, line, 500), density = unit) }
         val fits = max(1, ((178f + st.dy - st.ly + if (st.dy > 0) st.dy - st.ly else 0f) / line).toInt()); val long = made.lineCount > fits + 1; val shown = if (long) fits else made.lineCount
@@ -434,12 +451,33 @@ internal val GLASS = Color(30, 20, 40, 87)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .pointerInput(Unit) {
                 var gone = 0f
-                fun end(turn: Boolean) { st.held = false; m.to("zx", 0f, 8f); if (turn && abs(gone) > 40) st.turn(if (gone < 0) 1 else -1) }
-                detectHorizontalDragGestures({ gone = 0f; st.held = true }, { end(true) }, { end(false) }) { change, by -> if (st.reel && !st.view && st.read < 4) { change.consume(); gone += by / density; m.jump("zx", (gone * .1f).coerceIn(-8f, 8f)); st.touch() } }
+                var words = false
+                fun end(turn: Boolean) {
+                    st.held = false
+                    m.to("zx", 0f, 8f)
+                    if (!turn || abs(gone) <= 40) return
+                    if (words) {
+                        val choices = listOf(EXACT, 0, 1, 2)
+                        val current = choices.indexOf(st.tale.style).coerceAtLeast(0)
+                        f.tell(choices[(current + if (gone < 0) 1 else -1).mod(choices.size)])
+                    } else st.turn(if (gone < 0) 1 else -1)
+                }
+                detectHorizontalDragGestures({ start ->
+                    gone = 0f
+                    words = st.tale.open && start.y / density > 390 + st.ly - st.read
+                    st.held = true
+                }, { end(true) }, { end(false) }) { change, by ->
+                    if (!st.view && (words || st.reel && st.read < 4)) {
+                        change.consume()
+                        gone += by / density
+                        if (!words) m.jump("zx", (gone * .1f).coerceIn(-8f, 8f))
+                        st.touch()
+                    }
+                }
             }
             .pointerInput(Unit) { detectTapGestures { if (st.menu) st.menu = false else if (it.y / density < 390 + st.ly && st.read < 4) st.look(true) } }) {
             m.tick; m.beat
-            val r = if (mem?.face?.isEmpty() == true) 1f else st.read / 290f; val first = r.coerceAtMost(1f); val hint = max(0f, 1 - first * 7); val e = ((first - .13f) / .42f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            val r = if (mem?.reelItems?.isEmpty() == true) 1f else st.read / 290f; val first = r.coerceAtMost(1f); val hint = max(0f, 1 - first * 7); val e = ((first - .13f) / .42f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
             val y = base - first * (290 + st.ly) - max(0f, st.read - 290)
             scale(density, density, Offset.Zero) { translate(24f, y) {
                 if (tale.moving && st.s == "letter") retelling(tale, m, was, made, if (st.read > 60) 99 else fits) else if (!long) drawText(made) else {
@@ -482,21 +520,9 @@ internal val GLASS = Color(30, 20, 40, 87)
 
     InlineVideoLayer(f, tape)
     PlayerBar(st, tape)
-    TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() || it.record.sourceText != null } == true, tape, f::tellAgain, f::tell)
+    TellBar(st, tape, f::tellAgain, f::tell)
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
-    // Clips are found by name at the top, and by a large button on the picture when the memory is only video.
-    val clips = mem?.videos.orEmpty()
-    Kid(st, "l-clips", 0, on = { on(it) && it.open?.videos?.isNotEmpty() == true }) {
-        if (clips.isNotEmpty()) Tap(if (clips.size == 1) "Watch the video, ${clipTime(clips[0].millis)}" else "Watch ${clips.size} videos", { f.watch(mem?.id) },
-            Modifier.at(76f, 50f).box(118f, 48f).graphicsLayer { m.tick; alpha = (1 - m["mn"] * 4).coerceIn(0f, 1f) }.frost(st, { 76f }, { 50f }, { 24f }, GLASS), RoundedCornerShape(24.dp), enabled = !st.menu) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(Icon.Play, 16f); T(if (clips.size == 1) clipTime(clips[0].millis) else "${clips.size} videos", 15f, 20f, lines = 1, most = 1.15f, tabular = true) } }
-    }
-    // In the middle of what is seen of the picture, and gone with it: a clear button would still take the touch of the words.
-    Kid(st, "l-play", 2, Modifier.at(159f, 215f + st.ly / 2), true, on = { on(it) && it.open?.let { e -> e.photos.isEmpty() && e.face.isNotEmpty() } == true }) {
-        if (m.seen { m["sc"] < .25f }) Tap("Play video", { f.watch(mem?.id) }, Modifier.size(72.dp).graphicsLayer { m.tick; m.beat; alpha = max(0f, 1 - m["sc"] * 4) }, fill = Color(7, 10, 30, 170)) { Glyph(Icon.Play, 30f) }
-    }
     LetterPanel(f, today, tape)
 }
 

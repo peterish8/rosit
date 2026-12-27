@@ -21,6 +21,7 @@ object Icon {
     val Up by lazy { line("Up", "m6 14 6-6 6 6") }
     val Down by lazy { line("Down", "m6 10 6 6 6-6") }
     val Home by lazy { line("Home", "M4 11.2 12 4.5l8 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z") }
+    val Info by lazy { line("Info", "M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18M12 11v5M12 8v.2") }
     val Plus by lazy { line("Plus", "M12 5v14M5 12h14") }
     val Calendar by lazy { line("Calendar", "M7.5 5.5h9.0a3.5 3.5 0 0 1 3.5 3.5v8.0a3.5 3.5 0 0 1 -3.5 3.5h-9.0a3.5 3.5 0 0 1 -3.5 -3.5v-8.0a3.5 3.5 0 0 1 3.5 -3.5z M8.5 3.5v4M15.5 3.5v4M4 11h16") }
     val Bucket by lazy { line("Bucket", "M4.5 8.5h15l-1.7 10.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z M6.5 8.5a5.5 5.5 0 0 1 11 0") }

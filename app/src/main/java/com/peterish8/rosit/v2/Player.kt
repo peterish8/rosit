@@ -42,6 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.blur
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -163,7 +166,7 @@ internal fun Flow.clips(source: String?): List<Clip> =
 @Composable internal fun InlineVideoLayer(f: Flow, tape: Tape) {
     val st = f.st
     val memory = st.open ?: return
-    if (st.s != "letter" || st.showing != null || memory.photos.isEmpty()) return
+    if (st.s != "letter" || st.showing != null) return
     val clip = (memory.reelItems.getOrNull(st.reelIndex) as? MemorySlide.Video)?.clip ?: return
     val picture = st.sprites.firstOrNull { it.key == "m:${memory.id}" } ?: return
     val context = LocalContext.current
@@ -173,6 +176,18 @@ internal fun Flow.clips(source: String?): List<Clip> =
     var controls by remember(clip.id) { mutableStateOf(false) }
     val m = st.m
 
+    LaunchedEffect(st.view, clip.id) {
+        if (st.view) {
+            active = true
+            controls = true
+            startRequested = true
+            tape.pause()
+        } else {
+            startRequested = false
+            controls = false
+            projector.pause()
+        }
+    }
     if (active) {
         DisposableEffect(clip.id, projector) {
             tape.pause()
@@ -185,7 +200,7 @@ internal fun Flow.clips(source: String?): List<Clip> =
         LaunchedEffect(clip.id) { projector.show(clip.file, clip.millis) }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { startRequested = false; projector.pause() }
         LaunchedEffect(startRequested, projector.state) {
-            if (startRequested && projector.state == Reeling.Paused) {
+            if (st.view && startRequested && projector.state in listOf(Reeling.Paused, Reeling.Ended)) {
                 startRequested = false
                 projector.play()
             }
@@ -194,9 +209,9 @@ internal fun Flow.clips(source: String?): List<Clip> =
             while (projector.state == Reeling.Playing) { projector.follow(); delay(100) }
         }
         LaunchedEffect(projector.state, clip.id) {
-            if (projector.state == Reeling.Ended && !st.still && !st.reelPaused && st.s == "letter") {
+            if (st.view && projector.state == Reeling.Ended && !st.still && !st.reelPaused && st.s == "letter") {
                 delay(350)
-                st.turn(1)
+                if (st.view) st.turn(1)
             }
         }
         LaunchedEffect(controls, projector.state) {
@@ -219,16 +234,20 @@ internal fun Flow.clips(source: String?): List<Clip> =
     val round = min(picture.r.x, width / 2) * (1 - ff + ff * gap * gap * (3 - 2 * gap))
     val sourceRatio = if (projector.width > 0 && projector.height > 0) projector.width / projector.height.toFloat() else 4f / 3f
     val boxRatio = width / height
-    val zoomEffect = (abs(m["zm"] - 1) * 5).coerceAtMost(1f)
-    val near = if (st.reel) 1 + st.drift * .011f * ff * (1 - zoomEffect) else 1f
-    val sway = if (st.reel) 0f else st.live * .03f * wave(m.t, .22)
-    val live = if (ff > .01f) max(ff, .6f) * (.045f + sway) * (if (st.reel) 1 - zoomEffect else 1 - vw) else 0f
-
+    val calm = LocalCalm.current
     Box(
         Modifier.at(x, y).box(width, height)
             .graphicsLayer { m.tick; alpha = picture.o.x; rotationZ = picture.a.x; shape = RoundedCornerShape(round.dp); this.clip = true }
     ) {
         if (active) {
+            Box(Modifier.fillMaxSize().background(Color(memory.tint))) {
+                clip.still?.let {
+                    coil3.compose.AsyncImage(it, null, Modifier.fillMaxSize().blur(36.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = .68f)
+                }
+                Box(Modifier.fillMaxSize().background(Color(0x55070915)))
+            }
+            androidx.compose.runtime.key(clip.id) {
             AndroidView({ made ->
                 TextureView(made).apply {
                     isOpaque = false
@@ -242,21 +261,25 @@ internal fun Flow.clips(source: String?): List<Clip> =
             }, Modifier.fillMaxSize().graphicsLayer {
                 m.tick
                 val zoom = 1 + (m["zm"] - 1) * vw
-                scaleX = max(1f, sourceRatio / boxRatio) * zoom * (1 + live) * near
-                scaleY = max(1f, boxRatio / sourceRatio) * zoom * (1 + live) * near
+                scaleX = min(1f, sourceRatio / boxRatio) * zoom
+                scaleY = min(1f, boxRatio / sourceRatio) * zoom
                 translationX = m["zx"] * vw * density
                 translationY = m["zy"] * vw * density
             }, update = { it.keepScreenOn = projector.state == Reeling.Playing })
+            }
         }
         if (st.view) {
-            Box(Modifier.fillMaxSize().reelGestures(st, memory.reelItems.size) { controls = true })
-        } else if (active) {
-            Box(Modifier.fillMaxSize().pointerInput(clip.id) { detectTapGestures { controls = true } })
+            Box(Modifier.fillMaxSize().reelGestures(st, memory.reelItems.size) { controls = !controls })
+
         }
-        if (active && controls) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = active && st.view && (controls || projector.state != Reeling.Playing),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = (24 + st.foot).dp),
+            enter = fadeIn(tween(if (calm) 0 else 180)), exit = fadeOut(tween(if (calm) 0 else 220))
+        ) {
             Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Color(7, 10, 30, 190), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                Modifier.fillMaxWidth()
+                    .background(Color(7, 10, 30, 190), RoundedCornerShape(26.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -278,11 +301,9 @@ internal fun Flow.clips(source: String?): List<Clip> =
                 }
             }
         }
-        if (!active) {
+        if (!st.view) {
             Tap("Play video, ${clipTime(clip.millis)}", {
-                active = true
-                controls = true
-                startRequested = true
+                st.look(true)
             }, Modifier.align(Alignment.Center).size(64.dp), fill = Color(7, 10, 30, 190)) { Glyph(Icon.Play, 28f) }
         }
     }

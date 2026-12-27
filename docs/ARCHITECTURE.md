@@ -47,7 +47,7 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 - `CreateModel` keeps up to 30 undo steps for text edits. Undo and redo use the same autosave path as typing. Leaving the draft clears both stacks.
 - `Rooms.MemoryFilters` narrows word and meaning results. `FindSettings.kt` lists public destinations and routes queries back through the existing settings controls.
 - `AppModel` computes the eligible Home rotation alongside the first suggestion. `Stage` only cycles through the eligible set.
-- Video: capture uses the image-and-video picker (`Flow.openGallery`), `Flow.openVideos` adds clips on their own, the letter's Edit menu has Add videos, and search can filter to Videos. `MemoryRecord.assets` order supplies one photo/video sequence for the letter reel; a selected video plays in its photo position after a tap, with controls shown on interaction, and swiping up opens the existing zoomable photo view. `Player.kt` also keeps the full clip viewer for direct viewing and removal. `Projector` wraps one `MediaPlayer`, starts paused, holds audio focus only while playing, stops when headphones are pulled or the app leaves the front, and releases the decoder with the picture. It comes and goes on the spring `cl`, over the note bar, so taking a clip out closes it: Undo is on the screen underneath.
+- Video: capture uses the image-and-video picker (`Flow.openGallery`), `Flow.openVideos` adds clips on their own, the letter's Edit menu has Add videos, and search can filter to Videos. `MemoryRecord.assets` order supplies one photo/video sequence for the letter reel; a video plays inside the expanding picture when the words are hidden. Swiping up pauses it and restores the words. `Player.kt` also keeps the full clip viewer for direct viewing and removal. `Projector` wraps one `MediaPlayer`, starts paused, holds audio focus only while playing, stops when headphones are pulled or the app leaves the front, and releases the decoder with the picture. It comes and goes on the spring `cl`, over the note bar, so taking a clip out closes it: Undo is on the screen underneath.
 - `LetterPanel` offers existing photo order, voice controls and text export. `MemoryRepository.orderPhotos` validates the old and proposed asset IDs inside one transaction. `Tape` keeps session positions for up to 32 files.
 - `EncryptedBackup.preview` and restore share the archive reader. Preview exits before any preference, database or library write and clears extracted temporary files.
 
@@ -68,7 +68,7 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 ## Storage
 
-- Room, version 11: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book. Version 11 adds nullable `sourceText` to memories and drafts so typed words survive letter restyling.
+- Room, version 12: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book. Version 11 adds nullable `sourceText` to memories and drafts so typed words survive letter restyling.
 - Photos, voice and video are private files (`data/PrivateMediaStore.kt`). A picked video is copied once in pieces, up to 100 MiB, and kept only if it holds a video track this phone can read. It is never transcoded or trimmed. Stills of clips (`posters/`) are made from the clip when missing and are never backed up or shared.
 - Video uses the existing asset tables, so there is no migration. One encrypted backup may now restore up to 8 GiB.
 - Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.
@@ -127,8 +127,21 @@ Debug builds use the development Convex and media Worker. Release builds get pro
 
 `features/updates/AppUpdates.kt` asks GitHub for the latest release when the owner taps. It checks the checksum, package and signer, then opens Android's installer. It takes `rosit-<processor>.apk` for the first processor the phone names, if that file and its `.sha256` are there, else `rosit.apk`, which works on every phone. The release must carry all three, and its title must contain the version code, such as `rosit 2.0.1 (21)`.
 
+## Journals and life stories
+
+Room 12 adds journal_entries and life_stories. Each journal entry uses its existing draft ID through saving and retains the same memory ID. One ISO date identifies the whole day, so there is no empty parent record or second journal to race against. The creation time, recording interval and zone are independent of the day being remembered. The calendar separates entries from ordinary memories using Library.journals. Other library surfaces still use the shared underlying memory records.
+
+JournalPage shows one thought at a time with time controls and a swipe gesture. Its header can reveal the month without leaving the day. Draft close and Keep return to the journal, preserving the route back to the calendar or story. The Suggested link carries the journal date. When reopening an interrupted journal draft, CreateModel can restage a playable WAV from its private capture file.
+
+Collections and chapters link to dates, memory IDs and collections by ordered references. EncryptedBackup includes both tables and remaps linked IDs on additive restore. Permanent removal of a referenced memory is blocked until it is unlinked. SuggestedPage runs only while visible and unlocked with consent. SuggestionIndex uses a separate local thumbnail feature cache, outside the encrypted library export. No model weights were added.
+
+## Additional recordings
+
+The letter menu starts a separate capture draft. VoiceCapture sends the same PCM stream to the WAV writer and Android’s on-device recognizer on supported phones. CreateModel.attachRecording serializes attachment against draft writes. MemoryRepository.addMedia links the asset, updates the original words and removes the staging draft in one Room transaction. Stage.recordingIndex selects a recording for playback within the current memory.
+
 ## Tests
 
+- [Journal acceptance checks](plans/journal-acceptance.md) follow journal capture, suggestions, story links, and restore through their public workflows.
 - `ScreensTest.kt` draws the real app with Robolectric, moves time forward itself and saves pictures. Its classes are `LookingScreensTest`, `SharingScreensTest`, `RoomsScreensTest`, `MakingScreensTest`, `MotionScreensTest` and `GuardScreensTest`.
 - `KeepingScreensTest.kt` and `BooksScreensTest.kt` do the same with a finger. `LastLightTest.kt` covers plain logic, backup and upgrade. `MeaningTest.kt` compares finding by meaning with what was measured, when the models are at hand. `DoorTest.kt` covers the shared password's answers. `ChatTest.kt` and `ChatScreenTest.kt` cover the conversation's rules and draw it over the real stage, with made-up messages, and open, read, stop and lose a shared memory there; the server rules are in `backend/tests/chat.test.ts`. `FakeKeys.kt` stands in for the phone's key store.
 - `backend/tests/` covers membership, uploads, clean-up, the letters Worker and the password.

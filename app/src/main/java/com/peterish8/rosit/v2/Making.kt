@@ -95,7 +95,10 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
             }
         }
     }
-    Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) { T("Pick the moment", 35f, 44f, track = -.025f, lines = 1, most = 1f) }
+    Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) {
+        T(if (f.c.state.draft.journal == null) "Pick the moment" else "A thought",
+            35f, 44f, track = -.025f, lines = 1, most = 1f)
+    }
     val dated = held(st.s == "pick", f.c.state.takeIf { it.dated }?.draft?.eventDate)
     Kid(st, "p-day", 1, Modifier.at(24f, 98f), on = { on(it) && it.c.state.dated }) { if (dated != null) T("For ${java.time.Instant.ofEpochMilli(dated).atZone(java.time.ZoneId.systemDefault()).format(day("EEEE d MMMM"))}", 18f, 26f, color = SOFT, lines = 1, most = 1.15f) }
     Kid(st, "p-clips", 2, Modifier.at(0f, 696f + st.dy).width(390.dp), on = { on(it) && !it.c.state.call && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0 && it.chosen.isEmpty()) }) { Box(Modifier.align(Alignment.Center)) { Clips(f) } }
@@ -288,7 +291,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     LaunchedEffect(st.s) { if (st.s == "read" && f.typing) { f.typing = false; kotlinx.coroutines.delay((450 / st.m.pace).toLong()); runCatching { writing.requestFocus() } } }
     LaunchedEffect(st.s, s.said, s.draft.story == null, s.draft.sourceText) { if (st.s == "read") f.retold() }
     Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top - if (ways) 58f else 0f).pointerInput(tale.open, tale.style, keys, typedOnly) {
-        if (!tale.open || keys > 0f || !typedOnly) return@pointerInput
+        if ((!tale.open && typedOnly) || keys > 0f) return@pointerInput
         var distance = 0f
         detectHorizontalDragGestures(onDragEnd = {
             if (abs(distance) > 48f * density) {
@@ -305,7 +308,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         if (typedOnly) Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(if (tale.open) "Close writing styles" else "Change writing style", {
                 if (tale.open) tale.open = false else { focus.clearFocus(); tale.open = true }
-            }, Modifier.size(48.dp)) { Glyph(if (tale.open) Icon.Close else Icon.Pen, 22f) }
+            }, Modifier.size(48.dp)) { Glyph(if (tale.open) Icon.Close else Icon.More, 22f) }
             if (tale.busy) T("Writing it again…", 16f, 22f, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = SOFT)
             else if (tale.open) Styles(tale, Modifier.weight(1f), typed = true) { f.tell(it) }
             else T("Writing styles", 16f, 22f, color = SOFT)

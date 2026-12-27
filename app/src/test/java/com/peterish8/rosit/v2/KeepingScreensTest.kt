@@ -62,7 +62,7 @@ class DayScreensTest : Fingers() {
         open(); go("days"); run(3.0); val day = emptyDay(); val (x, y) = st.cell(day)
         rule.onRoot().performTouchInput { down(Offset(x * width / 390, y * width / 390)); up() }; run(2.0)
         assertEquals(day, st.day); shot("day-empty")
-        tap("Add a memory to ${day.format(day("d MMMM"))}", 1.0); assertEquals("pick", st.a.route); assertEquals(day, dayOf(st.c.state.draft.eventDate))
+        tapReady("Memories"); tapReady("New memory"); run(1.0); assertEquals("pick", st.a.route); assertEquals(day, dayOf(st.c.state.draft.eventDate))
         rule.runOnUiThread { st.roll = listOf("sea", "chai").map { Shot(it, Uri.fromFile(photos[it]!!)) } }; run(2.0); shot("day-pick")
         tap("Photo 1", .5); tap("Done", 1.0); tap("Talk", .5); wait { st.c.state.photos.size == 1 }
         assertEquals("The chosen day wins over the photo", day, dayOf(st.c.state.draft.eventDate))
@@ -84,10 +84,10 @@ class DayScreensTest : Fingers() {
         open(); go("days"); run(3.0); val full = st.inMonth().first().day; val empty = emptyDay()
         val (x, y) = st.cell(full); hold(x, y); assertEquals(full, st.adding)
         for (i in 1..6) { shot("box-0$i"); run(.12) }; run(2.0); shot("box-full")
-        assertEquals("The days behind it can not be reached", false, has("${empty.format(day("d MMMM"))}, nothing kept")); val month = st.month
+        assertEquals("The days behind it can not be reached", false, has("${empty.format(day("d MMMM"))}, no memories")); val month = st.month
         swipe(300f, 205f, 80f, 205f); assertEquals("A finger on it does not turn the month", month, st.month); assertEquals(full, st.adding)
-        tap("Back to the calendar", .15); for (i in 1..3) { shot("box-back$i"); run(.15) }; run(2.0); assertNull(st.adding); assertEquals("days", st.a.route); shot("box-closed"); assertTrue(has("${empty.format(day("d MMMM"))}, nothing kept"))
-        longPress("${empty.format(day("d MMMM"))}, nothing kept"); run(2.0); shot("box-empty"); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; run(1.0); assertNull("Android's own back closes it too", st.adding); assertEquals("days", st.a.route)
+        tap("Back to the calendar", .15); for (i in 1..3) { shot("box-back$i"); run(.15) }; run(2.0); assertNull(st.adding); assertEquals("days", st.a.route); shot("box-closed"); assertTrue(has("${empty.format(day("d MMMM"))}, no memories"))
+        longPress("${empty.format(day("d MMMM"))}, no memories"); run(2.0); shot("box-empty"); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; run(1.0); assertNull("Android's own back closes it too", st.adding); assertEquals("days", st.a.route)
         fun again(what: String, route: String) { go("home"); run(1.0); go("days"); run(1.5); rule.runOnUiThread { st.day = empty; st.picked = true; st.adding = empty }; run(1.5); tap("$what ${empty.format(day("d MMMM"))}", .1); shot("box-leaving"); run(1.0); assertEquals(what, route, st.a.route); assertEquals(empty, dayOf(st.c.state.draft.eventDate)); assertNull(st.adding) }
         again("Add photos to", "pick")
     }

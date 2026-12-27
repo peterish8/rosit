@@ -83,17 +83,34 @@ object NightCall {
     }
 
     private const val RANG = "rang"
+    private const val RING_DAY = "ring_day"
     /** A call nobody took is over. Rosit opened much later must not still show it ringing. */
     fun over(intent: Intent, now: Long = System.currentTimeMillis()) = intent.getLongExtra(RANG, 0L).let { it > 0 && now - it > 5 * 60_000 }
     private const val PROOF = "proof"
     private fun proofs(context: Context) = context.getSharedPreferences("night_call", Context.MODE_PRIVATE)
     /** True once for the Answer button of the last call. The activity is open to other apps, so the link alone is not enough. */
     fun placed(context: Context, intent: Intent): Boolean {
-        val wanted = proofs(context).getString(PROOF, null) ?: return false
-        return (intent.getStringExtra(PROOF) == wanted).also { if (it) proofs(context).edit().remove(PROOF).apply() }
+        val stored = proofs(context)
+        val wanted = stored.getString(PROOF, null) ?: return false
+        if (intent.getStringExtra(PROOF) != wanted) return false
+        stored.edit().remove(PROOF).apply()
+        return System.currentTimeMillis() - stored.getLong(RANG, 0L) in 0L..300_000L
     }
 
-    fun answered(context: Context) { hush(context); plan(context, skipToday = true) }
+    fun journalDay(context: Context): java.time.LocalDate {
+        val now = System.currentTimeMillis()
+        val stored = proofs(context)
+        val rang = stored.getLong(RANG, 0L)
+        if (now - rang in 0L..300_000L) stored.getString(RING_DAY, null)?.let {
+            return java.time.LocalDate.parse(it)
+        }
+        return java.time.LocalDate.now()
+    }
+    fun answered(context: Context) {
+        proofs(context).edit().remove(PROOF).apply()
+        hush(context)
+        plan(context, skipToday = true)
+    }
     fun hush(context: Context) = NotificationManagerCompat.from(context).cancel(NOTE)
 
     /** Null when it can ring; otherwise what to tell the owner. */
@@ -120,9 +137,12 @@ object NightCall {
             setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
             enableVibration(true); vibrationPattern = longArrayOf(0, 500, 300, 500, 1_400, 500, 300, 500)
         })
-        val proof = java.util.UUID.randomUUID().toString(); proofs(context).edit().putString(PROOF, proof).apply()
-        val face = PendingIntent.getActivity(context, 2, open(context, "ring").putExtra(RANG, System.currentTimeMillis()), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val answer = PendingIntent.getActivity(context, 3, open(context).putExtra(PROOF, proof), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val proof = java.util.UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        proofs(context).edit().putString(PROOF, proof).putLong(RANG, now)
+            .putString(RING_DAY, java.time.Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()).apply()
+        val face = PendingIntent.getActivity(context, 2, open(context, "ring").putExtra(RANG, now), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val answer = PendingIntent.getActivity(context, 3, open(context).putExtra(PROOF, proof).putExtra(RANG, now), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val again = PendingIntent.getBroadcast(context, 4, Intent(context, NightCallReceiver::class.java).setAction(AGAIN), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ph_heart).setContentTitle("How was today?").setContentText("Your nightly call")
             .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX).setSound(sound)
