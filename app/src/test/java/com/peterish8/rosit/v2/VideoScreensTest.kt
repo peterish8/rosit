@@ -54,7 +54,7 @@ class VideoScreensTest : Screens() {
     @Test fun aMixedMemoryKeepsItsPhotoAndVideoOrderInTheReel() {
         open(still = true)
         val id = keep("Between two photos", true)
-        a.addPhotos(id, listOf(Uri.fromFile(photos["sea"]!!)))
+        rule.runOnUiThread { st.a.addPhotos(id, listOf(Uri.fromFile(photos["auto"]!!))) }
         wait { st.mem(id)?.photos?.size == 2 }
         val memory = st.mem(id)!!
         assertEquals(

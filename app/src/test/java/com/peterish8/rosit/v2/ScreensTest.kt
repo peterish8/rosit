@@ -384,7 +384,7 @@ class MakingScreensTest : Screens() {
         tapReady("Tell it another way"); tapReady("Facts"); wait { !st.tale.busy }
         tapReady("Original"); assertEquals(original, st.tale.preview)
         tapReady("Keep it this way"); wait { st.mem(memory.id)?.letter == original }
-        assertEquals(original, st.mem(memory.id)?.record.sourceText)
+        assertEquals(original, st.mem(memory.id)?.record?.sourceText)
     }
     /** Three dots beside the voice of a kept memory. It only shows the other way until it is kept, and it can come back. */
     @Test fun tellingAKeptMemoryAgain() {
