@@ -3,6 +3,12 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.3.2 production release
+
+- [Journal changes](https://github.com/peterish8/rosit/pull/36) and the [remaining work](../handoffs/HANDOFF-2026-12-27-journal-remaining.md) shipped from f162ec4bb578099f06d26514525b2d1aa3f61ac8. [Android checks](https://github.com/peterish8/rosit/actions/runs/52148010504) passed after retrying a typed-word cycling screen test. [Backend checks](https://github.com/peterish8/rosit/actions/runs/52148010510) passed. Local debug and release each passed 169 tests and skipped one optional model test.
+- [Signing run](https://github.com/peterish8/rosit/actions/runs/52149796041) produced three APKs with the previous production signer, expected package and ABIs, debugging disabled and version code 34. Each checksum matched. All six GitHub asset digests matched before publishing [v2.3.2](https://github.com/peterish8/rosit/releases/tag/v2.3.2) as latest. Each APK grew by 69,680 bytes over 2.3.1.
+- The owner waived the emulator run. The signed upgrade, data retention, microphone interruptions, permission changes and live online writing remain unverified on a phone.
+
 ## 2.3.1 production release
 
 - [PR #34](https://github.com/peterish8/rosit/pull/34) merged as `f65494ad222920fd7cabd7002299d0ba87506ba3`. [Main checks](https://github.com/peterish8/rosit/actions/runs/52105686637) and [production signing](https://github.com/peterish8/rosit/actions/runs/52105690719) passed. The [latest release](https://github.com/peterish8/rosit/releases/tag/v2.3.1) used those exact artifacts, with tag v2.3.1 at the merge.
