@@ -260,7 +260,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun retold() {
         val s = c.state; val story = s.draft.story ?: return
         val typed = s.said.isBlank()
-        val source = s.draft.sourceText ?: if (typed) story else s.said
+        val source = if (typed) s.draft.sourceText ?: story else s.said
         if (typed && s.draft.sourceText == null) return
         st.tale.begin("${s.draft.id} ${source.hashCode()}", source, story, if (typed) MINE else told.also { told = MINE }, typed)
     }
@@ -271,7 +271,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             c.preserveTypedSource(draft.story.orEmpty())
             retold()
             if (c.state.said.isBlank()) st.tale.open = true
-            val source = c.state.draft.sourceText ?: c.state.said
+            val source = c.state.said.ifBlank { c.state.draft.sourceText.orEmpty() }
             st.tale.tell(style, source, draft.story.orEmpty(), scope, restyler(), ::untold) {
                 if (c.state.draft.id == draft.id && !c.state.saving && !c.state.kept) c.edit(letter = it)
             }

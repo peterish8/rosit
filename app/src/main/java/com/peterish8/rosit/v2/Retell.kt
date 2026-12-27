@@ -80,7 +80,7 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
         val seen = if (to == style) now else told[to]
         val redo = online != null && to in 0..2 && seen?.trim() == plainLetter(said, to).body.trim()
         if (to == style && !redo) return
-        job?.cancel(); told[showing] = now; before = now; style = to; turned = -1.0; moving = true
+        job?.cancel(); if (showing != EXACT || EXACT !in told) told[showing] = now; before = now; style = to; turned = -1.0; moving = true
         val known = if (to == EXACT) told[EXACT] ?: said.trim() else if (redo) null else told[to]
         if (known != null) { busy = false; land(to, known, to != EXACT, apply); return }
         busy = true
@@ -145,7 +145,7 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
     pick: (Int) -> Unit,
 ) = Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
     NAMES.forEachIndexed { i, name -> Chip(if (typed && i == EXACT) "Original" else name, r.style == i, ink = NIGHT_INK, side = if (typed) 10.dp else 12.dp) { pick(i) } }
-    if (r.mine) Chip("As it was", r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
+    if (!typed && r.mine) Chip("As it was", r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
 }
 
 /** Beside the voice: three dots. The voice slides away to the left and the ways to tell it come in from the right. */

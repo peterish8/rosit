@@ -208,13 +208,18 @@ class HomeWallTest : Fingers() {
         open(); wait { st.lately().size == 20 }; run(2.0)
         assertEquals(20, st.lately().size)
         assertTrue("The recent list extends below its viewport", st.scroll("home").maxValue > 0)
-        rule.runOnUiThread { st.scroll("home").dispatchRawDelta(9999f) }; run(.5)
-        assertEquals(st.scroll("home").maxValue, st.scroll("home").value)
+        val first = st.lately().first()
+        assertTrue(has("${first.title}, ${whenText(first.at)}"))
+        swipe(195f, 700f, 195f, 515f); run(1.5)
+        val scrolled = st.scroll("home").value
+        assertTrue(scrolled > 0)
         shot("home-twenty-scrolled")
         val draft = MemoryDraft(title = "Untitled", story = "A draft")
         runBlocking { repo.saveDraft(draft) }
         wait { st.a.library.drafts.size == 1 }
-        rule.runOnUiThread { st.scroll("home").dispatchRawDelta(-9999f) }; run(.5)
+        swipe(195f, 515f, 195f, 700f); run(1.5)
+        assertTrue(st.scroll("home").value < scrolled)
+        assertEquals("home", st.s)
         tapReady("Drafts, 1")
         assertEquals("drafts", st.a.route)
     }

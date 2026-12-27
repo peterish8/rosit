@@ -5,8 +5,8 @@
 ### Typed words stay original through restyling
 
 - Typed-only memories keep the source words separately from the selected letter style. Diary, Text and Facts can be previewed and changed back to the original without replacing it. The source stays on the phone and is not added to shared-memory payloads.
-- Home shows the latest 20 memories in a vertical list; scrolling does not show a separate scrollbar or slider.
-- Mixed-media reels follow each memory's saved asset order. Videos stay paused until tapped; controls appear on interaction, and the existing upward photo gesture opens the zoomable full-screen view.
+- Home lists up to 20 recent memories below the featured and pinned entries, without repeating them.
+- Mixed-media reels follow each memory's saved asset order. Videos wait for a tap. Tap a photo to open the zoomable view and swipe up to close it.
 
 ### Everyday capture and review
 

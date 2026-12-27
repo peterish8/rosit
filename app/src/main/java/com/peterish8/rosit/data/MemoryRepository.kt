@@ -12,7 +12,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     private val files = PrivateMediaStore(context)
 
     suspend fun save(draft: MemoryDraft): SaveReceipt = withContext(Dispatchers.IO) {
-      require(draft.media.isNotEmpty() || listOf(draft.title, draft.body, draft.story, draft.transcript).any { !it.isNullOrBlank() }) { "A memory needs text or an attachment" }
+      require(draft.media.isNotEmpty() || listOf(draft.title, draft.body, draft.story, draft.transcript, draft.sourceText).any { !it.isNullOrBlank() }) { "A memory needs text or an attachment" }
       PrivateMediaStore.mediaWriteLock.withLock {
         dao.receipt(draft.clientSaveId)?.let {
             draft.media.forEach { item -> files.discardStage(item.stagingId) }
