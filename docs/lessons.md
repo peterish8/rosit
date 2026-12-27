@@ -3,7 +3,7 @@
 ## 2026-12-27 — Typed originals and recent memories
 
 - Capture typed text at the first rewrite or save. Capturing it during the first edit can leave only a single letter. Test with multiple edits and reopen a saved rewrite before restoring the original.
-- Test both directions of a nested list with finger swipes. Direct scroll changes missed Home taking the return gesture.
+- Test both directions of a nested list with finger swipes. Programmatic scrolling skipped the gesture that Home intercepted when swiping back through recent memories.
 - Temporary photos must be removable as soon as their viewer closes. Scope image and orientation reads with use and check cleanup on Windows.
 
 ## 2026-12-27: what a chat opens

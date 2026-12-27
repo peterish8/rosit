@@ -84,6 +84,12 @@ class LastLightTest {
 class BackupTest {
     private val ctx get()=InstrumentationRegistry.getInstrumentation().targetContext
     private fun fresh() { RositData::class.java.getDeclaredField("instance").apply { isAccessible=true;(get(null) as? RositDatabase)?.close();set(null,null) };ctx.deleteDatabase(RositData.DATABASE_NAME) }
+    @Test fun missingTemporaryPhotoFallsBack() {
+        val missing = java.io.File("missing-" + java.util.UUID.randomUUID())
+        assertEquals(DEFAULT_TINT, tintOf(missing))
+        assertEquals(null, com.peterish8.rosit.features.sharing.upright(missing))
+    }
+
     @Test fun everythingComesBackOnce()=kotlinx.coroutines.runBlocking {
         fresh();val repo=RositData.repository(ctx);val media=PrivateMediaStore(ctx)
         fun file(name:String,n:Int)=java.io.File(ctx.cacheDir,name).also { it.writeBytes(ByteArray(n) { i->(i%97).toByte() }) }
