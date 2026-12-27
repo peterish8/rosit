@@ -1,5 +1,12 @@
 # Lessons
 
+## 2026-12-27 — Journal suggestions: dismissed photos resurfaced
+
+**1. A dismissed incident could return after a photo rescan.** Correcting capture times moved the same photos to another day.
+*Cause:* `Proposal.hidden` rejected every dismissal from a different date before comparing photos. *Fix:* Commit `185b940` matched two distinct photo fingerprints across dates in `SuggestionIndex.kt`. `SuggestionRulesTest.kt` checked that an unrelated incident stayed visible.
+
+**Would do differently:** Include a changed date and an unrelated photo group in the first dismissal test.
+
 ## 2026-12-27
 
 - A writing menu tied to audio playback disappears when a saved letter lacks a recording or a transcript. Test typed, spoken and wordless memories separately.

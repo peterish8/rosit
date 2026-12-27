@@ -2,6 +2,13 @@
 
 ## 2026-12-27
 
+### Incident dismissals follow photos across dates
+**Decided:** Across dates, suppress an incident when at least two distinct photo fingerprints match a dismissed incident. Keep journal dismissals specific to the day.
+**Why:** Corrected capture times can move a rejected group. A single shared photo should leave a different outing visible.
+**Changes if:** Rescan tests show that the threshold hides unrelated outings or brings back rejected groups.
+
+### Journal and memory controls
+
 - Group thoughts by an immutable local date. Ordinary memories and journal entries share media storage and the capture pipeline. Do not create a day record for a missed call.
 - Photo suggestions default off. Analyze only on the open, unlocked Suggested screen. Background processing is deferred.
 - Show one thought at a time. Open the month from the journal header and let the reading panel move down. Picking a date closes the month. Keep the full Look Back calendar available for long-press photo actions.

@@ -79,6 +79,8 @@ From `backend/`: `npm ci`, `npm run typecheck`, `npm test`.
 
 ## Before you call it done
 
+- **When changing Diary, Text or Facts:** Run “Rewrite after an edit” in [journal acceptance](docs/plans/journal-acceptance.md). Check cache reuse for unchanged words and regeneration after one character changes. See the [saved-letter lesson](docs/lessons.md#2026-12-27).
+
 - Compare finished screens and motion with the approved design, not with your memory of it.
 - After lock or screenshot changes, test with the PIN, with the phone's lock and with no PIN. Extend `GuardScreensTest`.
 - Run `testReleaseUnitTest` as well as `testDebugUnitTest` before starting the release workflow.
