@@ -17,6 +17,7 @@ data class MemoryDraft(
     val bucketIds: Set<String> = emptySet(),
     val media: List<StagedMedia> = emptyList(),
     val sourceText: String? = null,
+    val journal: JournalRow? = null,
 )
 
 data class StagedMedia(val stagingId: String, val mimeType: String, val byteCount: Long, val sha256: String)

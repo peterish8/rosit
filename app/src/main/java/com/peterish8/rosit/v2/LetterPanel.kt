@@ -72,17 +72,19 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
     // A shared copy offers only what may be done with somebody else's memory.
     val guest = held(st.s == "letter", mem?.guest); val said = guest?.said.orEmpty()
     fun read(text: String) = min(440f, measurer.measure(text, style(18f * k, 27f * k, 500), constraints = Constraints(maxWidth = 310), density = Density(1f, 1f)).size.height + 92f)
-    val psTall = remember(ps, k) { read(ps) }; val saidTall = remember(said, k) { read(said) }; val voices = guest?.voices.orEmpty()
+    val psTall = remember(ps, k) { read(ps) }; val saidTall = remember(said, k) { read(said) }; val voices = guest?.voices ?: mem?.recordings.orEmpty()
     var picked by remember(mem?.id, st.shown) { mutableStateOf(mem?.day ?: today) }; var month by remember(mem?.id, st.shown) { mutableStateOf(YearMonth.from(picked)) }; var step by remember(mem?.id, st.shown) { mutableIntStateOf(0) }
     lateinit var open: (String) -> Unit
     val listen = if (mem?.voice != null) Item("Listen", Icon.Play, true) { open(LISTEN) } else null
+    val photo = mem?.reelItems?.getOrNull(st.reelIndex) as? MemorySlide.Photo
     val menu = if (guest != null) guest.menu + listOfNotNull(listen, if (said.isNotEmpty()) Item("What was said", Icon.Mic, true) { open(SAID) } else null) else listOfNotNull(
         Item("Share", Icon.Share, true) { open(SHARE) },
         Item("Edit", Icon.Pen, true) { open(EDIT) },
         Item("Move or copy", Icon.Bucket) { st.menu = false; a.go("file/${mem?.id}") },
+        Item("Add recording", Icon.Mic) { mem?.let { tape.pause(); f.addRecording(it) } },
         listen,
         Item("Delete", Icon.Trash, ink = ROSE) { st.menu = false; st.sure = true })
-    open = { to -> st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> if (mem?.photos.isNullOrEmpty()) 172f else 224f; EDIT -> if (st.reel) 380f else 328f; ORDER -> 224f; LISTEN -> if (voices.size > 1) 276f else 224f; SAID -> saidTall; else -> tallOf(menu.size) }) }
+    open = { to -> st.show(to, when (to) { DATE -> tall(month); DIAL -> DIAL_TALL; PS -> psTall; SHARE -> if (mem?.photos.isNullOrEmpty()) 172f else 224f; EDIT -> 328f + (if (photo != null) 52f else 0f) + (if ((mem?.photos?.size ?: 0) > 1) 52f else 0f) + (if (!mem?.videos.isNullOrEmpty()) 52f else 0f); ORDER -> 224f; LISTEN -> if (voices.size > 1) 276f else 224f; SAID -> saidTall; else -> tallOf(menu.size) }) }
     fun save() { val it = mem ?: return; st.menu = false; if (picked != it.day) a.redate(it, picked) }
 
     Kid(st, "l-ps", 0, on = { on(it) && it.open?.ps?.isNotEmpty() == true }) {
@@ -95,10 +97,15 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
             Item("Save text file", Icon.Pen) { st.menu = false; mem?.let { f.exportLetter(it.id) } })
         val edit = listOfNotNull(
             Item("Words and P.S.", Icon.Pen) { st.menu = false; a.go("edit/${mem?.id}") },
+            if (photo != null && mem != null) Item("Remove this photo", Icon.Trash) {
+                st.menu = false
+                a.removePhoto(mem, photo)
+            } else null,
             Item("Add photos", Icon.Plus) { st.menu = false; mem?.let { f.openMore(it.id) } },
+            if (!mem?.videos.isNullOrEmpty()) Item("Manage videos", Icon.Card) { f.watch(mem?.id) } else null,
             Item("Add videos", Icon.Play) { st.menu = false; mem?.let { f.openVideos(it.id) } },
             if ((mem?.photos?.size ?: 0) > 1) Item("Photo order", Icon.Photo, true) { open(ORDER) } else null,
-            Item("Change the day", Icon.Calendar) { open(DATE) },
+            if (mem?.id !in a.library.journals) Item("Change the day", Icon.Calendar) { open(DATE) } else null,
             Item(if (mem?.id in a.library.excluded) "Suggest again" else "Skip in rotation", Icon.Home) {
                 st.menu = false
                 mem?.let { a.excludeFromRotation(it.id, it.id !in a.library.excluded) }
@@ -137,7 +144,10 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
                     Item("Back 10 sec", Icon.Back) { tape.skip(-10) },
                     Item("Ahead 10 sec", Icon.Next) { tape.skip(10) },
                     Item("Speed ${tape.speed}x", Icon.Play) { tape.changeSpeed() },
-                    if (voices.size > 1) Item("Next recording", Icon.Mic) { mem?.let { st.fill(it.copy(voice = voices[(voices.indexOf(it.voice) + 1) % voices.size])) } } else null
+                    if (voices.size > 1) Item("Next recording", Icon.Mic) { mem?.let {
+                        val index = (voices.indexOf(it.voice) + 1) % voices.size
+                        if (guest != null) st.fill(it.copy(voice = voices[index])) else st.recordingIndex = index
+                    } } else null
                 ), st.menu) { open(MENU) }
                 SHARE -> Rows("Share", share, st.menu) { open(MENU) }
                 EDIT -> Rows("Edit", edit, st.menu) { open(MENU) }

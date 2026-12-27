@@ -89,10 +89,11 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     private val inOrder = Mutex()
 
     /** [on] is a day chosen in the calendar. It keeps the time of day it is now. */
-    fun begin(call: Boolean = false, on: LocalDate? = null) {
+    fun begin(call: Boolean = false, on: LocalDate? = null, journalDay: LocalDate? = null) {
         leave(); origin.clear()
         val draft = MemoryDraft().let { d -> if (on == null) d else d.copy(eventDate = on.atTime(LocalTime.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()) }
-        state = Create(draft, call = call, dated = on != null)
+        val owner = journalDay?.let { com.peterish8.rosit.data.JournalRow(draft.id, it.toString(), System.currentTimeMillis(), ZoneId.systemDefault().id) }
+        state = Create(draft.copy(journal = owner), call = call, dated = on != null)
         if (on != null) V2Store.chooseDay(getApplication(), draft.id, true)
         remember()
     }
@@ -104,6 +105,14 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         val editable=if(draft.story==null && !draft.body.isNullOrBlank()) draft.copy(story=draft.body,body=null) else draft
         state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis(), dated = V2Store.chosenDay(getApplication(), id))
         remember()
+        if (draft.journal?.started != null && draft.media.none { it.mimeType.startsWith("audio/") }) {
+            val recovered = withContext(Dispatchers.IO) {
+                val raw = voiceFile(getApplication(), id)
+                if (!raw.exists()) return@withContext false
+                runCatching { WavFile(raw).use { } }.isSuccess
+            }
+            if (recovered) keepVoice()
+        }
         val job = db.v2Dao().job(id)
         if (job?.state == LetterJobs.WORKING) await(id) else suggest()
         return true
@@ -124,7 +133,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         try {
             withContext(NonCancellable) {
                 val draft = s.draft.copy(transcript = s.said.ifBlank { null }, bucketIds = setOfNotNull(s.bucket?.id))
-                if (s.empty && s.said.isBlank()) repo.deleteDraft(draft.id) else repo.saveDraft(draft)
+                if (s.empty && s.said.isBlank() && !(s.recording && s.draft.journal != null)) repo.deleteDraft(draft.id) else repo.saveDraft(draft)
                 state = state.copy(draft = state.draft.copy(transcript = draft.transcript), savedAt = System.currentTimeMillis())
             }
             true
@@ -207,8 +216,19 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         capture = VoiceCapture(getApplication(), voiceFile(getApplication(), state.draft.id).apply { delete() },
             onWords = { settled, forming -> if (state.recording || state.finishing) { val fresh = settled != state.said; state = state.copy(said = settled, forming = forming); if (fresh) set { it } } },
             onLevel = { l, s -> level = l; if (s >= 0) seconds = s },
-            onStopped = { text -> state = state.copy(recording = false, held = false, problem = text); viewModelScope.launch { keepVoice(); store() } })
-        try { capture!!.start() } catch (e: Exception) { capture = null; state = state.copy(recording = false, problem = "The microphone is busy or not available. You can write it instead.") }
+            onStopped = { text ->
+                if (state.recording && !state.finishing) {
+                    state = state.copy(problem = text)
+                    doneTalking { }
+                }
+            })
+        try {
+            capture!!.start()
+            state.draft.journal?.let { row ->
+                state = state.copy(draft = state.draft.copy(journal = row.copy(started = System.currentTimeMillis(), ended = null)))
+                set(now = true) { it }
+            }
+        } catch (e: Exception) { capture = null; state = state.copy(recording = false, problem = "The microphone is busy or not available. You can write it instead.") }
     }
     /** Words came out of the last recording, but the phone stopped listening before it ended. */
     var cut = false; private set
@@ -218,11 +238,14 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     fun doneTalking(then: (heard: Boolean) -> Unit) {
         if (state.finishing) return
         state = state.copy(finishing = true)
+        state.draft.journal?.takeIf { state.recording }?.let { row ->
+            state = state.copy(draft = state.draft.copy(journal = row.copy(ended = System.currentTimeMillis())))
+        }
         val current = capture; cut = false
         val finish: (String) -> Unit = { words ->
             cut = current?.cut == true; capture = null
             viewModelScope.launch {
-                state = state.copy(recording = false, held = false, said = words.trim(), forming = "")
+                state = state.copy(recording = false, held = false, said = words.trim().ifBlank { state.said }, forming = "")
                 keepVoice()
                 store()
                 state = state.copy(finishing = false)
@@ -381,6 +404,30 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     }
 
     /** Says "kept" only after the memory is really in the library. */
+    fun attachRecording(memory: String, done: (Boolean) -> Unit) {
+        val draft = state.draft.copy(transcript = state.said.ifBlank { null })
+        val voice = state.voice
+        if (voice == null || state.saving) { done(false); return }
+        state = state.copy(saving = true)
+        autosave?.cancel()
+        viewModelScope.launch {
+            val saved = disk.withLock {
+                try {
+                    repo.addMedia(memory, listOf(voice), voiceDraft = draft)
+                    state = state.copy(kept = true)
+                    true
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { false }
+            }
+            if (saved) {
+                handle.remove<String>("draft")
+                runCatching { LibraryFolderBackup.schedule(getApplication()) }
+            }
+            state = state.copy(saving = false, kept = saved)
+            done(saved)
+        }
+    }
+
     fun keep(done: (String) -> Unit) {
         if (state.kept || state.saving || state.adding>0 || writing?.isActive==true) return
         state = state.copy(saving = true, problem = null)

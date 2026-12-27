@@ -8,8 +8,45 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDateTime
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 
 class LastLightTest {
+    @Test fun savedRewriteUsesExactTextAndCachesEachStyle() = runBlocking {
+        val retell = Retell(Motion().apply { calm = true })
+        val original = "The recording said the cup was red."
+        val asked = mutableListOf<Pair<String, Int>>()
+        val writer = LetterWriter { words, style ->
+            asked += words to style
+            plainLetter(words, style)
+        }
+        var saved = "The cup was blue."
+        fun open() = retell.begin(SavedRewrite("sample", saved, original), original, saved, preserveOriginal = true)
+        suspend fun show(style: Int): String {
+            var result = retell.preview ?: saved
+            kotlinx.coroutines.coroutineScope {
+                retell.tell(style, saved, result, this, writer) {
+                    result = it
+                    retell.preview = it
+                }
+            }
+            return result
+        }
+        open()
+        assertEquals(plainLetter(saved, 0).body, show(0))
+        assertEquals(original, show(EXACT))
+        assertEquals(plainLetter(saved, 0).body, show(0))
+        retell.close()
+        retell.clear(keepSaved = true)
+        open()
+        show(0)
+        assertEquals(listOf(saved to 0), asked)
+        saved = "The cup was Blue."
+        open()
+        assertEquals(plainLetter(saved, 0).body, show(0))
+        assertEquals(listOf("The cup was blue." to 0, "The cup was Blue." to 0), asked)
+    }
+
     @Test fun whoWasThere() { assertEquals("Meera" to null,company(listOf("Meera"))); assertEquals("Meera" to "Arun",company(listOf("Meera","Arun"))); assertEquals("Meera" to "3 others",company(listOf("Meera","Arun","Divya","Kabir"))) }
     @Test fun timeInTheSentence() {
         val now=java.time.LocalDate.of(2026,12,23)
@@ -84,6 +121,48 @@ class LastLightTest {
 class BackupTest {
     private val ctx get()=InstrumentationRegistry.getInstrumentation().targetContext
     private fun fresh() { RositData::class.java.getDeclaredField("instance").apply { isAccessible=true;(get(null) as? RositDatabase)?.close();set(null,null) };ctx.deleteDatabase(RositData.DATABASE_NAME) }
+    @Test fun journalDaySurvivesDraftAndRepeatedSave() = kotlinx.coroutines.runBlocking {
+        fresh()
+        val repo = RositData.repository(ctx)
+        val db = RositData.database(ctx)
+        val day = "2026-12-25"
+        val base = java.time.Instant.parse("2026-12-27T23:59:59Z").toEpochMilli()
+        val drafts = List(3) { n ->
+            val item = MemoryDraft(story = "Thought $n")
+            item.copy(journal = JournalRow(item.id, day, base + n, "UTC", base, base + 60000))
+        }
+        drafts.forEach { repo.saveDraft(it) }
+        val recovered = repo.recoveredDraftsWithMedia().map { it.draft }.filter { it.journal?.day == day }
+        assertEquals(3, recovered.size)
+        val jobs = recovered.map { draft -> async { assertEquals(repo.save(draft).memoryId, repo.save(draft).memoryId) } }
+        jobs.forEach { it.await() }
+        val entries = db.stories().entries().filter { it.day == day }
+        assertEquals(drafts.map { it.id }, entries.map { it.id })
+        assertTrue(entries.all { it.ended == base + 60000 && it.zone == "UTC" })
+        assertTrue(repo.recoveredDraftsWithMedia().none { it.draft.journal?.day == day })
+    }
+
+    @Test fun anotherRecordingKeepsTheLetterAndFirstVoice() = kotlinx.coroutines.runBlocking {
+        fresh()
+        val repo = RositData.repository(ctx)
+        val media = PrivateMediaStore(ctx)
+        suspend fun sound(n: Int): StagedMedia {
+            val file = java.io.File(ctx.cacheDir, "voice-$n.wav")
+            file.writeBytes(ByteArray(7000) { (it % n).toByte() })
+            return media.stage(ctx.contentResolver, android.net.Uri.fromFile(file), "audio/wav")
+        }
+        val first = sound(91)
+        val id = repo.save(MemoryDraft(story = "A quiet walk", transcript = "first", media = listOf(first))).memoryId
+        val next = MemoryDraft(transcript = "second", media = listOf(sound(93)))
+        repo.saveDraft(next)
+        repo.addMedia(id, next.media, voiceDraft = next)
+        val saved = checkNotNull(repo.memory(id))
+        assertEquals("A quiet walk", saved.story)
+        assertEquals("first\n\nsecond", saved.transcript)
+        assertEquals(listOf(first.sha256, next.media.single().sha256), saved.assets.map { it.sha256 })
+        assertFalse(repo.recoveredDraftsWithMedia().any { it.draft.id == next.id })
+    }
+
     @Test fun missingTemporaryPhotoFallsBack() {
         val missing = java.io.File("missing-" + java.util.UUID.randomUUID())
         assertEquals(DEFAULT_TINT, tintOf(missing))
@@ -98,6 +177,10 @@ class BackupTest {
         val id=repo.save(MemoryDraft(title="Both",story="One day",sourceText="The original words",eventDate=100,media=listOf(photo,voice),bucketIds=setOf(sea.id,chai.id))).memoryId
         val draft=MemoryDraft(story="Half",sourceText="Typed source",eventDate=200);repo.saveDraft(draft);V2Store.chooseDay(ctx,draft.id,true);V2Store.update(ctx) { it.copy(pins=listOf(id)) }
         val books=BookStore(ctx,RositData.database(ctx));books.save(BookEntity("bk","Tea","Two sisters","Calm",1,1,true),listOf(books.take(android.net.Uri.fromFile(file("b.jpg",4000)),"image/jpeg","bk",BookStore.PHOTO,0),books.take(android.net.Uri.fromFile(file("b.wav",3000)),"audio/wav","bk",BookStore.SAID,0)),listOf(com.peterish8.rosit.data.BookNoteEntity("bk","note-1","A year later it means more",9)))
+        val stories = RositData.database(ctx).stories()
+        stories.journal(JournalRow(id, "2026-12-25", 100L, "UTC"))
+        stories.put(StoryRow("c1", "collection", "Winter", "", null, null, org.json.JSONArray().put("memory:$id").toString(), 1L, 1L))
+        stories.put(StoryRow("c2", "chapter", "School", "", null, null, org.json.JSONArray().put("collection:c1").toString(), 2L, 2L))
         val pack=java.io.File(ctx.cacheDir,"all.rosit");assertEquals(1,EncryptedBackup(ctx,RositData.database(ctx)).export(pack,"a made up one".toCharArray()))
         fresh();media.file("x").parentFile!!.deleteRecursively();media.file("books/x").parentFile!!.deleteRecursively();V2Store.chooseDay(ctx,draft.id,false);V2Store.update(ctx) { it.copy(pins=emptyList()) }
         try { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"not that one at all".toCharArray(),RestoreMode.ADDITIVE);fail("A wrong password opened it") } catch (_:IllegalArgumentException) { }
@@ -109,6 +192,10 @@ class BackupTest {
             it.moveToFirst(); assertEquals(0, it.getInt(0))
         }
         repeat(2) { EncryptedBackup(ctx,RositData.database(ctx)).restore(pack,"a made up one".toCharArray(),RestoreMode.ADDITIVE) }
+        val restored = RositData.database(ctx).stories()
+        assertEquals("2026-12-25", restored.entry(id)?.day)
+        assertEquals(setOf("c1", "c2"), restored.all().map { it.id }.toSet())
+        assertTrue(restored.all().single { it.id == "c1" }.refs.contains(id))
         assertEquals("What comes back into the bin gets its ten days",10,daysLeft(100,V2Store.binSince(ctx)))
         val db=RositData.database(ctx).openHelper.readableDatabase;fun count(t:String)=db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst();it.getInt(0) }
         assertEquals(listOf(1,2,2,2,2),listOf("memories","assets","buckets","memory_buckets","memory_assets").map(::count))
@@ -156,7 +243,7 @@ class UpgradeTest {
         PreUpgradeCopy.make(ctx)
         val copy=java.io.File(PreUpgradeCopy.folder(ctx),name)
         assertTrue(copy.isFile)
-        val room=androidx.room.Room.databaseBuilder(ctx,RositDatabase::class.java,name).allowMainThreadQueries().addMigrations(RositDatabase.MIGRATION_7_8,RositDatabase.MIGRATION_8_9,RositDatabase.MIGRATION_9_10,RositDatabase.MIGRATION_10_11).build()
+        val room=androidx.room.Room.databaseBuilder(ctx,RositDatabase::class.java,name).allowMainThreadQueries().addMigrations(RositDatabase.MIGRATION_7_8,RositDatabase.MIGRATION_8_9,RositDatabase.MIGRATION_9_10,RositDatabase.MIGRATION_10_11, RositDatabase.MIGRATION_11_12).build()
         room.openHelper.writableDatabase.use { db ->
             fun read(q:String)=db.query(q).use { assertTrue(it.moveToFirst());it.getString(0) }
             assertEquals("Sunset",read("SELECT title FROM memories JOIN memory_assets ON id=memoryId WHERE assetId='photo'"))

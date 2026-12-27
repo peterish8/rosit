@@ -1,5 +1,18 @@
 # Decisions
 
+## 2026-12-27
+
+- Group thoughts by an immutable local date. Ordinary memories and journal entries share media storage and the capture pipeline. Do not create a day record for a missed call.
+- Photo suggestions default off. Analyze only on the open, unlocked Suggested screen. Background processing is deferred.
+- Show one thought at a time. Open the month from the journal header and let the reading panel move down. Picking a date closes the month. Keep the full Look Back calendar available for long-press photo actions.
+
+- Home has one numbered Drafts button. It always opens the list. This supersedes the previous Continue action.
+- Diary, Text and Facts for a kept memory use the current saved letter. Compare versions by swipe or tap, then keep the chosen text explicitly. The exact saved text keys the in-session cache. My words and Original still show the source material. Empty memories offer the editor.
+- Opening the media view starts the selected video. Returning to the words pauses it. Manage videos remains under Edit for removal and undo.
+- Add recording uses the same microphone and local speech stream as a new memory. Stage the recording as a draft first. Attach audio and transcript together without replacing earlier audio or the saved letter.
+- Chats use the other member’s display name for pairs when available. The conversation ID stays the same. Groups use their existing names.
+
+
 ## 2026-12-26
 
 ### Typed words stay original through restyling

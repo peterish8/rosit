@@ -315,6 +315,7 @@ private var padRight: ((String) -> Unit)? = null
             Entry("Books", switch = prefs.books) { V2Store.update(context) { it.copy(books = !it.books) }; if (!prefs.books) a.say("Swipe the bar at the bottom to the left to find Books") else st.reveal = false }
         }
         Part("Drafts and backup", "Unfinished, saved and deleted") {
+            Entry("Memory suggestions") { a.go("suggested") }
             Entry("Drafts", a.library.drafts.size.takeIf { it > 0 }?.toString()) { a.go("drafts") }
             Entry("Backup and restore", LibraryFolderBackup.short(context)) { a.go("backup") }
             Entry("Bin", a.library.trash.size.takeIf { it > 0 }?.toString()) { a.go("bin") }
@@ -402,7 +403,7 @@ private var padRight: ((String) -> Unit)? = null
 }
 
 /* ---------- pages on the night sheet ---------- */
-@Composable private fun Sheet(st: Stage, name: String, title: String, top: Float = 138f, back: () -> Unit, content: @Composable (Float) -> Unit) {
+@Composable internal fun Sheet(st: Stage, name: String, title: String, top: Float = 138f, back: () -> Unit, content: @Composable (Float) -> Unit) {
     val on = { s: Stage -> s.s == name }; val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density
     Kid(st, "$name-top", 0, on = on) { Round(Icon.Back, "Back", 16f, onClick = back); T(title, 24f, 48f, Modifier.at(80f, 50f).width(286.dp), track = -.02f, lines = 1, most = 1.1f) }
     Kid(st, "$name-body", 1, Modifier.at(0f, top).box(390f, max(120f, st.h + st.foot - top - keys)), on = on) { content(top) }

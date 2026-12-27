@@ -167,7 +167,7 @@ class LookingScreensTest : Screens() {
 
     @Test fun searchFilters() {
         open(); go("search"); run(1.5)
-        tap("Photos"); run(2.5); shot("filter-photos")
+        tap("Photos"); wait { st.found == st.lib.memories.filter { it.photos.isNotEmpty() } }; shot("filter-photos")
         assertEquals(st.lib.memories.filter { it.photos.isNotEmpty() }, st.found)
         tap("Voice"); run(.5)
         assertEquals(st.lib.memories.filter { it.photos.isNotEmpty() && it.voice != null }, st.found)
@@ -302,6 +302,56 @@ class MakingScreensTest : Screens() {
         assertFalse(st.c.state.recording)
     }
 
+    @Test fun journalThoughtFromHome() {
+        open(still = true)
+        tapReady("Today’s journal")
+        wait { st.s == "journal" }
+        run(.6); shot("journal-empty")
+        tapReady("Add a thought")
+        tapReady("Write")
+        wait { st.s == "read" }
+        val row = checkNotNull(st.c.state.draft.journal)
+        rule.runOnUiThread { st.c.edit(letter = "A quiet afternoon.") }
+        tapReady("Keep it")
+        wait { st.s == "journal" && st.a.library.journals.containsKey(row.id) }
+        run(.6); shot("journal-kept")
+        tapReady("Memories")
+        tapReady("Journal")
+        tapReady("A quiet afternoon.")
+        wait { st.s == "letter" }
+        go("journal/${row.day}")
+        wait { st.s == "journal" }
+        tapReady("Calendar")
+        run(.5); shot("journal-calendar")
+        val today = java.time.LocalDate.parse(row.day)
+        val previous = today.minusDays(1)
+        if (today.month != previous.month) tapReady("Previous month")
+        tapReady(previous.format(day("d MMMM yyyy")))
+        wait { st.s == "journal" && st.id != row.day }
+        val earlier = st.id
+        tapReady("Add a thought"); tapReady("Write"); wait { st.s == "read" }
+        val later = checkNotNull(st.c.state.draft.journal)
+        assertEquals(earlier, later.day)
+        rule.runOnUiThread { st.c.edit(letter = "The rain came back before breakfast.") }
+        tapReady("Leave it in Drafts")
+        wait { st.s == "journal" && st.id == earlier }
+        tapReady("Continue your thought")
+        wait { st.s == "read" && st.c.state.draft.id == later.id }
+        tapReady("Keep it")
+        wait { st.s == "journal" && st.a.library.journals.containsKey(later.id) }
+        tapReady("About this entry, Added later")
+        tapReady("Close")
+        tapReady("Add a thought"); tapReady("Write"); wait { st.s == "read" }
+        val another = checkNotNull(st.c.state.draft.journal)
+        rule.runOnUiThread { st.c.edit(letter = "The orange cup was still warm.") }
+        tapReady("Keep it")
+        wait { st.s == "journal" && st.a.library.journals.containsKey(another.id) }
+        tapReady("Thought 2, Added later")
+        run(.5); shot("journal-thoughts")
+        tapReady("The orange cup was still warm.")
+        wait { st.s == "letter" && st.id == another.id }
+    }
+
     @Test fun directDraftAndBucket() {
         open(still = true)
         val bucket = st.a.library.buckets.first().id
@@ -319,7 +369,9 @@ class MakingScreensTest : Screens() {
         rule.runOnUiThread { st.c.edit(letter = "Finish later") }
         tapReady("Leave it in Drafts")
         wait { st.a.route == "home" && st.a.library.drafts.any { it.draft.story == "Finish later" } }
-        run(.5); shot("continue-home"); tap("Continue, latest draft")
+        run(.5); shot("draft-count"); tapReady("Drafts, ${st.a.library.drafts.size}")
+        wait { st.a.route == "drafts" }
+        tapReady("Finish later")
         wait { st.a.route == "read" }
         assertEquals("Finish later", st.c.state.draft.story)
         assertEquals(bucket, st.c.state.bucket?.id)
@@ -398,12 +450,17 @@ class MakingScreensTest : Screens() {
         wait { st.mem(id) != null }; go("memory/$id"); run(3.0); shot("tell-0"); fun letter() = st.mem(id)!!.letter
         tap("Tell it another way", .25); shot("tell-1-sliding"); run(1.5); shot("tell-2-open")
         tap("Diary", .6); shot("tell-3-writing"); wait { !st.tale.busy }; run(.75); shot("tell-4-turning"); run(2.5); shot("tell-5-diary")
-        assertTrue(st.tale.preview!!.startsWith("Dear Diary")); assertEquals("Only shown so far", mine, letter())
+        assertEquals(plainLetter(mine, 0).body, st.tale.preview)
+        assertEquals("Only shown so far", mine, letter())
         tap("My words", 1.0); assertEquals(said, st.tale.preview); tap("Close, and leave it as it was", 1.5); assertEquals(null, st.tale.preview); assertEquals(mine, letter()); shot("tell-6-closed")
-        tap("Tell it another way", 1.0); tap("Text"); wait { !st.tale.busy }; run(2.5); val text = st.tale.preview!!; tap("Keep it this way"); wait { letter() == text }; run(1.0); shot("tell-7-kept")
+        tap("Tell it another way", 1.0)
+        tap("Facts"); wait { !st.tale.busy }; assertEquals(plainLetter(mine, 2).body, st.tale.preview)
+        tap("Text"); wait { !st.tale.busy }; run(2.5); val text = st.tale.preview!!
+        assertEquals(plainLetter(mine, 1).body, text)
+        tap("Keep it this way"); wait { letter() == text }; run(1.0); shot("tell-7-kept")
         assertEquals("What was said never changes", said, st.mem(id)!!.record.transcript); assertEquals("The long way", st.mem(id)!!.title)
         tap("Undo"); wait { letter() == mine }; run(1.0); assertFalse(st.tale.open)
-        go("memory/${ids["sea"]}"); run(2.0); assertTrue("Nothing was said here, so no dots", rule.onAllNodes(hasContentDescription("Tell it another way")).fetchSemanticsNodes().isEmpty())
+        go("memory/${ids["sea"]}"); run(2.0); tapReady("Tell it another way"); wait { st.tale.open }
     }
     @Test fun calling() {
         open()

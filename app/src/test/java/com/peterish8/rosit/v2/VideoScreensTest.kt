@@ -33,9 +33,9 @@ class VideoScreensTest : Screens() {
         val id = keep("Just the clip", false)
         wait { st.mem(id)?.videos?.size == 1 }
         go("memory/$id"); wait { st.s == "letter" }; run(1.0); shot("video-only")
-        tapReady("Watch the video, 0:00"); run(.5); shot("video-viewer")
-        assertEquals(id, st.showing?.source)
-        tapReady("Close video"); run(.5)
+        tapReady("Play video, 0:00"); wait { st.view }; run(.5); shot("video-viewer")
+        assertNull(st.showing)
+        tapReady("Back"); wait { !st.view }
         assertNull(st.showing); assertEquals("letter", st.s)
     }
 
@@ -44,7 +44,7 @@ class VideoScreensTest : Screens() {
         val id = keep("Coming and going", true)
         wait { st.mem(id)?.videos?.size == 1 }
         go("memory/$id"); wait { st.s == "letter" }; run(1.5)
-        tapReady("Watch the video, 0:00")
+        tapReady("More"); tapReady("Edit"); tapReady("Manage videos")
         assertTrue("Still on its way in: ${st.m["cl"]}", st.m["cl"] > 0f && st.m["cl"] < 1f)
         tapReady("Close video"); run(1.0)
         assertEquals(0f, st.m["cl"], 0f)
@@ -75,7 +75,7 @@ class VideoScreensTest : Screens() {
         val id = keep("By the water", true)
         wait { st.mem(id)?.videos?.size == 1 }
         go("memory/$id"); wait { st.s == "letter" }; run(1.0); shot("video-letter")
-        tapReady("Watch the video, 0:00"); tapReady("Remove video")
+        tapReady("More"); tapReady("Edit"); tapReady("Manage videos"); tapReady("Remove video")
         wait { st.mem(id)?.videos?.isEmpty() == true }
         assertNull(st.showing); assertEquals(1, st.mem(id)!!.photos.size)
         tapReady("Undo")

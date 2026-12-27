@@ -147,7 +147,9 @@ import kotlin.math.min
             return@LaunchedEffect
         }
         // Whatever is being made is safe in Drafts before anything else opens.
-        if (a.route in Flow.MAKING && (!c.state.empty || c.state.said.isNotBlank())) c.saveDraft { go() } else go()
+        if (a.route in Flow.MAKING && (!c.state.empty || c.state.said.isNotBlank())) {
+            c.saveDraft { if (!st.locked) go() }
+        } else go()
     }
     // Reads what is new for finding by meaning, only while Rosit is open and unlocked, and only once a model is here.
     val sense = com.peterish8.rosit.features.meaning.Sense.of(context)
@@ -158,7 +160,7 @@ import kotlin.math.min
     if (!quick) LaunchedEffect(locked) { if (!locked && com.peterish8.rosit.data.LibraryFolderBackup.failed(context)) a.say("The last copy to your folder did not work", "Fix it") { a.go("backup") } }
     LaunchedEffect(c.state.problem, st.s) { val text = c.state.problem; if (text != null && !locked && st.s !in setOf("talk", "call", "write")) { a.say(text); c.calm() } }
     LaunchedEffect(today) { st.say = null }
-    LaunchedEffect(st.s, st.last, st.say, a.library, st.guest) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
+    LaunchedEffect(st.s, st.last, st.say, a.library, st.guest, st.recordingIndex) { tape.load(when (st.s) { "home" -> st.saying()?.memory?.voice; "letter" -> st.open?.voice; else -> null }) }
     BackHandler(!locked && (quick || a.stack.size > 1 || st.showing != null || st.view || st.menu || st.tale.open || st.sure || st.ask != null || st.adding != null || st.selecting)) { f.back() }
 
     /* ---------- the lock ---------- */
@@ -187,7 +189,7 @@ import kotlin.math.min
                 val e = held(st.s == "letter" || st.s == "share", st.open)
                 NameLayer(st, e?.letter.orEmpty(), e?.at?.format(day("EEEE d MMMM")).orEmpty())
                 if (!quick) {
-                    Home(f, today); Wall(f); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
+                    Home(f, today); JournalPage(f); StoriesPage(f); SuggestedPage(f); Wall(f); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
                     SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; UpdatePage(f, updates); ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {

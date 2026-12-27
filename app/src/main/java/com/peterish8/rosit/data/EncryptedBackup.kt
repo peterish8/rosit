@@ -36,9 +36,9 @@ enum class RestoreMode { ADDITIVE, REPLACE_LIBRARY }
  */
 class EncryptedBackup(private val context: Context, private val db: RositDatabase) {
     private val media = PrivateMediaStore(context)
-    private val tables = listOf("settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets", "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items", "books", "book_files", "book_notes")
+    private val tables = listOf("settings", "buckets", "people", "tags", "memories", "assets", "memory_assets", "memory_buckets", "memory_people", "memory_tags", "drafts", "draft_assets", "save_receipts", "import_batches", "import_items", "books", "book_files", "book_notes", "journal_entries", "life_stories")
     /** Written since 2.1.0, thoughts since 2.2.1. An older backup simply has none. */
-    private val added = setOf("books", "book_files", "book_notes")
+    private val added = setOf("books", "book_files", "book_notes", "journal_entries", "life_stories")
     private val deleteOrder = tables.asReversed()
     private val insertOrder = tables
 
@@ -402,6 +402,15 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                 ids[old] = if (exists) newId() else old
             }
         }
+        val stories = tables.getJSONArray("life_stories")
+        for (i in 0 until stories.length()) {
+            val story = stories.getJSONObject(i)
+            val id = story.getString("id")
+            val conflict = sqlite.query("SELECT updated FROM life_stories WHERE id=?", arrayOf(id)).use {
+                it.moveToFirst() && it.getLong(0) != story.getLong("updated")
+            }
+            ids[id] = if (conflict) newId() else id
+        }
         return ids
     }
 
@@ -415,9 +424,20 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         }
         val previousDraftId = if (table == "drafts") row.getString("id") else null
         when (table) {
-            "buckets", "people", "tags", "assets", "memories", "drafts", "import_batches", "books" -> remap("id")
+            "buckets", "people", "tags", "assets", "memories", "drafts", "import_batches", "books", "journal_entries", "life_stories" -> remap("id")
         }
         when (table) {
+            "life_stories" -> {
+                val refs = JSONArray(row.getString("refs"))
+                for (i in 0 until refs.length()) {
+                    val ref = refs.getString(i)
+                    val kind = ref.substringBefore(':')
+                    if (kind == "memory" || kind == "collection") {
+                        ids[ref.substringAfter(':')]?.let { refs.put(i, "$kind:$it") }
+                    }
+                }
+                row.put("refs", refs.toString())
+            }
             "buckets" -> remap("coverAssetId")
             "memory_assets" -> { remap("memoryId"); remap("assetId") }
             "memory_buckets" -> { remap("memoryId"); remap("bucketId") }

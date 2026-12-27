@@ -86,14 +86,45 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun close() {
         if (c.state.saving || c.state.finishing || c.state.kept) return
         waiting?.cancel(); val working = st.s == "write" && answer == null
-        c.saveDraft { saved -> clear(); if (quick) leave() else { a.reset(); if (working) a.say("Your letter will be waiting in Drafts") else if (saved) a.say("Saved in Drafts", "Open") { a.go("drafts") } } }
+        val journal = c.state.draft.journal?.day
+        c.saveDraft { saved ->
+            clear()
+            if (quick) leave()
+            else {
+                if (journal == null) a.reset() else returnToJournal(journal)
+                if (working) a.say("Your letter will be waiting in Drafts")
+                else if (saved && journal == null) a.say("Saved in Drafts", "Open") { a.go("drafts") }
+                else if (saved) a.say("Thought saved as a draft")
+            }
+        }
     }
-    private fun clear() { st.chosen = emptyList(); st.roll = emptyList(); st.hold = false; handed.clear(); mute = false; listening = false; fell = -1.0; tags = -1.0; st.offered = null; asking = false; answer = null }
+
+    private fun returnToJournal(date: String) {
+        val journal = "journal/$date"
+        if (journal in a.stack) {
+            while (a.route != journal && a.back()) Unit
+        } else a.reset(journal)
+    }
+    private var attachTo: Pair<String, String>? = null
+    fun addRecording(memory: Mem) {
+        if (memory.guest != null || st.s != "letter") return
+        st.menu = false
+        clear()
+        c.begin()
+        attachTo = c.state.draft.id to memory.id
+        a.go("how")
+        talk()
+    }
+    private fun clear() { attachTo = null; st.chosen = emptyList(); st.roll = emptyList(); st.hold = false; handed.clear(); mute = false; listening = false; fell = -1.0; tags = -1.0; st.offered = null; asking = false; answer = null }
 
     /** Starts a memory. On the calendar it belongs to the day that was chosen there. */
-    fun plus(on: java.time.LocalDate? = if (st.s == "days" && st.picked) st.day else null) {
+    fun newJournal(day: java.time.LocalDate) {
+        if (day > java.time.LocalDate.now()) return
+        plus(on = day, journalDay = day)
+    }
+    fun plus(on: java.time.LocalDate? = if (st.s == "days" && st.picked) st.day else null, journalDay: java.time.LocalDate? = null) {
         if (st.adding == null) st.ripple(195f, 784f + st.dy)
-        c.begin(on = on); clear()
+        c.begin(on = on, journalDay = journalDay); clear()
         if (a.route.startsWith("bucket/")) {
             val id = a.route.substringAfter('/')
             a.library.buckets.find { it.id == id }?.let { c.choose(it, null) }
@@ -113,7 +144,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         a.say(if (on) "Pinned to the top of Home" else "Not pinned any more", "Undo") { set(before) }
     }
     fun ring() { a.reset(); a.go("ring") }
-    fun answer() { NightCall.answered(context); c.begin(true); clear(); talk() }
+    fun answer() { val day = NightCall.journalDay(context); NightCall.answered(context); c.begin(true, journalDay = day); clear(); talk() }
     fun later(again: Again) { NightCall.later(context, again); st.again = again; c.saveDraft { }; clear(); a.reset("later") }
 
     /* ---------- choosing photos ---------- */
@@ -207,6 +238,29 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val call = c.state.call; fell = m.trip; tags = -1.0; st.hold = false; a.swap("write")
         c.doneTalking { heard ->
             val voice = c.state.voice; val id = c.state.draft.id
+            val target = attachTo?.takeIf { it.first == id }?.second
+            if (target != null && voice != null) {
+                waiting = scope.launch {
+                    if (!heard || c.cut) {
+                        Hearing.phone.words(c.file(voice))?.takeIf { it.isNotBlank() }?.let {
+                            c.acceptTranscript(id, voice.stagingId, it, whole = true)
+                        }
+                    }
+                    if (a.route != "write" || c.state.draft.id != id) return@launch
+                    c.attachRecording(target) { saved ->
+                        clear()
+                        a.reload()
+                        if (a.route == "write") {
+                            a.reset()
+                            if (saved) {
+                                a.go("memory/$target")
+                                a.say(if (c.state.said.isNotBlank()) "Recording added" else "Recording added without words")
+                            } else a.say("Couldn’t add the recording. Check Drafts.")
+                        }
+                    }
+                }
+                return@doneTalking
+            }
             if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
             // Signed-in owners get the fast one-tap cloud option immediately; the recording is not sent until they choose it.
             if (!BuildConfig.DEBUG && voice.byteCount <= LONGEST_ONLINE && SharedAccount(context).signedIn) {
@@ -275,9 +329,20 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             st.tale.tell(style, source, draft.story.orEmpty(), scope, restyler(), ::untold) {
                 if (c.state.draft.id == draft.id && !c.state.saving && !c.state.kept) c.edit(letter = it)
             }
-        } else st.open?.let { e -> tellAgain(); val said = e.record.sourceText ?: e.record.transcript.orEmpty().ifBlank { e.letter }; st.tale.tell(style, said, st.tale.preview ?: e.letter, scope, restyler(), ::untold) { st.tale.preview = it } }
+        } else st.open?.let { memory ->
+            tellAgain()
+            st.tale.tell(style, memory.letter, st.tale.preview ?: memory.letter, scope,
+                if (style in 0..2) restyler() else null, ::untold) { st.tale.preview = it }
+        }
     }
-    fun tellAgain() { st.open?.let { m -> val source = m.record.sourceText ?: m.record.transcript.orEmpty().ifBlank { m.letter }; st.tale.begin("m:${m.id} ${source.hashCode()} ${m.letter.hashCode()}", source, m.letter, preserveOriginal = m.record.sourceText != null) } }
+    fun tellAgain() {
+        st.open?.let { memory ->
+            val original = memory.record.sourceText.orEmpty().ifBlank { memory.record.transcript.orEmpty() }
+                .ifBlank { memory.letter }
+            st.tale.begin(SavedRewrite(memory.id, memory.letter, original), original, memory.letter,
+                preserveOriginal = true)
+        }
+    }
     fun keepTold() { val e = st.open ?: return; val text = st.tale.preview ?: return; a.retell(e, text) { st.tale.open = false } }
     /** There are words, but nobody was asked yet how to write them. */
     private fun unasked() = c.state.said.isNotBlank() && c.state.draft.story == null && c.state.draft.title == null && !c.writes
@@ -379,6 +444,15 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
                 return@launch
             }
             st.month = YearMonth.from(kept.at); st.day = kept.day; st.nth = maxOf(0, st.onDay(kept.day).indexOf(kept)); st.picked = false
+            c.state.draft.journal?.let { row ->
+                val date = java.time.LocalDate.parse(row.day)
+                st.day = date
+                st.month = YearMonth.from(date)
+                clear()
+                returnToJournal(row.day)
+                a.say("Added to your journal", "Open") { a.go("memory/$id") }
+                return@launch
+            }
             val origin = a.stack.takeWhile { it !in MAKING }.lastOrNull()
             st.adopt(first, id)
             when {

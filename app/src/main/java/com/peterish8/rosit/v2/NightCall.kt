@@ -93,6 +93,12 @@ object NightCall {
         return (intent.getStringExtra(PROOF) == wanted).also { if (it) proofs(context).edit().remove(PROOF).apply() }
     }
 
+    fun journalDay(context: Context): java.time.LocalDate {
+        val now = System.currentTimeMillis()
+        val rang = proofs(context).getLong(RANG, 0L)
+        val instant = if (now - rang in 0L..300_000L) rang else now
+        return java.time.Instant.ofEpochMilli(instant).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    }
     fun answered(context: Context) { hush(context); plan(context, skipToday = true) }
     fun hush(context: Context) = NotificationManagerCompat.from(context).cancel(NOTE)
 
@@ -120,7 +126,7 @@ object NightCall {
             setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
             enableVibration(true); vibrationPattern = longArrayOf(0, 500, 300, 500, 1_400, 500, 300, 500)
         })
-        val proof = java.util.UUID.randomUUID().toString(); proofs(context).edit().putString(PROOF, proof).apply()
+        val proof = java.util.UUID.randomUUID().toString(); proofs(context).edit().putString(PROOF, proof).putLong(RANG, System.currentTimeMillis()).apply()
         val face = PendingIntent.getActivity(context, 2, open(context, "ring").putExtra(RANG, System.currentTimeMillis()), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val answer = PendingIntent.getActivity(context, 3, open(context).putExtra(PROOF, proof), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val again = PendingIntent.getBroadcast(context, 4, Intent(context, NightCallReceiver::class.java).setAction(AGAIN), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

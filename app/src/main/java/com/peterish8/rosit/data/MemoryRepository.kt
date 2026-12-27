@@ -23,6 +23,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         val receipt = db.withTransaction {
             val existingMemory = dao.memoryEntity(draft.id)
             require(existingMemory == null) { "This memory ID is already in use" }
+            draft.journal?.let { require(it.id == draft.id); db.stories().journal(it) }
             dao.insertMemory(MemoryEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, story = draft.story, transcript = draft.transcript, eventDate = draft.eventDate, createdAt = now, updatedAt = now, favorite = draft.favorite, sourceText = draft.sourceText))
             promoted.forEachIndexed { index, (item, file) ->
                 dao.insertAsset(AssetEntity(newId(), item.sha256, item.mimeType, item.byteCount, files.relativePath(file), now))
@@ -44,6 +45,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     suspend fun saveDraft(draft: MemoryDraft) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         db.withTransaction {
+            draft.journal?.let { require(it.id == draft.id); db.stories().journal(it) }
             dao.insertDraft(DraftEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, eventDate = draft.eventDate, favorite = draft.favorite, updatedAt = now, story = draft.story, transcript = draft.transcript, sourceText = draft.sourceText))
             dao.updateDraft(draft.id, draft.clientSaveId, draft.title, draft.body, draft.story, draft.transcript, draft.personIds.sorted().joinToString(","), draft.tagIds.sorted().joinToString(","), draft.bucketIds.sorted().joinToString(","), draft.sourceText, draft.eventDate, draft.favorite, now)
             dao.clearDraftAssets(draft.id)
@@ -54,10 +56,10 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         dao.drafts().map { entity ->
             val staged = dao.draftAssets(entity.id).map { StagedMedia(it.stagingId, it.mimeType, it.byteCount, it.sha256) }
             fun ids(csv: String) = csv.split(',').filter(String::isNotBlank).toSet()
-            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged, entity.sourceText))
+            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged, entity.sourceText, db.stories().entry(entity.id)))
         }
     }
-    suspend fun deleteDraft(id: String) = withContext(Dispatchers.IO) { dao.deleteDraft(id) }
+    suspend fun deleteDraft(id: String) = withContext(Dispatchers.IO) { db.withTransaction { dao.deleteDraft(id); db.stories().forgetDraft(id) } }
     suspend fun memory(id: String): MemoryRecord? = withContext(Dispatchers.IO) { dao.memory(id)?.toRecord(dao) }
     suspend fun timeline(): List<MemoryRecord> = withContext(Dispatchers.IO) { dao.liveMemories().map { it.toRecord(dao) } }
     suspend fun trash(): List<MemoryRecord> = withContext(Dispatchers.IO) { dao.trashedMemories().map { it.toRecord(dao) } }
@@ -66,13 +68,28 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     suspend fun restore(id: String) = withContext(Dispatchers.IO) { dao.restore(id, System.currentTimeMillis()) }
     suspend fun removeFromBucket(memoryId: String, bucketId: String) = withContext(Dispatchers.IO) { dao.removeFromBucket(memoryId, bucketId) }
     suspend fun permanentlyDelete(id: String) = withContext(Dispatchers.IO) {
-        db.withTransaction { dao.deleteReceipts(id); dao.permanentlyDelete(id); dao.allAssets().filter { dao.assetReferenceCount(it.id) == 0 }.forEach { dao.deleteAsset(it.id) } }
+        db.withTransaction {
+            val day = db.stories().entry(id)?.day
+            check(db.stories().all().none { story ->
+                val refs = org.json.JSONArray(story.refs)
+                (0 until refs.length()).any { n ->
+                    val ref = refs.getString(n)
+                    ref == "memory:$id" || day != null && ref == "day:$day"
+                }
+            }) { "Remove this from its collection or chapter first." }
+            dao.deleteReceipts(id)
+            dao.permanentlyDelete(id)
+            db.stories().forgetDraft(id)
+            dao.allAssets().filter { dao.assetReferenceCount(it.id) == 0 }.forEach { dao.deleteAsset(it.id) } }
         reconcileMedia()
     }
 
-    suspend fun setDay(id: String, day: Long) = withContext(Dispatchers.IO) { check(dao.setDay(id, day, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" } }
+    suspend fun setDay(id: String, day: Long) = db.withTransaction {
+        check(db.stories().entry(id) == null) { "A journal entry belongs to its original day" }
+        check(dao.setDay(id, day, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" }
+    }
     /** Puts more files behind what a memory has. Gives back the ones it did not have yet. */
-    suspend fun addMedia(id: String, items: List<StagedMedia>, most: Int = Int.MAX_VALUE): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
+    suspend fun addMedia(id: String, items: List<StagedMedia>, most: Int = Int.MAX_VALUE, voiceDraft: MemoryDraft? = null): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
         check(dao.memoryEntity(id)?.trashedAt == null && dao.memoryEntity(id) != null) { "Memory not found or is in Trash" }
         // Chosen before anything is copied, so nothing is left over.
         val before = dao.orderedAssets(id); val room = (most - before.count { it.mimeType.startsWith("image/") }).coerceAtLeast(0)
@@ -80,6 +97,16 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         val promoted = fresh.take(room).map { it to files.promote(it) }; val now = System.currentTimeMillis()
         db.withTransaction {
             check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
+            if (voiceDraft != null) {
+                check(promoted.size == 1 && promoted.single().first.mimeType.startsWith("audio/"))
+                check(dao.draft(voiceDraft.id) != null)
+                val old = checkNotNull(dao.memoryEntity(id))
+                val extra = voiceDraft.transcript
+                fun append(previous: String?) = listOfNotNull(previous, extra).filter(String::isNotBlank).joinToString("\n\n").ifBlank { null }
+                val original = old.sourceText ?: if (old.transcript.isNullOrBlank()) old.story ?: old.body else null
+                check(dao.appendVoiceWords(id, append(old.transcript), original?.let(::append)) == 1)
+                dao.deleteDraft(voiceDraft.id)
+            }
             var at = dao.lastPosition(id)
             promoted.map { (item, file) ->
                 dao.insertAsset(AssetEntity(newId(), item.sha256, item.mimeType, item.byteCount, files.relativePath(file), now))

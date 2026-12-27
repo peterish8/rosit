@@ -288,7 +288,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     LaunchedEffect(st.s) { if (st.s == "read" && f.typing) { f.typing = false; kotlinx.coroutines.delay((450 / st.m.pace).toLong()); runCatching { writing.requestFocus() } } }
     LaunchedEffect(st.s, s.said, s.draft.story == null, s.draft.sourceText) { if (st.s == "read") f.retold() }
     Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top - if (ways) 58f else 0f).pointerInput(tale.open, tale.style, keys, typedOnly) {
-        if (!tale.open || keys > 0f || !typedOnly) return@pointerInput
+        if ((!tale.open && typedOnly) || keys > 0f) return@pointerInput
         var distance = 0f
         detectHorizontalDragGestures(onDragEnd = {
             if (abs(distance) > 48f * density) {
@@ -305,7 +305,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         if (typedOnly) Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap(if (tale.open) "Close writing styles" else "Change writing style", {
                 if (tale.open) tale.open = false else { focus.clearFocus(); tale.open = true }
-            }, Modifier.size(48.dp)) { Glyph(if (tale.open) Icon.Close else Icon.Pen, 22f) }
+            }, Modifier.size(48.dp)) { Glyph(if (tale.open) Icon.Close else Icon.More, 22f) }
             if (tale.busy) T("Writing it again…", 16f, 22f, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = SOFT)
             else if (tale.open) Styles(tale, Modifier.weight(1f), typed = true) { f.tell(it) }
             else T("Writing styles", 16f, 22f, color = SOFT)

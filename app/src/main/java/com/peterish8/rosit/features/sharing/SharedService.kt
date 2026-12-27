@@ -5,7 +5,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 data class SharedPage<T>(val items: List<T>, val nextCursor: String?)
-data class SharedBucket(val id: String, val name: String, val role: String)
+data class SharedBucket(val id: String, val name: String, val role: String, val peer: String? = null)
 data class SharedContribution(val id: String, val kind: String, val author: String, val text: String?, val mediaId: String?)
 data class SharedMember(val subject: String, val name: String, val role: String)
 
@@ -35,7 +35,7 @@ class SharedService(private val backend: SharedTransport) {
         backend.query("buckets:listMine", pageArgs(cursor)) as JSONObject,
     ) { item ->
         val bucket = item.getJSONObject("bucket")
-        SharedBucket(bucket.getString("_id"), bucket.getString("name"), item.getString("role"))
+        SharedBucket(bucket.getString("_id"), bucket.getString("name"), item.getString("role"), item.optString("peer").takeIf { it.isNotBlank() })
     }
 
     suspend fun open(password: String): DoorAnswer {

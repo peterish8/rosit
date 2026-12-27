@@ -1,5 +1,12 @@
 # Lessons
 
+## 2026-12-27
+
+- A writing menu tied to audio playback disappears when a saved letter lacks a recording or a transcript. Test typed, spoken and wordless memories separately.
+- A kept letter and a voice transcript can describe different facts after an edit. Test a one-character edit and confirm that restyling uses the exact saved words while the original remains available.
+- Running screen tests in parallel exhausted Windows commit space. Use one Gradle worker when memory is tight.
+
+
 ## 2026-12-27 — Typed originals and recent memories
 
 - Capture typed text at the first rewrite or save. Capturing it during the first edit can leave only a single letter. Test with multiple edits and reopen a saved rewrite before restoring the original.
