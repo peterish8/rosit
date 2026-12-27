@@ -202,6 +202,22 @@ class BucketScreensTest : Fingers() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
 class HomeWallTest : Fingers() {
+    @Test fun homeShowsTwentyRecentMemoriesInAQuietScrollableList() {
+        val start = LocalDate.now().minusDays(30)
+        repeat(26) { add("Recent $it", start.minusDays(it.toLong())) }
+        open(); wait { st.lately().size == 20 }; run(2.0)
+        assertEquals(20, st.lately().size)
+        assertTrue("The recent list extends below its viewport", st.scroll("home").maxValue > 0)
+        rule.runOnUiThread { st.scroll("home").dispatchRawDelta(9999f) }; run(.5)
+        assertEquals(st.scroll("home").maxValue, st.scroll("home").value)
+        shot("home-twenty-scrolled")
+        val draft = MemoryDraft(title = "Untitled", story = "A draft")
+        runBlocking { repo.saveDraft(draft) }
+        wait { st.a.library.drafts.size == 1 }
+        rule.runOnUiThread { st.scroll("home").dispatchRawDelta(-9999f) }; run(.5)
+        tapReady("Drafts, 1")
+        assertEquals("drafts", st.a.route)
+    }
     @Test fun pullingHomeDown() {
         open(); shot("wall-home"); swipe(195f, 250f, 195f, 290f); run(1.5); assertEquals("A little goes back", "home", st.a.route); assertEquals(0f, st.m["hd"], .01f)
         swipe(195f, 250f, 195f, 480f, up = false); shot("wall-pull"); lift(); assertEquals("all", st.a.route); run(.12); shot("wall-go1"); run(.2); shot("wall-go2"); run(3.0); shot("wall-00")

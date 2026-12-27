@@ -369,6 +369,23 @@ class MakingScreensTest : Screens() {
         rule.runOnUiThread { st.c.edit(letter = "We only went for tea.") }; run(1.0); assertTrue("Nothing was said, so there is nothing to tell another way", rule.onAllNodes(hasText("My words")).fetchSemanticsNodes().isEmpty())
         tap("Keep it"); wait { st.a.library.memories.any { it.letter == "We only went for tea." } }
     }
+    @Test fun typedWordsCanCycleAndReturnToTheOriginal() {
+        open(still = true); tap("New memory"); tap("Write"); wait { st.s == "read" }
+        val original = "We walked past the old cinema and found a little tea shop."
+        rule.runOnUiThread { st.c.edit(letter = original) }
+        wait { st.c.state.draft.sourceText == original && !st.tale.busy }
+        tapReady("Change writing style"); tapReady("Facts"); wait { !st.tale.busy }
+        assertTrue(st.c.state.draft.story != original)
+        tapReady("Original"); assertEquals(original, st.c.state.draft.story)
+        tapReady("Keep it"); wait { st.a.library.memories.any { it.letter == original } }
+        val memory = st.a.library.memories.first { it.letter == original }
+        assertEquals(original, memory.record.sourceText)
+        go("memory/${memory.id}"); wait { st.s == "letter" }
+        tapReady("Tell it another way"); tapReady("Facts"); wait { !st.tale.busy }
+        tapReady("Original"); assertEquals(original, st.tale.preview)
+        tapReady("Keep it this way"); wait { st.mem(memory.id)?.letter == original }
+        assertEquals(original, st.mem(memory.id)?.record.sourceText)
+    }
     /** Three dots beside the voice of a kept memory. It only shows the other way until it is kept, and it can come back. */
     @Test fun tellingAKeptMemoryAgain() {
         open(); val mine = "I wrote this one myself."

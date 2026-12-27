@@ -19,9 +19,10 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | File in `v2/` | Holds |
 |---|---|
 | `Motion.kt` | The springs. Every moving number has a place, a speed and a goal. Reduced motion makes values arrive at once. `trip` is the clock of what travels and runs at `pace` (2 with "Faster screens"); `t` is real seconds for the sea, the sky and the reel |
-| `Stage.kt` | Where everything belongs on each screen, letter gestures, and the photo reel |
+| `Stage.kt` | Where everything belongs on each screen, letter gestures, and the ordered photo/video reel |
 | `World.kt`, `Skies.kt`, `SeaFilm.kt` | Sky, sun, moon, clouds and sea, following the phone's clock |
 | `Layers.kt` | Photos, sheets, the navigation pill and the one white button |
+| `Player.kt` | Video playback in place in mixed photo reels, and the full clip viewer |
 | `Kit.kt`, `Icons.kt` | Text, taps, `Kid` (a piece that enters and leaves) and icons |
 | `Looking.kt` | Home, Look back, buckets, months, and the letter with its photo view |
 | `Making.kt` | Picking photos, camera, talking, reading and keeping |
@@ -46,7 +47,7 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 - `CreateModel` keeps up to 30 undo steps for text edits. Undo and redo use the same autosave path as typing. Leaving the draft clears both stacks.
 - `Rooms.MemoryFilters` narrows word and meaning results. `FindSettings.kt` lists public destinations and routes queries back through the existing settings controls.
 - `AppModel` computes the eligible Home rotation alongside the first suggestion. `Stage` only cycles through the eligible set.
-- Video: capture uses the image-and-video picker (`Flow.openGallery`), `Flow.openVideos` adds clips on their own, the letter's Edit menu has Add videos, and search can filter to Videos. `Player.kt` shows one clip over the current screen. `Projector` wraps one `MediaPlayer`, starts paused, holds audio focus only while playing, stops when headphones are pulled or the app leaves the front, and releases the decoder with the picture. It comes and goes on the spring `cl`, over the note bar, so taking a clip out closes it: Undo is on the screen underneath.
+- Video: capture uses the image-and-video picker (`Flow.openGallery`), `Flow.openVideos` adds clips on their own, the letter's Edit menu has Add videos, and search can filter to Videos. `MemoryRecord.assets` order supplies one photo/video sequence for the letter reel; a selected video plays in its photo position after a tap, with controls shown on interaction, and swiping up opens the existing zoomable photo view. `Player.kt` also keeps the full clip viewer for direct viewing and removal. `Projector` wraps one `MediaPlayer`, starts paused, holds audio focus only while playing, stops when headphones are pulled or the app leaves the front, and releases the decoder with the picture. It comes and goes on the spring `cl`, over the note bar, so taking a clip out closes it: Undo is on the screen underneath.
 - `LetterPanel` offers existing photo order, voice controls and text export. `MemoryRepository.orderPhotos` validates the old and proposed asset IDs inside one transaction. `Tape` keeps session positions for up to 32 files.
 - `EncryptedBackup.preview` and restore share the archive reader. Preview exits before any preference, database or library write and clears extracted temporary files.
 
@@ -67,7 +68,7 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 ## Storage
 
-- Room, version 10: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book.
+- Room, version 11: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book. Version 11 adds nullable `sourceText` to memories and drafts so typed words survive letter restyling.
 - Photos, voice and video are private files (`data/PrivateMediaStore.kt`). A picked video is copied once in pieces, up to 100 MiB, and kept only if it holds a video track this phone can read. It is never transcoded or trimmed. Stills of clips (`posters/`) are made from the clip when missing and are never backed up or shared.
 - Video uses the existing asset tables, so there is no migration. One encrypted backup may now restore up to 8 GiB.
 - Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.

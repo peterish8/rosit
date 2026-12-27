@@ -2,6 +2,12 @@
 
 ## 2026-12-26
 
+### Typed words stay original through restyling
+
+- Typed-only memories keep the source words separately from the selected letter style. Diary, Text and Facts can be previewed and changed back to the original without replacing it. The source stays on the phone and is not added to shared-memory payloads.
+- Home shows the latest 20 memories in a vertical list; scrolling does not show a separate scrollbar or slider.
+- Mixed-media reels follow each memory's saved asset order. Videos stay paused until tapped; controls appear on interaction, and the existing upward photo gesture opens the zoomable full-screen view.
+
 ### Everyday capture and review
 
 - The picker offers Talk and Write while no photo is selected. It uses the same two moving controls as the page after Done. Choosing a photo keeps that page, with a separate option to keep only the photos.

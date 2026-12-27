@@ -51,6 +51,23 @@ class VideoScreensTest : Screens() {
         assertTrue(rule.onAllNodes(hasContentDescription("Close video")).fetchSemanticsNodes().isEmpty())
     }
 
+    @Test fun aMixedMemoryKeepsItsPhotoAndVideoOrderInTheReel() {
+        open(still = true)
+        val id = keep("Between two photos", true)
+        a.addPhotos(id, listOf(Uri.fromFile(photos["sea"]!!)))
+        wait { st.mem(id)?.photos?.size == 2 }
+        val memory = st.mem(id)!!
+        assertEquals(
+            listOf(MemorySlide.Photo::class, MemorySlide.Video::class, MemorySlide.Photo::class),
+            memory.reelItems.map { it::class },
+        )
+
+        go("memory/$id"); wait { st.s == "letter" }; run(1.0)
+        st.turn(1); run(.5)
+        assertTrue(st.open?.reelItems?.getOrNull(st.frame) is MemorySlide.Video)
+        assertTrue(rule.onAllNodes(hasContentDescription("Play video, 0:00")).fetchSemanticsNodes().isNotEmpty())
+    }
+
     @Test fun aClipCanBeTakenOutAndPutBack() {
         open(still = true)
         val id = keep("By the water", true)

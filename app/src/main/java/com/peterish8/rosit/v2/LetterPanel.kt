@@ -97,7 +97,7 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
             Item("Words and P.S.", Icon.Pen) { st.menu = false; a.go("edit/${mem?.id}") },
             Item("Add photos", Icon.Plus) { st.menu = false; mem?.let { f.openMore(it.id) } },
             Item("Add videos", Icon.Play) { st.menu = false; mem?.let { f.openVideos(it.id) } },
-            if (st.reel) Item("Photo order", Icon.Photo, true) { open(ORDER) } else null,
+            if ((mem?.photos?.size ?: 0) > 1) Item("Photo order", Icon.Photo, true) { open(ORDER) } else null,
             Item("Change the day", Icon.Calendar) { open(DATE) },
             Item(if (mem?.id in a.library.excluded) "Suggest again" else "Skip in rotation", Icon.Home) {
                 st.menu = false
@@ -117,13 +117,28 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
                         Box(Modifier.at(24f, 62f).size(310.dp, (tall - 86).dp).verticalScroll(rememberScrollState())) { T(if (panel == PS) ps else said, 18f, 27f, weight = 500, most = 1.4f) }
                     } }
                 ORDER -> {
-                    val index = st.frame
+                    val index = st.photoIndex(st.reelIndex).coerceIn(0, max(0, (mem?.photos?.size ?: 1) - 1))
                     val end = (mem?.photos?.size ?: 1) - 1
                     fun move(to: Int) {
                         st.menu = false
                         st.touch()
-                        mem?.let { a.movePhoto(it, index, to) }
-                        st.frame = to.coerceIn(0, end.coerceAtLeast(0))
+                        mem?.let { memory ->
+                            val photos = memory.record.assets.filter { it.mimeType.startsWith("image/") }.map { it.id }
+                            val ordered = photos.toMutableList().apply { add(to, removeAt(index)) }
+                            a.movePhoto(memory, index, to)
+                            val target = ordered.getOrNull(to)
+                            if (target != null) {
+                                var photoAt = 0
+                                val nextFrame = memory.record.assets.mapNotNull { asset ->
+                                    when {
+                                        asset.mimeType.startsWith("image/") -> ordered.getOrNull(photoAt++)
+                                        asset.mimeType.startsWith("video/") -> asset.id
+                                        else -> null
+                                    }
+                                }.indexOf(target)
+                                if (nextFrame >= 0) st.frame = nextFrame
+                            }
+                        }
                     }
                     Rows("Photo ${index + 1}", listOfNotNull(
                         if (index > 0) Item("Use as cover", Icon.Photo) { move(0) } else null,

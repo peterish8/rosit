@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +69,7 @@ import com.peterish8.rosit.features.sharing.SharedAccount
 import java.io.File
 import java.time.LocalTime
 import kotlin.math.exp
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -241,6 +245,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
 /* ---------- reading it back ---------- */
 @Composable fun ReadPage(f: Flow) {
     val st = f.st; val c = f.c; val on = { s: Stage -> s.s == "read" }; val s = held(st.s == "read" || st.s == "file", c.state); val context = LocalContext.current
+    val focus = LocalFocusManager.current
     val keys = WindowInsets.ime.getBottom(LocalDensity.current) / st.density; val low = if (keys > 0) max(110f, st.h + st.foot - keys - 356 - 10) else 210f + min(0f, st.dy).coerceAtLeast(-60f)
     Kid(st, "r-close", 0, on = on) { Round(Icon.Close, "Leave it in Drafts", 326f) { f.close() } }
     Kid(st, "r-history", 0, Modifier.at(24f, 50f), on = on) {
@@ -277,15 +282,33 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     if (!f.quick) Kid(st, "r-title", 4, Modifier.at(36f, 304f).width(318.dp), on = on) { Write(s.draft.title.orEmpty(), { c.edit(title = it.replace("\n", " ").take(120)) }, "Give it a name", Modifier.fillMaxWidth(), fits(s.draft.title), 42f, 600, single = true, track = -.02f, options = sentence) }
     val top = if (f.quick) 304f else 356f
     val waiting = s.voice != null && s.said.isBlank() && s.draft.story.isNullOrBlank() && f.mute && !f.quick
-    val ways = !f.quick && s.said.isNotBlank() && !s.draft.story.isNullOrBlank() && keys == 0f; val tale = st.tale
+    val typedOnly = s.said.isBlank()
+    val ways = !f.quick && (s.said.isNotBlank() || !s.draft.sourceText.isNullOrBlank()) && !s.draft.story.isNullOrBlank() && keys == 0f; val tale = st.tale
     val writing = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(st.s) { if (st.s == "read" && f.typing) { f.typing = false; kotlinx.coroutines.delay((450 / st.m.pace).toLong()); runCatching { writing.requestFocus() } } }
-    LaunchedEffect(st.s, s.said, s.draft.story == null) { if (st.s == "read") f.retold() }
-    Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top - if (ways) 58f else 0f), on = on) {
+    LaunchedEffect(st.s, s.said, s.draft.story == null, s.draft.sourceText) { if (st.s == "read") f.retold() }
+    Kid(st, "r-words", 5, Modifier.at(36f, top).box(318f, low + 356 - top - if (ways) 58f else 0f).pointerInput(tale.open, tale.style, keys, typedOnly) {
+        if (!tale.open || keys > 0f || !typedOnly) return@pointerInput
+        var distance = 0f
+        detectHorizontalDragGestures(onDragEnd = {
+            if (abs(distance) > 48f) {
+                val choices = listOf(MINE, 0, 1, 2)
+                val current = choices.indexOf(tale.style).coerceAtLeast(0)
+                f.tell(choices[(current + if (distance < 0) 1 else -1).mod(choices.size)])
+            }
+        }, onHorizontalDrag = { change, delta -> change.consume(); distance += delta })
+    }, on = on) {
         Write(s.draft.story.orEmpty(), { c.edit(letter = it) }, if (f.quick) "Say a few words about it" else "Dear Diary,", Modifier.fillMaxSize().focusRequester(writing).graphicsLayer { alpha = if (tale.moving) 0f else 1f }, options = sentence, enabled = !tale.moving)
         RetellOver(st, s.draft.story.orEmpty(), 318, 20f, 30f)
     }
-    Kid(st, "r-ways", 6, Modifier.at(36f, low + 356 - 50).width(318.dp), on = { on(it) && ways }) { Styles(tale) { f.tell(it) } }
+    Kid(st, "r-ways", 6, Modifier.at(36f, low + 356 - 50).width(318.dp), on = { on(it) && ways }) {
+        if (typedOnly) Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tap(if (tale.open) "Close writing styles" else "Change writing style", {
+                if (tale.open) tale.open = false else { focus.clearFocus(); tale.open = true }
+            }, Modifier.size(48.dp)) { Glyph(if (tale.open) Icon.Close else Icon.More, 24f) }
+            if (tale.open) Styles(tale, Modifier.weight(1f), originalLabel = "Original", includeExact = false) { f.tell(it) }
+        } else Styles(tale) { f.tell(it) }
+    }
     Kid(st, "r-voice", 5, Modifier.at(36f, 408f).width(318.dp), on = { on(it) && waiting && keys == 0f }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val file = remember(s.voice) { s.voice?.let(c::file) }; val signed = remember(st.s) { SharedAccount(context).currentUser != null }

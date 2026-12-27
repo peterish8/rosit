@@ -49,11 +49,20 @@ import java.util.Locale
 data class Mem(
     val id: String, val title: String, val letter: String, val at: ZonedDateTime, val photos: List<File>, val voice: File?,
     val buckets: List<BucketEntity>, val tint: Int, val record: MemoryRecord, val ps: String = "",
-    val videos: List<Clip> = emptyList(), val guest: Guest? = null,
+    val videos: List<Clip> = emptyList(), val guest: Guest? = null, val slides: List<MemorySlide> = emptyList(),
 ) {
     val day: LocalDate get() = at.toLocalDate()
+    val reelItems: List<MemorySlide> get() = slides.ifEmpty {
+        photos.mapIndexed { index, file -> MemorySlide.Photo("photo-$index", file) } +
+            videos.map { MemorySlide.Video(it) }
+    }
     /** What a memory is shown by: its photos, or one still of a clip when there are none. Never what is shared. */
     val face: List<File> get() = photos.ifEmpty { listOfNotNull(videos.firstNotNullOfOrNull { it.still }) }
+}
+
+sealed interface MemorySlide {
+    data class Photo(val id: String, val file: File) : MemorySlide
+    data class Video(val clip: Clip) : MemorySlide
 }
 
 /** What a shared copy has instead of a place in the library: its own line under the words, every recording, what was said, and what may be done with it. */
@@ -161,13 +170,20 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         fun ui(m: MemoryRecord): Mem {
             val at = Instant.ofEpochMilli(m.eventDate).atZone(zone)
             val photos = m.assets.filter { it.mimeType.startsWith("image/") }
+            val videos = m.assets.filter { it.mimeType.startsWith("video/") }.mapNotNull { a ->
+                files[a.id]?.let { file -> Clip(a.id, file, poster(media.posters, a.sha256, file), clipLength(a.sha256, file)) }
+            }
+            val videoById = videos.associateBy { it.id }
+            val slides = m.assets.mapNotNull { asset -> when {
+                asset.mimeType.startsWith("image/") -> files[asset.id]?.let { MemorySlide.Photo(asset.id, it) }
+                asset.mimeType.startsWith("video/") -> videoById[asset.id]?.let { MemorySlide.Video(it) }
+                else -> null
+            } }
             val (letter, ps) = splitPs(letterOf(m))
             return Mem(m.id, titleOf(m.title, letter, at), letter, at,
                 photos.mapNotNull { files[it.id] }, m.assets.firstOrNull { it.mimeType.startsWith("audio/") }?.let { files[it.id] },
                 m.buckets.mapNotNull(byId::get), photos.firstNotNullOfOrNull { tints[it.id] } ?: DEFAULT_TINT, m, ps,
-                m.assets.filter { it.mimeType.startsWith("video/") }.mapNotNull { a ->
-                    files[a.id]?.let { file -> Clip(a.id, file, poster(media.posters, a.sha256, file), clipLength(a.sha256, file)) }
-                })
+                videos, slides = slides)
         }
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
@@ -230,6 +246,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         val r = m.record
         // The old note and story become one letter; what was actually said stays as it was.
         repo.editMemory(MemoryDraft(id = r.id, title = title.trim().ifEmpty { null }, body = null, story = withPs(letter, ps).ifEmpty { null }, transcript = r.transcript, eventDate = r.eventDate,
+            sourceText = r.sourceText,
             favorite = r.favorite, personIds = r.people.map { it.id }.toSet(), tagIds = r.tags.map { it.id }.toSet()))
         done()
         say("Saved")
@@ -238,6 +255,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun retell(m: Mem, letter: String, done: () -> Unit) = change("It was not changed. The letter is as it was.") {
         val r = m.record
         suspend fun put(body: String?, story: String?) = repo.editMemory(MemoryDraft(id = r.id, title = r.title, body = body, story = story, transcript = r.transcript, eventDate = r.eventDate,
+            sourceText = r.sourceText,
             favorite = r.favorite, personIds = r.people.map { it.id }.toSet(), tagIds = r.tags.map { it.id }.toSet()))
         put(null, withPs(letter, m.ps)); done()
         say("Kept this way", "Undo") { change("It was not changed back.") { put(r.body, r.story); say("Back as it was") } }

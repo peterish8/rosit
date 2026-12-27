@@ -295,7 +295,15 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     private fun applyWords(next: Words) {
         canUndo = before.isNotEmpty()
         canRedo = after.isNotEmpty()
-        set { it.copy(draft = it.draft.copy(title = next.title, story = next.story)) }
+        set { current ->
+            val source = current.draft.sourceText
+                ?: if (current.said.isBlank()) current.draft.story ?: next.story else null
+            current.copy(draft = current.draft.copy(title = next.title, story = next.story, sourceText = source))
+        }
+    }
+    fun preserveTypedSource(text: String) {
+        if (state.said.isNotBlank() || state.draft.sourceText != null || text.isBlank()) return
+        set { it.copy(draft = it.draft.copy(sourceText = text)) }
     }
     fun undoWords() {
         if (before.isEmpty() || state.saving || state.kept) return

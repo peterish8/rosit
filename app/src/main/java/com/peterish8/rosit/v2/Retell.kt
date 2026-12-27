@@ -65,11 +65,12 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
     var preview by mutableStateOf<String?>(null)
     val mine get() = MINE in told || showing == MINE
 
-    fun begin(key: String, said: String, now: String, known: Int = MINE) {
+    fun begin(key: String, said: String, now: String, known: Int = MINE, preserveOriginal: Boolean = false) {
         if (this.key == key) return
         clear(); this.key = key
-        showing = if (known != MINE) known else if (now.trim() == said.trim()) EXACT else if (now.startsWith("Dear Diary", true)) 0 else MINE
+        showing = if (known != MINE) known else if (preserveOriginal) MINE else if (now.trim() == said.trim()) EXACT else if (now.startsWith("Dear Diary", true)) 0 else MINE
         style = showing
+        if (preserveOriginal) told[MINE] = said
     }
     fun clear() { job?.cancel(); key = ""; told.clear(); showing = MINE; style = MINE; busy = false; moving = false; before = ""; turned = -1.0; open = false; preview = null }
 
@@ -137,19 +138,33 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
 }
 
 /** The ways to tell it, in one row. */
-@Composable fun Styles(r: Retell, modifier: Modifier = Modifier, pick: (Int) -> Unit) = Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-    NAMES.forEachIndexed { i, name -> Chip(name, r.style == i, ink = NIGHT_INK, side = 12.dp) { pick(i) } }
-    if (r.mine && !r.open) Chip("As it was", r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
+@Composable fun Styles(
+    r: Retell,
+    modifier: Modifier = Modifier,
+    originalLabel: String = "As it was",
+    includeExact: Boolean = true,
+    pick: (Int) -> Unit,
+) = Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+    NAMES.forEachIndexed { i, name -> if (includeExact || i != EXACT) Chip(name, r.style == i, ink = NIGHT_INK, side = 12.dp) { pick(i) } }
+    if (r.mine) Chip(originalLabel, r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
 }
 
 /** Beside the voice: three dots. The voice slides away to the left and the ways to tell it come in from the right. */
 @Composable fun TellBar(st: Stage, can: Boolean, tape: Tape, begin: () -> Unit, pick: (Int) -> Unit) {
     val m = st.m; val r = st.tale
-    if (!can || !m.seen { m["po"] > .01f || m.spring("po").goal > 0f }) return
-    val on = st.s == "letter" && !st.view && m.seen { m.spring("po").goal > 0f }
-    fun Modifier.beside(x: Float) = graphicsLayer { m.tick; translationX = x * density; translationY = (m["pl"] + 6 + 170 * m["vw"]) * density; alpha = m["po"].coerceIn(0f, 1f) }
+    val withVoice = st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() } == true
+    if (!can || withVoice && !m.seen { m["po"] > .01f || m.spring("po").goal > 0f }) return
+    val on = st.s == "letter" && !st.view && (!withVoice || m.seen { m.spring("po").goal > 0f })
+    fun Modifier.beside(x: Float) = graphicsLayer {
+        m.tick
+        translationX = x * density
+        translationY = (if (withVoice) m["pl"] + 6 + 170 * m["vw"] else st.h - 190f) * density
+        alpha = if (withVoice) m["po"].coerceIn(0f, 1f) else 1f
+    }
     if (r.open || m.seen { m["tl"] > .01f }) androidx.compose.runtime.CompositionLocalProvider(LocalLive provides (on && r.open)) {
-        Box(Modifier.beside(24f).width(296.dp)) { Styles(r, Modifier.graphicsLayer { m.tick; val u = m["tl"]; translationX = (1 - u) * 110 * density; alpha = ((u - .25f) / .75f).coerceIn(0f, 1f) }, pick) }
+        Box(Modifier.beside(24f).width(296.dp)) { Styles(r, Modifier.graphicsLayer { m.tick; val u = m["tl"]; translationX = (1 - u) * 110 * density; alpha = ((u - .25f) / .75f).coerceIn(0f, 1f) },
+            originalLabel = if (st.open?.record?.sourceText != null) "Original" else "As it was",
+            includeExact = st.open?.record?.sourceText == null, pick = pick) }
     }
     Tap(if (r.open) "Close, and leave it as it was" else "Tell it another way", { if (r.open) r.close() else { tape.pause(); begin(); r.open = true } }, Modifier.beside(326f).size(48.dp), enabled = on) {
         Glyph(Icon.More, 24f, modifier = Modifier.graphicsLayer { m.tick; val u = m["tl"].coerceIn(0f, 1f); alpha = 1 - u; rotationZ = 90 * u })

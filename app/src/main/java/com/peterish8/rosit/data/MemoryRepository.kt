@@ -23,7 +23,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         val receipt = db.withTransaction {
             val existingMemory = dao.memoryEntity(draft.id)
             require(existingMemory == null) { "This memory ID is already in use" }
-            dao.insertMemory(MemoryEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, story = draft.story, transcript = draft.transcript, eventDate = draft.eventDate, createdAt = now, updatedAt = now, favorite = draft.favorite))
+            dao.insertMemory(MemoryEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, story = draft.story, transcript = draft.transcript, eventDate = draft.eventDate, createdAt = now, updatedAt = now, favorite = draft.favorite, sourceText = draft.sourceText))
             promoted.forEachIndexed { index, (item, file) ->
                 dao.insertAsset(AssetEntity(newId(), item.sha256, item.mimeType, item.byteCount, files.relativePath(file), now))
                 val asset = dao.assetByHash(item.sha256) ?: error("Asset metadata insert failed")
@@ -44,8 +44,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     suspend fun saveDraft(draft: MemoryDraft) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         db.withTransaction {
-            dao.insertDraft(DraftEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, eventDate = draft.eventDate, favorite = draft.favorite, updatedAt = now, story = draft.story, transcript = draft.transcript))
-            dao.updateDraft(draft.id, draft.clientSaveId, draft.title, draft.body, draft.story, draft.transcript, draft.personIds.sorted().joinToString(","), draft.tagIds.sorted().joinToString(","), draft.bucketIds.sorted().joinToString(","), draft.eventDate, draft.favorite, now)
+            dao.insertDraft(DraftEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, eventDate = draft.eventDate, favorite = draft.favorite, updatedAt = now, story = draft.story, transcript = draft.transcript, sourceText = draft.sourceText))
+            dao.updateDraft(draft.id, draft.clientSaveId, draft.title, draft.body, draft.story, draft.transcript, draft.personIds.sorted().joinToString(","), draft.tagIds.sorted().joinToString(","), draft.sourceText, draft.eventDate, draft.favorite, now)
             dao.clearDraftAssets(draft.id)
             draft.media.forEachIndexed { index, media -> dao.insertDraftAsset(DraftAssetEntity(draft.id, media.stagingId, media.mimeType, media.byteCount, media.sha256, index)) }
         }
@@ -54,7 +54,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         dao.drafts().map { entity ->
             val staged = dao.draftAssets(entity.id).map { StagedMedia(it.stagingId, it.mimeType, it.byteCount, it.sha256) }
             fun ids(csv: String) = csv.split(',').filter(String::isNotBlank).toSet()
-            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged))
+            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged, entity.sourceText))
         }
     }
     suspend fun deleteDraft(id: String) = withContext(Dispatchers.IO) { dao.deleteDraft(id) }
@@ -183,7 +183,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     }
     suspend fun editMemory(draft: MemoryDraft) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            check(dao.editMemory(draft.id, draft.title, draft.body, draft.story, draft.transcript, draft.eventDate, draft.favorite, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" }
+            check(dao.editMemory(draft.id, draft.title, draft.body, draft.story, draft.transcript, draft.sourceText, draft.eventDate, draft.favorite, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" }
             val existingPeople = dao.personLinks(draft.id).map { it.personId }.toSet()
             val existingTags = dao.tagLinks(draft.id).map { it.tagId }.toSet()
             (existingPeople - draft.personIds).forEach { db.openHelper.writableDatabase.execSQL("DELETE FROM memory_people WHERE memoryId=? AND personId=?", arrayOf(draft.id, it)) }
@@ -194,5 +194,5 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     }
     suspend fun createPerson(name: String): PersonEntity = withContext(Dispatchers.IO) { val n = name.trim(); require(n.isNotEmpty()); dao.insertPerson(PersonEntity(name = n)); dao.people().first { it.name.equals(n, true) } }
 
-    private suspend fun MemoryWithAssets.toRecord(dao: MemoryDao): MemoryRecord = MemoryRecord(memory.id, memory.title, memory.body, memory.eventDate, memory.createdAt, memory.updatedAt, memory.favorite, memory.trashedAt, dao.orderedAssets(memory.id).map { AssetRecord(it.id, it.mimeType, it.byteCount, it.sha256) }, dao.bucketLinks(memory.id).map { it.bucketId }, dao.peopleFor(memory.id), dao.tagsFor(memory.id), memory.story, memory.transcript)
+    private suspend fun MemoryWithAssets.toRecord(dao: MemoryDao): MemoryRecord = MemoryRecord(memory.id, memory.title, memory.body, memory.eventDate, memory.createdAt, memory.updatedAt, memory.favorite, memory.trashedAt, dao.orderedAssets(memory.id).map { AssetRecord(it.id, it.mimeType, it.byteCount, it.sha256) }, dao.bucketLinks(memory.id).map { it.bucketId }, dao.peopleFor(memory.id), dao.tagsFor(memory.id), memory.story, memory.transcript, memory.sourceText)
 }
