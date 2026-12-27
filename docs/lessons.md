@@ -1,5 +1,11 @@
 # Lessons
 
+## 2026-12-27 — Typed originals and recent memories
+
+- Capture typed text at the first rewrite or save. Capturing it during the first edit can leave only a single letter. Test with multiple edits and reopen a saved rewrite before restoring the original.
+- Test both directions of a nested list with finger swipes. Direct scroll changes missed Home taking the return gesture.
+- Temporary photos must be removable as soon as their viewer closes. Scope image and orientation reads with use and check cleanup on Windows.
+
 ## 2026-12-27: what a chat opens
 
 - A second viewer drawn for the chat never kept up with the real one. *Rule:* a thing the app already shows somewhere is opened there, as a guest if it is not the owner's, and not drawn again.

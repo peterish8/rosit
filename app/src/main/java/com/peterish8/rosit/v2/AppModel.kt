@@ -410,9 +410,10 @@ fun metaText(m: Mem): String {
 
 internal fun tintOf(file: File): Int {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
+    file.inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0) return DEFAULT_TINT
-    val small = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 48) }) ?: return DEFAULT_TINT
+    val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, minOf(bounds.outWidth, bounds.outHeight) / 48) }
+    val small = file.inputStream().use { BitmapFactory.decodeStream(it, null, options) } ?: return DEFAULT_TINT
     // The strongest colour in the photo rather than its average, which is nearly always mud.
     val dots = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
     val hsv = FloatArray(3); var x = 0.0; var y = 0.0; var weight = 0.0; var rich = 0.0
