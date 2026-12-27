@@ -389,8 +389,8 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
                 autosave?.cancel()
                 if (!store()) { state = state.copy(saving = false); return@launch }
                 val into = state.bucket ?: state.newBucket?.let { name -> repo.buckets().find { it.name.equals(name.trim(),true) } ?: repo.createBucket(name) }
-                if (state.said.isBlank()) preserveTypedSource(state.draft.story.orEmpty())
-                val receipt = repo.save(state.draft.copy(transcript = state.said.ifBlank { null }, bucketIds = setOfNotNull(into?.id)))
+                val original = state.draft.sourceText ?: state.draft.story?.takeIf { state.said.isBlank() && it.isNotBlank() }
+                val receipt = repo.save(state.draft.copy(sourceText = original, transcript = state.said.ifBlank { null }, bucketIds = setOfNotNull(into?.id)))
                 state = state.copy(kept = true, saving = false)
                 runCatching { LetterJobs.forget(getApplication(), state.draft.id) }
                 handle.remove<String>("draft")

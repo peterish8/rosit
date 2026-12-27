@@ -207,6 +207,7 @@ internal fun Flow.clips(source: String?): List<Clip> =
         }
     }
 
+    m.tick
     val ff = picture.f.x
     val vw = m["vw"]
     val up = m["sc"]

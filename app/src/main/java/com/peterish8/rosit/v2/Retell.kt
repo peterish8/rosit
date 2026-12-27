@@ -144,7 +144,7 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
     typed: Boolean = false,
     pick: (Int) -> Unit,
 ) = Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-    NAMES.forEachIndexed { i, name -> Chip(if (typed && i == EXACT) "Original" else name, r.style == i, ink = NIGHT_INK, side = 12.dp) { pick(i) } }
+    NAMES.forEachIndexed { i, name -> Chip(if (typed && i == EXACT) "Original" else name, r.style == i, ink = NIGHT_INK, side = if (typed) 10.dp else 12.dp) { pick(i) } }
     if (r.mine) Chip("As it was", r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
 }
 
@@ -152,12 +152,13 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
 @Composable fun TellBar(st: Stage, can: Boolean, tape: Tape, begin: () -> Unit, pick: (Int) -> Unit) {
     val m = st.m; val r = st.tale
     val withVoice = st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() } == true
+    if (!withVoice && (st.s != "letter" || st.view)) return
     if (!can || withVoice && !m.seen { m["po"] > .01f || m.spring("po").goal > 0f }) return
     val on = st.s == "letter" && !st.view && (!withVoice || m.seen { m.spring("po").goal > 0f })
     fun Modifier.beside(x: Float) = graphicsLayer {
         m.tick
         translationX = x * density
-        translationY = (if (withVoice) m["pl"] + 6 + 170 * m["vw"] else st.h - 190f) * density
+        translationY = (if (withVoice) m["pl"] + 6 + 170 * m["vw"] else st.h - 246f) * density
         alpha = if (withVoice) m["po"].coerceIn(0f, 1f) else 1f
     }
     if (r.open || m.seen { m["tl"] > .01f }) androidx.compose.runtime.CompositionLocalProvider(LocalLive provides (on && r.open)) {

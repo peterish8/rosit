@@ -479,6 +479,9 @@ internal val GLASS = Color(30, 20, 40, 87)
         }
     }
 
+    InlineVideoLayer(f, tape)
+    PlayerBar(st, tape)
+    TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() || it.record.sourceText != null } == true, tape, f::tellAgain, f::tell)
     if (st.menu && st.s == "letter") Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { st.menu = false } })
     Kid(st, "l-back", 0, on = on) { Tap("Back", { f.back() }, Modifier.at(16f, 50f).box(48f, 48f).frost(st, { 16f }, { 50f }, { 24f }, GLASS)) { Glyph(Icon.Back) } }
     // Clips are found by name at the top, and by a large button on the picture when the memory is only video.

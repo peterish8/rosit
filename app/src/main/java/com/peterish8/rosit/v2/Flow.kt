@@ -266,8 +266,16 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     }
     /** Tells it another way: on the page being made it is typed in, on a kept memory it is only shown until it is kept. */
     fun tell(style: Int) {
-        if (st.s == "read") { val id = c.state.draft.id; c.preserveTypedSource(c.state.draft.story.orEmpty()); retold(); if (c.state.said.isBlank()) st.tale.open = true; val source = c.state.draft.sourceText ?: c.state.said; st.tale.tell(style, source, c.state.draft.story.orEmpty(), scope, restyler(), ::untold) { if (c.state.draft.id == id && !c.state.saving && !c.state.kept) c.edit(letter = it) } }
-        else st.open?.let { e -> tellAgain(); val said = e.record.sourceText ?: e.record.transcript.orEmpty().ifBlank { e.letter }; st.tale.tell(style, said, st.tale.preview ?: e.letter, scope, restyler(), ::untold) { st.tale.preview = it } }
+        if (st.s == "read") {
+            val draft = c.state.draft
+            c.preserveTypedSource(draft.story.orEmpty())
+            retold()
+            if (c.state.said.isBlank()) st.tale.open = true
+            val source = c.state.draft.sourceText ?: c.state.said
+            st.tale.tell(style, source, draft.story.orEmpty(), scope, restyler(), ::untold) {
+                if (c.state.draft.id == draft.id && !c.state.saving && !c.state.kept) c.edit(letter = it)
+            }
+        } else st.open?.let { e -> tellAgain(); val said = e.record.sourceText ?: e.record.transcript.orEmpty().ifBlank { e.letter }; st.tale.tell(style, said, st.tale.preview ?: e.letter, scope, restyler(), ::untold) { st.tale.preview = it } }
     }
     fun tellAgain() { st.open?.let { m -> val source = m.record.sourceText ?: m.record.transcript.orEmpty().ifBlank { m.letter }; st.tale.begin("m:${m.id} ${source.hashCode()} ${m.letter.hashCode()}", source, m.letter, preserveOriginal = m.record.sourceText != null) } }
     fun keepTold() { val e = st.open ?: return; val text = st.tale.preview ?: return; a.retell(e, text) { st.tale.open = false } }

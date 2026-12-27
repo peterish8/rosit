@@ -183,9 +183,7 @@ import kotlin.math.min
             World(st); Listening(st)
             Box(Modifier.align(Alignment.TopCenter).width(390.dp).fillMaxSize().letterDrag(st).homeDrag(st).then(if (st.ask != null) Modifier.clearAndSetSemantics { } else Modifier)) {
                 SheetLayer(st); DayRing(st)
-                PlayerBar(st, tape); TellBar(st, st.open?.let { it.voice != null && !it.record.transcript.isNullOrBlank() || it.record.sourceText != null } == true, tape, f::tellAgain, f::tell)
                 PhotoLayer(st)
-                InlineVideoLayer(f, tape)
                 val e = held(st.s == "letter" || st.s == "share", st.open)
                 NameLayer(st, e?.letter.orEmpty(), e?.at?.format(day("EEEE d MMMM")).orEmpty())
                 if (!quick) {
