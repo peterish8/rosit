@@ -386,6 +386,8 @@ class MakingScreensTest : Screens() {
         tapReady("Tell it another way")
         run(.5); shot("saved-styles")
         tapReady("Original"); assertEquals(original, st.tale.preview)
+        tapReady("Saved"); assertEquals(rewritten, st.tale.preview)
+        tapReady("Original"); assertEquals(original, st.tale.preview)
         tapReady("Keep it this way"); wait { st.mem(memory.id)?.letter == original }
         assertEquals(original, st.mem(memory.id)?.record?.sourceText)
     }

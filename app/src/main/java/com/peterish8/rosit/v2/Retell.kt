@@ -63,7 +63,7 @@ private val NAMES = listOf("Diary", "Text", "Facts", "My words")
     /** A kept memory: the row beside the voice is open, and what it would look like. */
     var open by mutableStateOf(false)
     var preview by mutableStateOf<String?>(null)
-    val mine get() = MINE in told || showing == MINE
+    val mine get() = key.isNotEmpty() && (MINE in told || showing == MINE)
 
     fun begin(key: String, said: String, now: String, known: Int = MINE, preserveOriginal: Boolean = false) {
         if (this.key == key) return
@@ -145,7 +145,7 @@ internal fun DrawScope.retelling(r: Retell, m: Motion, old: TextLayoutResult, ne
     pick: (Int) -> Unit,
 ) = Row(modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
     NAMES.forEachIndexed { i, name -> Chip(if (typed && i == EXACT) "Original" else name, r.style == i, ink = NIGHT_INK, side = if (typed) 10.dp else 12.dp) { pick(i) } }
-    if (!typed && r.mine) Chip("As it was", r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
+    if (r.mine) Chip(if (typed) "Saved" else "As it was", r.style == MINE, ink = NIGHT_INK, side = 12.dp) { pick(MINE) }
 }
 
 /** Beside the voice: three dots. The voice slides away to the left and the ways to tell it come in from the right. */

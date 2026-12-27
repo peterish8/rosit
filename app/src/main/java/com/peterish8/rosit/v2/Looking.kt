@@ -231,7 +231,7 @@ private fun Modifier.glass(radius: Float = 24f) = background(FROST, RoundedCorne
     awaitEachGesture {
         val pass = PointerEventPass.Initial; val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
         if (!st.canPull) return@awaitEachGesture
-        if (st.s == "home" && down.position.y / density >= st.recentTop && st.offset("home") > 0f) return@awaitEachGesture
+        if (st.s == "home" && down.position.y / density in st.recentTop..(st.recentTop + st.recentHeight) && st.offset("home") > 0f) return@awaitEachGesture
         val screen = st.s; val velocity = VelocityTracker(); velocity.addPosition(down.uptimeMillis, down.position); var dragging = false; var lastY = down.position.y
         while (true) {
             val point = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: break
