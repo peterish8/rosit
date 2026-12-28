@@ -194,6 +194,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                             }
                         }
                         restoreContext.ensureActive()
+                        val backupMemoryIds = stored.columnValues("memories", "id")
                         db.withTransaction {
                             val sqlite = db.openHelper.writableDatabase
                             if (mode == RestoreMode.REPLACE_LIBRARY) deleteOrder.forEach { sqlite.execSQL("DELETE FROM $it") }
@@ -204,7 +205,9 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                                 val rows = stored.getJSONArray(table)
                                 for (i in 0 until rows.length()) {
                                     val row = rows.getJSONObject(i)
-                                    if (mode == RestoreMode.ADDITIVE) remapRow(table, row, idMap, stageIds)
+                                    if (mode == RestoreMode.ADDITIVE) remapRow(
+                                        table, row, idMap, stageIds, backupMemoryIds,
+                                    )
                                     val result = sqlite.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, row.toContentValues())
                                     if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
                                 }
@@ -424,7 +427,13 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         return ids
     }
 
-    private fun remapRow(table: String, row: JSONObject, ids: Map<String, String>, stageIds: Map<String, String>) {
+    private fun remapRow(
+        table: String,
+        row: JSONObject,
+        ids: Map<String, String>,
+        stageIds: Map<String, String>,
+        backupMemoryIds: Set<String>,
+    ) {
         fun remap(column: String) { if (!row.isNull(column)) row.put(column, ids[row.getString(column)] ?: row.getString(column)) }
         fun remapStagingId() {
             if (!row.isNull("stagingId")) {
@@ -454,6 +463,14 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             "memory_people" -> { remap("memoryId"); remap("personId") }
             "memory_tags" -> { remap("memoryId"); remap("tagId") }
             "drafts" -> {
+                // Additional-recording drafts point at memories. Additive restore may have assigned
+                // the imported memory a fresh id, so carry the relationship with it.
+                // A target omitted from the backup has no relationship to restore. Keeping its old
+                // identifier could silently point at an unrelated memory already on this phone.
+                if (!row.isNull("recordingTargetId")) {
+                    val oldTarget = row.getString("recordingTargetId")
+                    row.put("recordingTargetId", ids[oldTarget].takeIf { oldTarget in backupMemoryIds })
+                }
                 if (previousDraftId != row.getString("id")) row.put("clientSaveId",
                     java.util.UUID.nameUUIDFromBytes("rosit-backup:draft-save:${row.getString("id")}".toByteArray(Charsets.UTF_8)).toString())
                 listOf("bucketIdsCsv", "peopleIdsCsv", "tagIdsCsv").forEach { column ->

@@ -46,8 +46,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         val now = System.currentTimeMillis()
         db.withTransaction {
             draft.journal?.let { require(it.id == draft.id); db.stories().journal(it) }
-            dao.insertDraft(DraftEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, eventDate = draft.eventDate, favorite = draft.favorite, updatedAt = now, story = draft.story, transcript = draft.transcript, sourceText = draft.sourceText))
-            dao.updateDraft(draft.id, draft.clientSaveId, draft.title, draft.body, draft.story, draft.transcript, draft.personIds.sorted().joinToString(","), draft.tagIds.sorted().joinToString(","), draft.bucketIds.sorted().joinToString(","), draft.sourceText, draft.eventDate, draft.favorite, now)
+            dao.insertDraft(DraftEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, eventDate = draft.eventDate, favorite = draft.favorite, updatedAt = now, story = draft.story, transcript = draft.transcript, sourceText = draft.sourceText, recordingTargetId = draft.recordingTargetId))
+            dao.updateDraft(draft.id, draft.clientSaveId, draft.title, draft.body, draft.story, draft.transcript, draft.personIds.sorted().joinToString(","), draft.tagIds.sorted().joinToString(","), draft.bucketIds.sorted().joinToString(","), draft.sourceText, draft.recordingTargetId, draft.eventDate, draft.favorite, now)
             dao.clearDraftAssets(draft.id)
             draft.media.forEachIndexed { index, media -> dao.insertDraftAsset(DraftAssetEntity(draft.id, media.stagingId, media.mimeType, media.byteCount, media.sha256, index)) }
         }
@@ -56,8 +56,12 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         dao.drafts().map { entity ->
             val staged = dao.draftAssets(entity.id).map { StagedMedia(it.stagingId, it.mimeType, it.byteCount, it.sha256) }
             fun ids(csv: String) = csv.split(',').filter(String::isNotBlank).toSet()
-            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged, entity.sourceText, db.stories().entry(entity.id)))
+            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged, entity.sourceText, db.stories().entry(entity.id), entity.recordingTargetId))
         }
+    }
+    /** Explicitly keep a recovered recording as a new memory; compare before clearing stale UI state. */
+    suspend fun clearRecordingTarget(draftId: String, memoryId: String): Boolean = withContext(Dispatchers.IO) {
+        db.withTransaction { dao.clearRecordingTarget(draftId, memoryId, System.currentTimeMillis()) == 1 }
     }
     suspend fun deleteDraft(id: String) = withContext(Dispatchers.IO) { db.withTransaction { dao.deleteDraft(id); db.stories().forgetDraft(id) } }
     suspend fun memory(id: String): MemoryRecord? = withContext(Dispatchers.IO) { dao.memory(id)?.toRecord(dao) }
@@ -99,7 +103,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
             check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
             if (voiceDraft != null) {
                 check(promoted.size == 1 && promoted.single().first.mimeType.startsWith("audio/"))
-                check(dao.draft(voiceDraft.id) != null)
+                check(voiceDraft.recordingTargetId == id && dao.draft(voiceDraft.id)?.recordingTargetId == id) { "This recording is no longer waiting for that memory" }
                 val old = checkNotNull(dao.memoryEntity(id))
                 val extra = voiceDraft.transcript
                 fun append(previous: String?) = listOfNotNull(previous, extra).filter(String::isNotBlank).joinToString("\n\n").ifBlank { null }
@@ -116,7 +120,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
                 dao.linkAsset(MemoryAssetEntity(id, asset.id, ++at)); asset.id
             }
         }
-        if (voiceDraft != null) promoted.forEach { (item, _) -> files.discardStage(item.stagingId) }
+        if (voiceDraft != null) promoted.forEach { (item, _) -> runCatching { files.discardStage(item.stagingId) } }
         attached
     } }
     /** Reorder existing links only. Reject stale edits, including Undo after a photo was added. */

@@ -73,6 +73,9 @@ data class CardPiece(val x: Float, val y: Float, val o: Float, val s: Float = 0f
 data class CardPlan(val x: Float, val y: Float, val w: Float, val h: Float, val r: Float, val o: Float, val color: Color, val ink: Color, val soft: Color, val sky: Int,
     val photo: Pose, val title: CardPiece, val words: CardPiece, val date: CardPiece)
 
+/** A saved story's small set of photos placed by the same stage as memories and buckets. */
+internal data class StoryStageCard(val id: String, val title: String, val count: Int, val photos: List<Mem>)
+
 val NIGHT_SHEET = Color(7, 10, 30)
 val WHITE_INK = Color(0xFF2A0A22)
 val NIGHT_INK = Color(0xFF0C1A4A)
@@ -112,7 +115,17 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var id by mutableStateOf<String?>(null); private set
     /** The memory whose letter was last open; it stays while its screen leaves. */
     var last by mutableStateOf<String?>(null); private set
-    var locked by mutableStateOf(false)
+    private var lockState by mutableStateOf(false)
+    /** Advances synchronously on every transition, including lock/unlock before an async callback resumes. */
+    var lockEpoch: Long = 0; private set
+    var locked: Boolean
+        get() = lockState
+        set(value) {
+            if (lockState != value) {
+                lockState = value
+                lockEpoch++
+            }
+        }
     var month by mutableStateOf(YearMonth.now())
     var day by mutableStateOf<LocalDate?>(null)
     var journalFocus by mutableStateOf<String?>(null)
@@ -144,6 +157,18 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     var also by mutableStateOf(false)
     var pins by mutableStateOf<List<String>>(emptyList())
     var view by mutableStateOf(false); private set
+    /** Stage-owned story photos share the same moving memory sprites used elsewhere. */
+    internal var storyCards by mutableStateOf<List<StoryStageCard>>(emptyList())
+    internal val storyCardTops = mutableStateMapOf<String, Float>()
+    internal var storyEntries by mutableStateOf<List<Mem>>(emptyList())
+    internal var storyFocus by mutableStateOf<Mem?>(null)
+    internal var storySlidePhoto by mutableStateOf<java.io.File?>(null)
+    internal var storyPhotoY by mutableFloatStateOf(166f)
+    internal var storyDetail by mutableStateOf(false)
+    internal var storyPlayer by mutableStateOf(false)
+    var storyMode by mutableIntStateOf(0)
+        private set
+    fun storyLook(mode: Int) { storyMode = mode.coerceIn(0, 2); m.to("story_open", if (storyMode == 1) 1f else 0f, 6.2f) }
     var menu by mutableStateOf(false)
     /** What the glass is now, how tall it wants to be, and how often it has been opened. */
     var panel by mutableStateOf(MENU); private set
@@ -178,7 +203,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     fun farewell(id: String) { if (guest?.id == id) { guest = null; origin = null } }
     fun offer(at: Pose, rows: List<Item>) { options = Options(at, rows); show(MENU, tallOf(rows.size)) }
     fun askFirst(title: String, text: String, yes: String?, no: String = "Cancel", red: Boolean = false, run: () -> Unit = {}) {
-        ask = Ask(title, text, yes, no, red, close = { ask = null }) { ask = null; run() }
+        ask = Ask(title, text, yes, no, red, close = { ask = null }, run = { ask = null; run() })
     }
 
     /** Asking once more before a memory goes to the bin. */
@@ -323,10 +348,14 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (hd != 0f && s == "home" && next == "all") { m.shift(m.spring("shy"), hd); sprites.forEach { p -> m.shift(p.y, nudgeY(p) - hd * .5f) }; names.forEach { m.shift(it.y, hd) } }
         if (hd != 0f && s == "all" && next != "all") sprites.forEach { p -> if (p.list == "all") m.shift(p.y, hd * .5f) }
         if (next != s) { gone = adding != null; if (gone) sprites.forEach { if (it.key != today?.key()) m.set(it.o, 0f) }; adding = null; m.to("dx", 0f, 12f); if (next == "home" && s == "all") m.jump("hd", 0f) else m.to("hd", 0f, 9f, 1f, if (next == "all") .3f else 0f) }
+        if (next == "stories" && key != null && s == "stories") {
+            val shelfPhotos = storyCards.flatMap { it.photos }.map { it.key() }.toSet()
+            sprites.filter { it.key in shelfPhotos }.forEach { m.set(it.o, 0f) }
+        }
         if (next == "file") { if (s != "file") also = false } else if (next != "bucket" || s == "bucket" && key != id) { selecting = false; select = emptySet() } else if (!selecting) select = emptySet()
         if (next !in setOf("days", "file", "letter")) picked = false
         if (s == "read" || s == "letter") tale.clear(keepSaved = true)
-        if (next != s || key != id) { showing = null; recordingIndex = 0 }
+        if (next != s || key != id) { showing = null; recordingIndex = 0; storyLook(0) }
         if (next != s) { view = false; menu = false; sure = false; ask = null; hold = false; pulled = false; m.cancel() }
         if (next == "letter") { if (last != key || s != "share") { frame = 0; drift = 0f; touched = -REST; reelPaused = false }; last = key; read = 0f; glideTo = null; m.jump("rs", 0f) }
         // Back in the conversation it is the cover again, as on its card.
@@ -341,7 +370,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
     private fun from(p: Sprite, at: Pose) { p.big = true; m.set(p.x, at.x); m.set(p.y, at.y); m.set(p.w, at.w); m.set(p.h, at.h); m.set(p.r, at.r); m.set(p.a, 0f); m.set(p.o, 1f) }
     fun landed(shot: Shot) { if (snap == shot.key) snap = null; sprite(shot.key).big = false }
     /** Everything the places depend on, so the screen is placed again when any of it changes. */
-    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, tucked, chatting, chatSky, guest, origin, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open, showing, c.state.videos.size)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
+    fun wants(): Int { var n = page; for (x in arrayOf<Any?>(s, id, last, locked, month, day, nth, menu, panel, glass, sure, look, tab, square, keepPhoto, keepTitle, keepWords, keepDate, sent, solo, frame, snap, pin, dawn, roll, chosen, hold, pill, offered, found, keypad, adding, selecting, select, also, pins, say, reveal, tucked, chatting, chatSky, guest, origin, storyCards, storyCardTops, storyEntries, storyFocus, storySlidePhoto, storyPhotoY, storyDetail, storyPlayer, storyMode, prefs.books, a.shelf.shown, a.shelf.books, a.shelf.making, a.shelf.face, h, c.state.call, tale.open, showing, c.state.videos.size)) n = n * 31 + x.hashCode(); n = n * 31 + System.identityHashCode(a.library); return n }
     init { a.unvisit(); m.jump("mw", 220f); m.jump("mh", 224f); m.jump("gs", 1f); m.jump("zm", 1f); for (k in listOf("sg", "gx", "gr", "zx", "zy", "vw", "sc", "mn", "ho", "hz", "flash", "seg", "tb", "sho", "nav", "bo", "po", "ring", "wdo", "dto", "glow", "after", "rs", "bk", "face", "cut", "tl")) m.jump(k, 0f) }
     /** Locking: whatever was on screen is gone at once, not faded. */
     fun wipe() {
@@ -351,6 +380,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         names.forEach { n -> NAME.forEach { m.forget(it + n.key) } }; names.clear()
         kids.values.forEach { m.set(it.u, 0f); it.shown = false }; leaving.clear()
         roll = emptyList(); chosen = emptyList(); s = ""; dawn = false; pin = 0; glideTo = null; chatting = false; guest = null; origin = null; ask = null; options = null; menu = false
+        storyCards = emptyList(); storyCardTops.clear(); storyEntries = emptyList(); storyFocus = null; storySlidePhoto = null; storyDetail = false; storyPlayer = false; storyMode = 0; m.jump("story_open", 0f)
         listOf("sho", "nav", "bo", "po", "ring", "wdo", "dto", "vw", "mn", "face", "cut", "tl", "chat", "aside", "cl").forEach { m.jump(it, 0f) }; caller = null; tale.clear(); say = null; pill = null
     }
 
@@ -412,6 +442,18 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
             "buckets" -> lib.buckets.forEachIndexed { n, b -> if (near(202f + 104 * n)) faces(b).filter { it.key() !in out }.take(2).forEachIndexed { j, e ->
                 put(e, Pose(260f + 42 * j, 202f + 104 * n, 64f, 80f, 18f, a = if (j == 1) 4f else -4f, z = 5 + j, d = min(.4f, .05f * n + .03f * j), list = "buckets", top = 196f)) } }
             "bucket" -> of(id).forEachIndexed { j, e -> val p = tile(j); val q = if (e.id in select) 7f else 0f; if (near(p[1])) put(e, Pose(p[0] + q, p[1] + q, p[2] - 2 * q, p[3] - 2 * q, 28f, z = 6, d = min(.3f, .06f * j), list = "bucket")) }
+            "stories" -> if (!storyDetail) {
+                storyCards.forEachIndexed { n, card -> storyCardTops[card.id]?.let { y -> card.photos.take(2).forEachIndexed { j, e ->
+                    val key = "story:${card.id}:${e.id}"
+                    out[key] = Pose(260f + 42 * j, y, 64f, 80f, 18f, a = if (j == 1) 4f else -4f, z = 5 + j, d = min(.4f, .05f * n + .03f * j), top = y - 6f)
+                    sprite(key).let { it.model = e.face.firstOrNull(); it.tint = e.tint; it.spoken = e.voice != null }
+                } } }
+            } else if (storyPlayer) {
+                storyFocus?.takeIf { it.face.isNotEmpty() }?.let { e ->
+                    put(e, Pose(0f, 0f, 390f, 470f + ly, 92f, f = 1f, z = 8))
+                    storySlidePhoto?.let { sprite(e.key()).model = it }
+                }
+            }
             "month" -> inMonth().filter { it.face.isNotEmpty() }.forEachIndexed { i, e -> val (x, y) = hourSpot(e); put(e, Pose(x - 24, y - 24, 48f, 48f, 24f, d = min(.5f, .03f * i))) }
             "shared" -> guest?.takeIf { it.face.isNotEmpty() }?.let { e -> origin?.let { put(e, it.copy(z = 9)) } }
             in LISTS, "file" -> if (s != "file" || id != null) {
@@ -514,6 +556,9 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
             "later" -> base.copy(light = calls.copy(moon = 606f), cta = wide)
             "ring" -> base.copy(light = calls.copy(moon = 372f), cta = Cta(153f, 664f + d, 84f, 84f, 42f, 1f))
             "add" -> base.copy(light = calls.copy(moon = 594f), cta = wide)
+            "stories" -> if (!storyDetail) base.copy(wy = 60f, light = nightSky, sheet = low.copy(y = 870f + d), color = Color(4, 7, 26), nav = 1f, act = 1f, cta = plus.copy(o = 0f))
+                else if (storyPlayer) base.copy(wy = -120f, light = Light(dusk = .4f, sun = 560f), gold = 1f, sheet = Sheet(0f, 404f + ly, 390f, 500f + d - ly, 36f, 1f), color = Color(storyFocus?.tint ?: DEFAULT_TINT), cta = plus.copy(o = 0f))
+                else base.copy(wy = 200f, light = Light(dusk = .4f, sun = 560f), gold = 1f, sheet = low, cta = plus.copy(o = 0f))
             "books" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = plus)
             "book" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = wide)
             "bookedit" -> base.copy(light = nightSky, sheet = big, color = NIGHT_SHEET, cta = wide)
@@ -578,6 +623,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         adding?.let { if (s == "days") core = cell(it) }
         m.to("ad", if (s == "days" && adding != null) 1f else 0f, if (adding != null) 4.6f else 6f)
         if (s != "letter") { m.to("vw", 0f, 6.5f); m.to("sc", 0f, 6.5f) }
+        m.to("story_open", if (s == "stories" && storyDetail && storyPlayer && storyMode == 1) 1f else 0f, 6.2f)
         m.to("mw", if (panel in WIDES) 358f else 220f, 11f, .86f); m.to("mh", glass, 11f, .86f)
         m.to("mn", if ((s == "letter" || s == "shared") && menu) 1f else 0f, if (menu) 9f else if (s == "letter" || s == "shared") 13f else 24f, if (menu) .82f else 1f)
         placePhotos(same); placeNames(same)
@@ -667,7 +713,7 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         if (sprites.any { it.o.goal == 0f && it.o.x < .004f }) sprites.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { p -> sprites.remove(p); SPRITE.forEach { m.forget(it + p.key) } }
         if (names.any { it.o.goal == 0f && it.o.x < .004f }) names.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { n -> names.remove(n); NAME.forEach { m.forget(it + n.key) } }
         ripple?.let { if (m.trip - it.third > 1.4) ripple = null }
-        val list = when (s) { "bucket", "buckets", "pick", "all", "books" -> s; in LISTS -> s; else -> null }
+        val list = when (s) { "stories" -> if (storyDetail) "story" else "stories"; "bucket", "buckets", "pick", "all", "books" -> s; in LISTS -> s; else -> null }
         val at = if (list == null) 0 else (offset(list) / 700).toInt(); if (page != at) page = at
         reading()
         val box = adding != null || m["ad"] > .01f; if (boxed != box) boxed = box

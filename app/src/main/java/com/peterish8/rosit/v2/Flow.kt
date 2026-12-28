@@ -60,6 +60,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     private val handed = HashSet<String>()
     private var waiting: Job? = null
     private var looking: Job? = null
+    private var recordingStartGeneration = 0
 
     /* ---------- going round ---------- */
     fun back() {
@@ -110,17 +111,21 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             while (a.route != journal && a.back()) Unit
         } else a.reset(journal)
     }
-    private var attachTo: Pair<String, String>? = null
     fun addRecording(memory: Mem) {
         if (memory.guest != null || st.s != "letter") return
         st.menu = false
         clear()
-        c.begin()
-        attachTo = c.state.draft.id to memory.id
-        a.go("how")
-        talk()
+        val route = a.route
+        val lockAtStart = st.lockEpoch
+        val request = ++recordingStartGeneration
+        c.beginRecordingFor(memory.id) {
+            if (request != recordingStartGeneration || lockAtStart != st.lockEpoch || st.locked ||
+                a.route != route || st.s != "letter" || st.open?.id != memory.id) return@beginRecordingFor
+            a.go("how")
+            talk()
+        }
     }
-    private fun clear() { attachTo = null; st.chosen = emptyList(); st.roll = emptyList(); st.hold = false; handed.clear(); mute = false; listening = false; fell = -1.0; tags = -1.0; st.offered = null; asking = false; answer = null }
+    private fun clear() { st.chosen = emptyList(); st.roll = emptyList(); st.hold = false; handed.clear(); mute = false; listening = false; fell = -1.0; tags = -1.0; st.offered = null; asking = false; answer = null }
 
     /** Starts a memory. On the calendar it belongs to the day that was chosen there. */
     fun newJournal(day: java.time.LocalDate) {
@@ -258,7 +263,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val call = c.state.call; fell = m.trip; tags = -1.0; st.hold = false; a.swap("write")
         c.doneTalking { heard ->
             val voice = c.state.voice; val id = c.state.draft.id
-            val target = attachTo?.takeIf { it.first == id }?.second
+            val target = c.state.draft.recordingTargetId
             if (target != null && voice == null) {
                 clear()
                 while (a.route != "memory/$target" && a.back()) Unit
@@ -394,9 +399,45 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         clear(); val photos = c.state.photos
         st.roll = photos.map { Shot("g:${it.stagingId}", c.file(it)) }; photos.forEach { c.origin["g:${it.stagingId}"] = it }; st.chosen = st.roll.map { it.key }
         val working = a.library.drafts.any { it.draft.id == id && it.job?.state == LetterJobs.WORKING }
+        val recoveryTarget = c.state.draft.recordingTargetId
+        if (recoveryTarget != null) {
+            val target = a.library.memories.firstOrNull { it.id == recoveryTarget }
+            val trashed = a.library.trash.firstOrNull { it.id == recoveryTarget }
+            if (target != null && c.state.voice != null) {
+                st.ask = Ask("Add this recording?", "It belongs with ${target.title}. You can add it there or keep it as a new memory.", "Add it", "Keep separately",
+                    close = { st.ask = null },
+                    run = {
+                        st.ask = null
+                        c.attachRecording(recoveryTarget) { saved ->
+                            a.reload()
+                            if (saved) { a.reset("memory/$recoveryTarget"); a.say("Recording added") }
+                            else a.say("Couldn’t add the recording. It is still in Drafts.", "Open Drafts") { a.go("drafts") }
+                        }
+                    },
+                    noRun = {
+                        st.ask = null
+                        keepRecoveredAsNew(id)
+                    })
+            } else {
+                val reason = if (trashed != null) "That memory is in the Bin." else if (target == null) "That memory is no longer here." else "There is no saved audio to add."
+                st.ask = Ask("Recording still in Drafts", "$reason Your words and recording are still here.", "Keep as a new memory", "Leave it in Drafts",
+                    close = { st.ask = null },
+                    run = {
+                        st.ask = null
+                        keepRecoveredAsNew(id)
+                    })
+            }
+            return@launch
+        }
         mute = c.state.voice != null && c.state.said.isBlank() && c.state.draft.story.isNullOrBlank()
         val ask = !working && unasked()
         a.go(if (working || ask) "write" else "read"); if (working) letter(1.2, .2) else if (ask) ask { compose(); letter(1.6, .2) }
+    }
+    private fun keepRecoveredAsNew(id: String) {
+        scope.launch {
+            if (c.keepRecordingAsNew()) { open(id); Unit }
+            else a.say("The recording is still in Drafts. Nothing was changed.")
+        }
     }
     /** After the lock, or after Android ended the app: the photos of what was being made are on the table again. */
     fun rejoin() {

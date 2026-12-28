@@ -166,9 +166,12 @@ private fun DrawScope.inList(st: Stage, list: String?, draw: DrawScope.() -> Uni
 private val SPOT = FloatArray(4)
 private fun DrawScope.photo(st: Stage, p: Sprite, fade: Fade, blank: Paint) {
     val m = st.m; var o = p.o.x; if (o < .01f) return
-    val mine = p.key == "m:${st.last}"; val ff = p.f.x; val up = if (mine) m["sc"] else 0f; val vw = if (mine) m["vw"] else 0f
-    val w = max(1f, p.w.x); val h = max(1f, p.h.x); val tall = h + (st.h + st.foot - 470 - st.ly) * vw * ff
-    val x = p.x.x + st.nudgeX(p.key); val y = p.y.x - st.offset(p.list) - up * (480 + st.ly) + st.nudgeY(p)
+    val story = st.s == "stories" && st.storyDetail && p.key == "m:${st.storyFocus?.id}"
+    val mine = !story && p.key == "m:${st.last}"
+    if (story && st.storyMode == 2) return
+    val ff = p.f.x; val up = if (mine) m["sc"] else 0f; val vw = if (mine) m["vw"] else if (story) m["story_open"] else 0f
+    val w = max(1f, p.w.x); val h = max(1f, p.h.x); val tall = if (story) h + (st.h + st.foot - h) * vw else h + (st.h + st.foot - 470 - st.ly) * vw * ff
+    val x = p.x.x + st.nudgeX(p.key); val y = p.y.x - st.offset(p.list) - (if (story) p.y.x * vw else up * (480 + st.ly)) + if (story) 0f else st.nudgeY(p)
     if (y > st.h + 60 || y + tall < -60) return
     if (p.top > 0 && !p.key.startsWith("k:")) o *= ((y + 24 - p.top) / 24).coerceIn(0f, 1f)
     // Round all the way: the corners only melt once the photo is touching the edges of the screen.

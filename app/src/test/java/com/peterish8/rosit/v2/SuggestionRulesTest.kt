@@ -12,6 +12,103 @@ class SuggestionRulesTest {
     private fun ideas(rows: List<Candidate>, excluded: Set<String> = emptySet(), hidden: Set<String> = emptySet()) =
         proposals(rows, excluded, hidden, true, true)
 
+    @Test fun individualExclusionSnapshotKeepsOnlyStableLocalIdentity() {
+        val photo = shot(42, day = 8, hash = 1234L)
+        val restored = excludedCandidate(photo.exclusionSnapshot())
+        assertEquals(photo.identity, restored?.identity)
+        assertEquals(photo.fingerprint, restored?.fingerprint)
+        assertTrue(restored?.labels.orEmpty().isEmpty())
+        assertNull(excludedCandidate("not-an-id~time~fingerprint"))
+        assertNull(excludedCandidate("partial~snapshot"))
+    }
+
+    @Test fun dismissalNeedsTwoDistinctVisualFingerprintsAndIgnoresRecycledRowIds() {
+        val original = ideas(listOf(shot(1, hash = 101), shot(2, seconds = 70, hash = 202),
+            shot(3, seconds = 140, hash = 303))).single { !it.journal }
+        assertEquals(setOf("f101", "f202", "f303"), original.fingerprints)
+
+        val oneMatch = "event:${original.day}:f101,i2,i3"
+        val twoMatches = "event:${original.day}:f101,f202,i999"
+        val rescanned = listOf(shot(91, seconds = 60, hash = 101), shot(92, seconds = 70, hash = 202),
+            shot(5, seconds = 140, hash = 505))
+        assertTrue(ideas(rescanned, hidden = setOf(oneMatch)).any { !it.journal })
+        assertTrue(Proposal(false, rescanned).hidden(setOf(twoMatches)))
+        assertFalse(ideas(rescanned, hidden = setOf(twoMatches)).any { !it.journal })
+    }
+
+    @Test fun cachedFeatureRowsRejectMalformedValuesForReanalysis() {
+        val photo = shot(42, hash = 1234L)
+        val encoded = photo.encode()
+        assertEquals(photo, cachedCandidate(photo.id, photo.revision, photo.time, photo.source, encoded))
+        assertNull(cachedCandidate(photo.id, photo.revision, photo.time, photo.source, "${photo.revision}|bad|row"))
+        assertNull(cachedCandidate(photo.id, photo.revision, photo.time, photo.source,
+            "${photo.revision}|${photo.time}|${photo.source}|nope|9|Food"))
+        assertNull(cachedCandidate(photo.id, "changed revision", photo.time, photo.source, encoded))
+    }
+
+    @Test fun restoringAnIndividualExclusionDoesNotRemoveLegacyFingerprintBlocks() {
+        val old = shot(4, hash = 123L)
+        val samePhotoAfterReindex = old.copy(id = 91L, revision = "changed source")
+        val other = shot(5, day = 2, hash = 456L)
+        val legacyBlocks = setOf("f${old.fingerprint}")
+        val offeredAfterIndividualRestore = ideas(listOf(samePhotoAfterReindex, other), excluded = legacyBlocks)
+        assertFalse(offeredAfterIndividualRestore.flatMap { it.photos }.contains(samePhotoAfterReindex))
+        assertTrue(offeredAfterIndividualRestore.flatMap { it.photos }.contains(other))
+    }
+
+    @Test fun individualExclusionStillHidesPhotoAfterCaptureTimeAndIdChange() {
+        val excluded = shot(4, hash = 123L)
+        val corrected = excluded.copy(id = 91L, time = excluded.time + 86_400_000L, revision = "corrected date")
+        val other = shot(5, day = 2, hash = 456L)
+        val exclusions = individualFingerprintBlocks(setOf(excluded.exclusionSnapshot()), listOf(corrected, other))
+        val offered = ideas(listOf(corrected, other), excluded = exclusions).flatMap { it.photos }
+        assertFalse(offered.contains(corrected))
+        assertTrue(offered.contains(other))
+    }
+
+    @Test fun restoringOneFingerprintKeepsAnotherIndividualExclusionWithSameFingerprint() {
+        val first = shot(4, hash = 123L)
+        val second = shot(5, day = 2, hash = 123L)
+        val both = setOf(first.exclusionSnapshot(), second.exclusionSnapshot())
+        val visible = listOf(first, second)
+        val fingerprintBlocks = individualFingerprintBlocks(both, visible)
+        assertTrue(fingerprintBlocks.isEmpty())
+        val afterFirstRestore = both - first.exclusionSnapshot()
+        val siblingIds = setOf(second.identity, "i${second.id}")
+        assertTrue(individualFingerprintBlocks(afterFirstRestore, visible).isEmpty())
+        val stillOffered = ideas(visible, excluded = siblingIds + individualFingerprintBlocks(afterFirstRestore, visible)).flatMap { it.photos }
+        assertTrue("restored photo remains visible", stillOffered.contains(first))
+        assertFalse("sibling remains excluded", stillOffered.contains(second))
+        assertTrue(individualFingerprintBlocks(setOf("bad snapshot"), visible).isEmpty())
+    }
+
+    @Test fun recycledIdDoesNotHideOrMatchAnUnrelatedPhoto() {
+        val old = shot(7, hash = 123L)
+        val replacement = old.copy(time = old.time + 86_400_000L, fingerprint = 456L)
+        val saved = listOf(old)
+        val exclusions = setOf(old.identity, "i${old.id}") +
+            individualFingerprintBlocks(setOf(old.exclusionSnapshot()), listOf(replacement))
+        assertTrue(ideas(listOf(replacement), excluded = exclusions).flatMap { it.photos }.contains(replacement))
+        assertNull(matchingExcludedCandidate(replacement, saved, listOf(replacement), busy = false))
+
+        val corrected = replacement.copy(fingerprint = old.fingerprint)
+        assertEquals(old, matchingExcludedCandidate(corrected, saved, listOf(corrected), busy = false))
+        assertNull(matchingExcludedCandidate(corrected, saved, listOf(corrected), busy = true))
+        val duplicate = corrected.copy(id = 99)
+        assertNull(matchingExcludedCandidate(corrected, saved, listOf(corrected, duplicate), busy = false))
+        assertTrue(individualFingerprintBlocks(setOf(old.exclusionSnapshot()), listOf(corrected, duplicate)).isEmpty())
+    }
+
+    @Test fun albumScopesMatchCameraAllOrOneVisibleBucket() {
+        assertTrue(inAlbumScope("camera", 1L, "Camera"))
+        assertTrue(inAlbumScope("camera", 2L, "camera"))
+        assertFalse(inAlbumScope("camera", 3L, "Family"))
+        assertTrue(inAlbumScope("all", 3L, "Family"))
+        assertTrue(inAlbumScope("bucket:3", 3L, "Family"))
+        assertFalse(inAlbumScope("bucket:3", 4L, "Family"))
+        assertFalse(inAlbumScope("unknown", 3L, "Family"))
+    }
+
     @Test fun sameLabelDoesNotBridgeIncidentsOrDates() {
         val rows = listOf(shot(1), shot(2), shot(3, seconds = 16000), shot(4, seconds = 16100),
             shot(5, day = 2), shot(6, day = 2), shot(7, day = 2, source = 8))

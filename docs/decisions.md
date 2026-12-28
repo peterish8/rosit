@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-12-28
+
+### Collections and stories follow the existing stage
+**Decided:** The collection shelf places names and counts on the sky with small overlapping photos. An open collection uses the warm bucket interior. The story player starts with photo above letter and uses the existing stage and gestures. Video entries pause and offer the memory viewer for playback.
+**Why:** This keeps the chosen Last Light direction and does not mistake a poster for a playing clip.
+**Changes if:** The story player gains verified inline video playback.
+
 ## 2026-12-27
 
 ### Incident dismissals follow photos across dates

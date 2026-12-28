@@ -18,6 +18,8 @@ data class MemoryDraft(
     val media: List<StagedMedia> = emptyList(),
     val sourceText: String? = null,
     val journal: JournalRow? = null,
+    /** Existing memory chosen for an in-progress Add recording. Null for ordinary drafts. */
+    val recordingTargetId: String? = null,
 )
 
 data class StagedMedia(val stagingId: String, val mimeType: String, val byteCount: Long, val sha256: String)

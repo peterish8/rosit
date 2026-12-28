@@ -10,8 +10,11 @@ import org.json.JSONArray
 
 internal data class StoryItem(
     val ref: String, val title: String, val date: LocalDate?, val photo: File? = null,
-    val route: String? = null, val themes: Map<String, String> = emptyMap(),
+    val route: String? = null, val themes: Map<String, String> = emptyMap(), val hasVideo: Boolean = false,
+    val photos: List<File> = listOfNotNull(photo),
 )
+
+internal data class StorySlide(val item: StoryItem, val photo: File?)
 
 internal fun StoryRow.members(): List<String> {
     val array = JSONArray(refs)

@@ -22,6 +22,7 @@ import com.peterish8.rosit.data.PrivateMediaStore
 import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.RositPreferences
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -271,6 +272,123 @@ class MakingScreensTest : Screens() {
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
     }
     private fun roll() = rule.runOnUiThread { st.roll = listOf("sea", "walk", "chai", "train", "candles", "auto", "rain", "tree").map { Shot(it, Uri.fromFile(photos[it]!!)) } }
+
+    private fun recoveredVoice(name: String, target: String, words: String): MemoryDraft {
+        val file = File(app.cacheDir, "$name.wav")
+        WavFile(file).use { it.write(ByteArray(WavFile.BYTES_PER_SECOND) { 5 }, WavFile.BYTES_PER_SECOND) }
+        val voice = runBlocking { PrivateMediaStore(app).stage(app.contentResolver, Uri.fromFile(file), "audio/wav") }
+        return MemoryDraft(title = name, transcript = words, recordingTargetId = target, media = listOf(voice))
+    }
+
+    @Test fun addRecordingPersistsTargetBeforeMicAndReopensAfterModelRecreation() {
+        open()
+        val targetId = ids.getValue("sea")
+        go("memory/$targetId"); run(2.0); tap("More", .7); tap("Add recording", 1.0)
+        wait { st.c.state.recording }
+        val pending = runBlocking { RositData.repository(app).recoveredDraftsWithMedia().single { it.draft.recordingTargetId == targetId }.draft }
+        assertTrue("The target must be stored before the microphone runs", pending.recordingTargetId == targetId)
+        assertTrue(pending.media.isEmpty())
+
+        // Wait for real recorder callbacks, not Compose clock time, before stopping the capture.
+        wait { st.c.seconds >= 1f }
+        // Stop capture but do not run Flow's attach step: this is the boundary process death can hit.
+        rule.runOnUiThread { st.c.doneTalking { } }
+        wait { !st.c.state.recording && st.c.state.voice != null }
+        val afterCapture = runBlocking { RositData.repository(app).recoveredDraftsWithMedia().single { it.draft.id == pending.id }.draft }
+        assertEquals(targetId, afterCapture.recordingTargetId)
+        val restarted = CreateModel(app, SavedStateHandle())
+        val store = androidx.lifecycle.ViewModelStore().apply { put("restarted", restarted) }
+        try {
+            assertTrue(runBlocking { restarted.open(pending.id) })
+            assertEquals("A recreated model retains the selected memory", targetId, restarted.state.draft.recordingTargetId)
+            assertNotNull(restarted.state.voice)
+        } finally { store.clear() }
+    }
+
+    @Test fun navigatingAwayBeforeAdditionalRecordingSaveDoesNotStartMic() {
+        open()
+        val targetId = ids.getValue("sea")
+        go("memory/$targetId"); run(2.0)
+        val pendingScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+        try {
+            val flow = Flow(st, app, pendingScope)
+            // Both actions happen in one main-thread turn, before the async draft write can return.
+            rule.runOnUiThread {
+                flow.addRecording(checkNotNull(st.mem(targetId)))
+                st.a.reset()
+            }
+            wait {
+                runBlocking {
+                    RositData.repository(app).recoveredDraftsWithMedia().any { it.draft.recordingTargetId == targetId }
+                }
+            }
+            run(.5)
+            assertEquals("home", st.a.route)
+            assertFalse("Leaving the memory cancels the delayed microphone start", st.c.state.recording)
+        } finally { pendingScope.cancel() }
+    }
+
+    @Test fun lockThenUnlockBeforeAdditionalRecordingSaveDoesNotStartMic() {
+        open()
+        val targetId = ids.getValue("sea")
+        go("memory/$targetId"); run(2.0)
+        val pendingScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+        try {
+            val flow = Flow(st, app, pendingScope)
+            // Stage records both transitions synchronously, before the draft write can resume.
+            rule.runOnUiThread {
+                flow.addRecording(checkNotNull(st.mem(targetId)))
+                st.locked = true
+                st.locked = false
+            }
+            wait {
+                runBlocking {
+                    RositData.repository(app).recoveredDraftsWithMedia().any { it.draft.recordingTargetId == targetId }
+                }
+            }
+            run(.5)
+            assertEquals("memory/$targetId", st.a.route)
+            assertFalse("A completed lock cycle cancels the pending microphone start", st.c.state.recording)
+        } finally { pendingScope.cancel() }
+    }
+
+    @Test fun recoveredRecordingCanBeAddedToItsMemoryFromTheExplicitChoice() {
+        open()
+        val targetId = ids.getValue("sea")
+        val before = checkNotNull(st.mem(targetId)?.record).assets.count { it.mimeType.startsWith("audio/") }
+        val draft = recoveredVoice("Add this recording", targetId, "One more thing")
+        runBlocking { RositData.repository(app).saveDraft(draft) }
+        st.a.reload(); wait { st.a.library.drafts.any { it.draft.id == draft.id } }
+        go("drafts"); run(1.2); tap("Add this recording", 1.0)
+        wait { st.ask?.title == "Add this recording?" }
+        assertTrue(rule.onAllNodes(hasText("Keep separately")).fetchSemanticsNodes().isNotEmpty())
+        tapReady("Add it")
+        wait { st.a.route == "memory/$targetId" && st.a.library.drafts.none { it.draft.id == draft.id } }
+        assertEquals(before + 1, checkNotNull(st.mem(targetId)?.record).assets.count { it.mimeType.startsWith("audio/") })
+        assertEquals("One more thing", checkNotNull(st.mem(targetId)?.record).transcript?.substringAfterLast("\n\n"))
+    }
+
+    @Test fun recoveredRecordingCanBeKeptSeparatelyFromTheExplicitChoice() {
+        open()
+        val targetId = ids.getValue("sea")
+        val before = st.lib.memories.size
+        val originalRecordings = checkNotNull(st.mem(targetId)?.record).assets.count { it.mimeType.startsWith("audio/") }
+        val draft = recoveredVoice("Keep separately", targetId, "A separate thought")
+        runBlocking { RositData.repository(app).saveDraft(draft) }
+        st.a.reload(); wait { st.a.library.drafts.any { it.draft.id == draft.id } }
+        go("drafts"); run(1.2); tap("Keep separately", 1.0)
+        wait { st.ask?.title == "Add this recording?" }
+        tapReady("Keep separately")
+        wait { st.a.route == "read" && st.c.state.draft.recordingTargetId == null }
+        tapReady("Keep it")
+        wait { st.a.library.memories.size == before + 1 && st.a.library.drafts.none { it.draft.id == draft.id } }
+        assertEquals(originalRecordings, checkNotNull(st.mem(targetId)?.record).assets.count { it.mimeType.startsWith("audio/") })
+        assertTrue(st.lib.memories.any { it.record.transcript == "A separate thought" })
+    }
 
     @Test fun incomingTextWaitsForKeep() {
         open()
@@ -676,5 +794,52 @@ class GuardScreensTest : Screens() {
         assertEquals(false, NightCall.placed(app, NightCall.open(app).putExtra("proof", "right")))
         pending.edit().putString("proof", "old").putLong("rang", System.currentTimeMillis() - 360_000L).commit()
         assertFalse(NightCall.placed(app, NightCall.open(app).putExtra("proof", "old")))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class StoryScreensTest : Screens() {
+    @Test fun collectionShelfDetailAndReaderStayOnTheSameStage() {
+        open(still = true)
+        val story = com.peterish8.rosit.data.StoryRow(
+            "host-story", "collection", "A long weekend", "Two ordinary days together.", null, null,
+            org.json.JSONArray().put("memory:${ids.getValue("sea")}").put("memory:${ids.getValue("walk")}").toString(),
+            1L, 1L,
+        )
+        runBlocking { RositData.database(app).stories().put(story) }
+
+        go("days")
+        wait { st.s == "days" }
+        tapReady("Collections and chapters")
+        wait { st.s == "stories" && st.id == null && st.storyCards.any { it.id == story.id } }
+        run(1.0); shot("stories-shelf-new")
+        tapReady("A long weekend")
+        wait { st.s == "stories" && st.id == story.id && st.storyEntries.size == 2 }
+        run(1.0); shot("stories-collection-new")
+        assertEquals(listOf("memory:${ids.getValue("sea")}", "memory:${ids.getValue("walk")}"), st.storyEntries.map { "memory:${it.id}" })
+
+        tapReady("Play story")
+        wait { st.storyPlayer && st.storyFocus != null }
+        run(1.0); shot("stories-player-new")
+        tapReady("Open photo")
+        wait { st.storyMode == 1 }
+        tapReady("Close photo")
+        wait { st.storyMode == 0 }
+        tapReady("Read all")
+        wait { st.storyMode == 2 }
+        assertTrue(rule.onAllNodes(hasText("Dear Diary,", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        tapReady("Back to story")
+        wait { st.storyMode == 0 }
+
+        tapReady("Back")
+        wait { st.s == "stories" && st.id == story.id && !st.storyPlayer }
+        tapReady("Back")
+        wait { st.s == "stories" && st.id == null }
+        rule.runOnUiThread { st.wipe() }
+        assertTrue(st.storyCards.isEmpty())
+        assertTrue(st.storyCardTops.isEmpty())
+        assertTrue(st.storyEntries.isEmpty())
+        assertEquals(null, st.storyFocus)
     }
 }

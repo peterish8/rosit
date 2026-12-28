@@ -27,6 +27,38 @@ internal data class Candidate(
     fun similar(other: Candidate) = java.lang.Long.bitCount(fingerprint xor other.fingerprint) <= 13
 }
 
+/** Exclusion snapshots keep only the MediaStore identity and image fingerprint, not photo labels. */
+internal fun Candidate.exclusionSnapshot() = "$id~$time~$fingerprint"
+
+internal fun excludedCandidate(snapshot: String): Candidate? = try {
+    val fields = snapshot.split('~', limit = 3)
+    if (fields.size != 3) null else Candidate(fields[0].toLong(), "", fields[1].toLong(), 0L, fields[2].toLong(), 0, emptySet())
+} catch (_: Exception) { null }
+
+internal fun individualFingerprintBlocks(snapshots: Set<String>, visible: List<Candidate>): Set<String> {
+    val storedCounts = snapshots.mapNotNull(::excludedCandidate).groupingBy { it.fingerprint }.eachCount()
+    val visibleCounts = visible.groupingBy { it.fingerprint }.eachCount()
+    return storedCounts.filter { (fingerprint, count) -> count == 1 && visibleCounts[fingerprint] == 1 }
+        .keys.mapTo(mutableSetOf()) { "f$it" }
+}
+
+/** Match changed metadata only when the fingerprint identifies one saved and one visible photo. */
+internal fun matchingExcludedCandidate(photo: Candidate, saved: List<Candidate>, visible: List<Candidate>, busy: Boolean): Candidate? {
+    val exact = saved.filter { it.identity == photo.identity }.singleOrNull()
+    if (exact != null) return exact
+    if (busy || visible.count { it.fingerprint == photo.fingerprint } != 1) return null
+    return saved.filter { it.fingerprint == photo.fingerprint }.singleOrNull()
+}
+
+internal data class PhotoAlbum(val id: Long, val name: String)
+
+internal fun inAlbumScope(scope: String, bucketId: Long, albumName: String): Boolean = when {
+    scope == "all" -> true
+    scope == "camera" -> albumName.equals("Camera", true)
+    scope.startsWith("bucket:") -> scope.substringAfter("bucket:").toLongOrNull() == bucketId
+    else -> false
+}
+
 internal data class Proposal(val journal: Boolean, val photos: List<Candidate>) {
     val day get() = photos.first().day
     val kind get() = if (journal) "day" else "event"
@@ -41,20 +73,22 @@ internal data class Proposal(val journal: Boolean, val photos: List<Candidate>) 
             else -> "An evening moment"
         }
     }
-    val fingerprints get() = photos.flatMap { listOf(it.identity, "f${it.fingerprint}") }.toSet()
+    /** Dismissals follow visual fingerprints, never MediaStore row IDs that can be recycled. */
+    val fingerprints get() = photos.map { "f${it.fingerprint}" }.toSet()
     fun hidden(blocks: Set<String>) = blocks.any { record ->
         val parts = record.split(':')
         if (parts.size < 3 || parts[0] != kind) return@any false
         val sameDay = parts[1] == day.toString()
         if (journal) return@any sameDay
-        val old = parts[2].split(',').toSet()
+        val old = parts[2].split(',').filter { it.startsWith('f') }.toSet()
         val current = fingerprints
         if (!sameDay) {
             // Capture dates can change without changing the photos.
-            return@any old.count { it.startsWith('f') && it in current } >= 2
+            return@any old.intersect(current).size >= 2
         }
-        val overlap = current.count { it in old }
-        overlap >= minOf(old.size, current.size).coerceAtLeast(2) / 2
+        val overlap = old.intersect(current).size
+        val sharedSize = minOf(old.size, current.size)
+        overlap >= maxOf(2, (sharedSize + 1) / 2)
     }
 }
 
@@ -98,8 +132,40 @@ private val GENERIC = setOf("Person", "Fun", "Sky", "Nature", "Plant", "Photogra
 
 internal data class SuggestionBatch(val photos: List<Candidate>, val cache: Map<String,String>, val done: Boolean)
 
+/** Corrupt/stale preference rows are ignored and reanalysed instead of failing the page scan. */
+internal fun cachedCandidate(id: Long, revision: String, time: Long, source: Long, encoded: String): Candidate? = try {
+    val fields = encoded.split('|', limit = 6)
+    if (fields.size != 6 || fields[0] != revision) null
+    else Candidate(id, revision, time, source, fields[3].toLong(), fields[4].toInt(),
+        fields[5].split(',').filter(String::isNotBlank).toSet())
+} catch (_: NumberFormatException) { null }
+
+/** Only lists album buckets represented by images the current Android grant can see. */
+internal suspend fun photoAlbums(context: Context, allow: () -> Boolean): List<PhotoAlbum> = withContext(Dispatchers.IO) {
+    val now = System.currentTimeMillis()
+    val cut = LocalDate.now().minusDays(29).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val hidden = Regex("screenshot|screen.shot|document|receipt|download|scan_|invoice", RegexOption.IGNORE_CASE)
+    val found = linkedMapOf<Long, String>()
+    val cursor = context.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf("datetaken", "bucket_id", "bucket_display_name", "_display_name"), "datetaken BETWEEN ? AND ?",
+        arrayOf(cut.toString(), now.toString()), "datetaken DESC, _id DESC") ?: error("No gallery")
+    cursor.use { c ->
+        var scanned = 0
+        while (c.moveToNext() && scanned++ < 12_000) {
+            ensureActive()
+            if (!allow()) throw CancellationException()
+            val name = c.getString(2).orEmpty()
+            val file = c.getString(3).orEmpty()
+            if (name.isBlank() || hidden.containsMatchIn("$name/$file")) continue
+            found.putIfAbsent(c.getLong(1), name)
+        }
+    }
+    found.map { PhotoAlbum(it.key, it.value) }
+        .sortedWith(compareBy<PhotoAlbum, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id })
+}
+
 /** Always reconcile visibility, including changed partial grants. Decode only changed rows in bounded batches. */
-internal suspend fun scanSuggestions(context: Context, camera: Boolean, cache: Map<String,*>, allow: () -> Boolean,
+internal suspend fun scanSuggestions(context: Context, scope: String, cache: Map<String,*>, allow: () -> Boolean,
                                      publish: suspend (SuggestionBatch) -> Unit) =
     withContext(Dispatchers.IO) {
         val all = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -121,17 +187,17 @@ internal suspend fun scanSuggestions(context: Context, camera: Boolean, cache: M
                     ensureActive()
                     if (!allow()) throw CancellationException()
                     val album = c.getString(3).orEmpty()
-                    if (camera && !album.equals("Camera", true)) continue
                     if (hidden.containsMatchIn(album + "/" + c.getString(4).orEmpty())) continue
                     val id = c.getLong(0)
                     val time = c.getLong(1)
                     val source = c.getLong(2)
+                    if (!inAlbumScope(scope, source, album)) continue
                     val revision = "1.$time.$source.${c.getLong(5)}.${c.getLong(6)}.${if (c.columnCount > 7) c.getLong(7) else 0}"
-                    val cached = (cache[id.toString()] as? String)?.split('|')
-                    if (cached?.firstOrNull() == revision && cached.size == 6) {
-                        index[id.toString()] = cached.joinToString("|")
-                        if (cached[4] != "-1") result.add(Candidate(id, revision, time, source, cached[3].toLong(),
-                            cached[4].toInt(), cached[5].split(',').filter(String::isNotBlank).toSet()))
+                    val cachedRaw = cache[id.toString()] as? String
+                    val cached = cachedRaw?.let { cachedCandidate(id, revision, time, source, it) }
+                    if (cached != null) {
+                        index[id.toString()] = cached.encode()
+                        if (cached.quality != -1) result.add(cached)
                         continue
                     }
                     pending.add(Candidate(id, revision, time, source, 0, 0, emptySet()))

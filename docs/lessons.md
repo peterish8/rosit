@@ -1,5 +1,11 @@
 # Lessons
 
+## 2026-12-28 — Recovery and suggestion identity
+
+- A restored recording draft must never resolve a missing backup target to an unrelated local memory with the same ID. Check that the target belongs to the backup before remapping it.
+- A gallery row ID can be reused. Do not apply an individual photo exclusion to a new photo based on that ID alone; test changed dates and ambiguous fingerprints as well.
+- Compose's test clock does not advance a microphone worker's captured audio. Wait for recorder progress when a test requires a playable recording.
+
 ## 2026-12-27 — Journal suggestions: dismissed photos resurfaced
 
 **1. A dismissed incident could return after a photo rescan.** Correcting capture times moved the same photos to another day.
