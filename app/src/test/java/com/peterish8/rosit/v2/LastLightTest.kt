@@ -209,6 +209,58 @@ class BackupTest {
         assertEquals("Its letter stays.", repo.memory(target.memoryId)?.story)
     }
 
+    @Test fun aVoiceFromAMomentAgoComesBackAtOnceAndOneStillBeingRecordedIsLeftAlone() = kotlinx.coroutines.runBlocking {
+        fresh()
+        val repo = RositData.repository(ctx)
+        val folder = checkNotNull(voiceFile(ctx, "x").parentFile).apply { deleteRecursively(); mkdirs() }
+        val kept = repo.save(MemoryDraft(id = "already-kept", story = "Kept"))
+        // What a process killed in the middle leaves: the header is a second old and half a sample is at the end.
+        val dead = voiceFile(ctx, "ended"); WavFile(dead).use { it.write(ByteArray(300) { 1 }, 300) }; dead.appendBytes(ByteArray(151) { 2 })
+        val empty = voiceFile(ctx, "empty"); WavFile(empty).close()
+        val stuck = java.io.File(folder, "a-stuck.wav").apply { mkdirs() }
+        val leftover = voiceFile(ctx, kept.memoryId); WavFile(leftover).use { it.write(ByteArray(200) { 3 }, 200) }
+        val live = voiceFile(ctx, "live"); val writer = WavFile(live); writer.write(ByteArray(500) { 4 }, 500)
+        LiveVoices.hold(live); val bytes = live.readBytes()
+        try {
+            recoverVoices(ctx)
+            val drafts = repo.recoveredDraftsWithMedia().associate { it.draft.id to it.draft }
+            assertEquals(44L + 451, drafts.getValue("ended").media.single().byteCount)
+            assertFalse(dead.exists()); assertFalse(empty.exists())
+            assertTrue("One that can not be read does not stop the others, and stays", stuck.exists())
+            assertArrayEquals("Not repaired, moved or deleted", bytes, live.readBytes()); assertFalse("live" in drafts)
+            assertFalse(kept.memoryId in drafts); assertTrue(drafts.values.any { d -> d.media.singleOrNull()?.byteCount == 244L })
+        } finally { writer.close(); LiveVoices.release(live) }
+        recoverVoices(ctx)
+        assertTrue(repo.recoveredDraftsWithMedia().any { it.draft.id == "live" }); assertFalse(live.exists())
+        stuck.delete(); Unit
+    }
+
+    @Test fun aFailedAttachmentLeavesTheDraftAndNoCopy() = kotlinx.coroutines.runBlocking {
+        fresh()
+        val repo = RositData.repository(ctx); val media = PrivateMediaStore(ctx); val sql = RositData.database(ctx).openHelper.writableDatabase
+        val wav = java.io.File(ctx.cacheDir, "attach-fails.wav"); wav.delete()
+        WavFile(wav).use { it.write(ByteArray(600) { 12 }, 600) }
+        val item = media.stage(ctx.contentResolver, android.net.Uri.fromFile(wav), "audio/wav")
+        val target = repo.save(MemoryDraft(story = "Keep me")).memoryId
+        val draft = MemoryDraft(transcript = "Words", recordingTargetId = target, media = listOf(item)); repo.saveDraft(draft)
+        val originals = java.io.File(ctx.filesDir, "rosit-media/originals"); val before = originals.list().orEmpty().toSet()
+        assertTrue(runCatching { repo.addMedia(target, draft.media, voiceDraft = draft.copy(recordingTargetId = "another")) }.isFailure)
+        assertEquals("A wrong target is refused before anything is copied", before, originals.list().orEmpty().toSet())
+        sql.execSQL("CREATE TEMP TRIGGER full BEFORE INSERT ON memory_assets BEGIN SELECT RAISE(ABORT,'full'); END")
+        try { assertTrue(runCatching { repo.addMedia(target, draft.media, voiceDraft = draft) }.isFailure) } finally { sql.execSQL("DROP TRIGGER full") }
+        assertEquals(before, originals.list().orEmpty().toSet())
+        assertTrue(media.stagedFile(item.stagingId).isFile)
+        assertNull(repo.memory(target)?.transcript)
+        assertEquals(target, repo.recoveredDraftsWithMedia().single { it.draft.id == draft.id }.draft.recordingTargetId)
+        repo.addMedia(target, draft.media, voiceDraft = draft)
+        assertEquals("Words", repo.memory(target)?.transcript); assertFalse(media.stagedFile(item.stagingId).exists())
+        // The same sound twice: the words are added and the draft is done with.
+        val again = media.stage(ctx.contentResolver, android.net.Uri.fromFile(wav), "audio/wav"); val same = draft.copy(id = "same-sound", clientSaveId = "same-sound", transcript = "More", media = listOf(again))
+        repo.saveDraft(same); repo.addMedia(target, same.media, voiceDraft = same)
+        assertEquals(1, repo.memory(target)?.assets?.size); assertEquals("Words\n\nMore", repo.memory(target)?.transcript)
+        assertFalse(repo.recoveredDraftsWithMedia().any { it.draft.id == same.id })
+    }
+
     @Test fun additionalRecordingTargetFollowsItsMemoryIdDuringAdditiveRestore() = kotlinx.coroutines.runBlocking {
         fresh()
         val repo = RositData.repository(ctx)

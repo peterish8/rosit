@@ -407,7 +407,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val working = a.library.drafts.any { it.draft.id == id && it.job?.state == LetterJobs.WORKING }
         val recoveryTarget = c.state.draft.recordingTargetId
         if (recoveryTarget != null) {
-            showRecordingRecovery(id, returnToDrafts = false)
+            showRecordingRecovery(id, returnToDrafts = a.route in MAKING)
             return@launch
         }
         mute = c.state.voice != null && c.state.said.isBlank() && c.state.draft.story.isNullOrBlank()
@@ -445,6 +445,11 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
                     st.ask = null
                     keepRecoveredAsNew(id, current)
                 })
+        } else if (c.state.voice == null && c.voiceWaiting()) {
+            st.ask = Ask("Recording still in Drafts", "It could not be opened just now. Free some space on this phone, then try again. Nothing is lost.", "Try again", "Leave it in Drafts",
+                close = ::leaveDrafts,
+                run = { if (current()) { st.ask = null; open(id) } },
+                noRun = ::leaveDrafts)
         } else {
             val reason = if (trashed != null) "That memory is in the Bin." else if (target == null) "That memory is no longer here." else "There is no saved audio to add."
             st.ask = Ask("Recording still in Drafts", "$reason Your words and recording are still here.", "Keep as a new memory", "Leave it in Drafts",
@@ -469,10 +474,16 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun rejoin() {
         if (a.route !in MAKING || st.roll.isNotEmpty() && a.route != "write") return
         if (c.state.empty && c.state.said.isBlank() && !c.state.recording) { if (a.route != "pick" && a.route != "cam") a.reset(); if (a.route == "pick") recent(); return }
+        c.state.draft.recordingTargetId?.let { target ->
+            // Added while Rosit was locked: there is nothing left to ask.
+            if (c.state.kept) { a.reset("memory/$target"); return }
+            // Still being recorded, or already on its way into the memory: that goes on by itself.
+            if (c.state.recording || c.state.finishing || c.state.saving || waiting?.isActive == true) { st.hold = c.state.held; return }
+        }
         val route = a.route; val photos = c.state.photos; clear(); c.origin.clear()
         st.roll = photos.map { Shot("g:${it.stagingId}", c.file(it)) }; photos.forEach { c.origin["g:${it.stagingId}"] = it }; st.chosen = st.roll.map { it.key }
         st.hold = c.state.held; mute = c.state.voice != null && c.state.said.isBlank() && c.state.draft.story.isNullOrBlank()
-        if (c.state.draft.recordingTargetId != null && !c.state.recording) {
+        if (c.state.draft.recordingTargetId != null) {
             showRecordingRecovery(c.state.draft.id, returnToDrafts = true)
             return
         }

@@ -104,7 +104,7 @@ object LetterJobs {
             NotificationManagerCompat.from(app).notify(draftId.hashCode(), NotificationCompat.Builder(app, CHANNEL).setSmallIcon(R.drawable.ph_heart)
                 .setContentTitle("Your letter is ready").setContentText("Open Rosit to read it and keep it.")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
-        } catch (_: SecurityException) { }
+        } catch (_: SecurityException) { /* Notifications were switched off just now. The letter waits in the app. */ }
     }
 }
 

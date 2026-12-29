@@ -128,7 +128,7 @@ class Ask(val title: String, val text: String, val yes: String?, val no: String 
                 T(yes, 18f, 26f, color = if (!now.ready) DIM else if (now.red) Color.White else WHITE_INK, lines = 1, most = 1.2f) } }
             // Side by side when both can be read on one line, otherwise one above the other.
             if (now.yes == null) No(Modifier.padding(top = 22.dp).fillMaxWidth())
-            else if (max(now.yes.length, now.no.length) * min(LocalText.current, 1.2f) > 15) Column(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Yes(Modifier.fillMaxWidth()); No(Modifier.fillMaxWidth()) }
+            else if (max(now.yes.length, now.no.length) * min(LocalText.current, 1.2f) > 13) Column(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Yes(Modifier.fillMaxWidth()); No(Modifier.fillMaxWidth()) }
             else Row(Modifier.padding(top = 22.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) { No(Modifier.weight(1f)); Yes(Modifier.weight(1f)) }
         }
     } }

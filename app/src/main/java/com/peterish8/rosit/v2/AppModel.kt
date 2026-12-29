@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -33,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +46,8 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+
+private const val IMAGE = "image/"
 
 /** One memory, ready to draw. */
 data class Mem(
@@ -152,6 +156,8 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
                 }
         }
     }
+    /** Waits until recordings an ended process left are back in their drafts and the library is read. A failure is waited out until Try again works. */
+    suspend fun whenRead() { snapshotFlow { library }.first { it.loaded && it.problem == null } }
     fun reload() { if(opened) { refresh.tryEmit(Unit); if (!shelf.loaded) viewModelScope.launch { shelf.load() } } else { library=Library(); open() } }
     /** After a backup came back, books may have come with it. */
     fun reloadAll() { reload(); viewModelScope.launch { shelf.load() } }
@@ -170,13 +176,13 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         val tints = db.v2Dao().tints().associate { it.assetId to it.color }
         fun ui(m: MemoryRecord): Mem {
             val at = Instant.ofEpochMilli(m.eventDate).atZone(zone)
-            val photos = m.assets.filter { it.mimeType.startsWith("image/") }
+            val photos = m.assets.filter { it.mimeType.startsWith(IMAGE) }
             val videos = m.assets.filter { it.mimeType.startsWith("video/") }.mapNotNull { a ->
                 files[a.id]?.let { file -> Clip(a.id, file, poster(media.posters, a.sha256, file), clipLength(a.sha256, file)) }
             }
             val videoById = videos.associateBy { it.id }
             val slides = m.assets.mapNotNull { asset -> when {
-                asset.mimeType.startsWith("image/") -> files[asset.id]?.let { MemorySlide.Photo(asset.id, it) }
+                asset.mimeType.startsWith(IMAGE) -> files[asset.id]?.let { MemorySlide.Photo(asset.id, it) }
                 asset.mimeType.startsWith("video/") -> videoById[asset.id]?.let { MemorySlide.Video(it) }
                 else -> null
             } }
@@ -188,7 +194,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
         }
         val memories = records.map(::ui).sortedByDescending { it.at }
         val drafts = repo.recoveredDraftsWithMedia().map { it.draft }.filterNot { it.id.startsWith("edit-") }.map { d ->
-            DraftCard(d, d.media.firstOrNull { it.mimeType.startsWith("image/") }?.let { media.stagedFile(it.stagingId) }, times[d.id] ?: d.eventDate, jobs.firstOrNull { it.draftId == d.id })
+            DraftCard(d, d.media.firstOrNull { it.mimeType.startsWith(IMAGE) }?.let { media.stagedFile(it.stagingId) }, times[d.id] ?: d.eventDate, jobs.firstOrNull { it.draftId == d.id })
         }.sortedByDescending { it.updatedAt }
         val hidden = try { KeepsakeRules.hidden(getApplication(), db) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { null }
@@ -217,7 +223,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     /** The page behind a letter takes its colour from the photo, dark enough for white words. */
     private fun tintNext() = viewModelScope.launch(Dispatchers.IO) {
         val known = db.v2Dao().tints().map { it.assetId }.toSet()
-        val missing = library.memories.mapNotNull { m -> m.record.assets.firstOrNull { it.mimeType.startsWith("image/") }?.takeIf { it.id !in known }?.let { it.id to m.photos.firstOrNull() } }.distinctBy { it.first }
+        val missing = library.memories.mapNotNull { m -> m.record.assets.firstOrNull { it.mimeType.startsWith(IMAGE) }?.takeIf { it.id !in known }?.let { it.id to m.photos.firstOrNull() } }.distinctBy { it.first }
         if (missing.isEmpty()) return@launch
         missing.forEach { (id, file) -> runCatching { db.v2Dao().putTint(PhotoTintEntity(id, file?.let(::tintOf) ?: DEFAULT_TINT)) } }
         refresh.tryEmit(Unit)
@@ -265,11 +271,11 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     fun redate(m: Mem, to: LocalDate) = change("The day was not changed.") {
         val before = m.record.eventDate; val at = minOf(m.at.with(to).toInstant().toEpochMilli(), maxOf(before, System.currentTimeMillis()))
         repo.setDay(m.id, at)
-        say("Now on ${to.format(day("d MMMM yyyy"))}", "Undo") { change("The day was not changed.") { repo.setDay(m.id, before); say("Back where it was") } }
+        say("Now on ${to.format(day(WHOLE_DATE))}", "Undo") { change("The day was not changed.") { repo.setDay(m.id, before); say("Back where it was") } }
     }
     /** More photos for a memory that is already kept. All of them, or none. */
     fun movePhoto(memory: Mem, from: Int, to: Int) {
-        val ids = memory.record.assets.filter { it.mimeType.startsWith("image/") }.map { it.id }
+        val ids = memory.record.assets.filter { it.mimeType.startsWith(IMAGE) }.map { it.id }
         if (from == to || from !in ids.indices || to !in ids.indices || ids.size != memory.photos.size) return
         val next = ids.toMutableList().apply { add(to, removeAt(from)) }
         change("The photos changed. Open this memory again.") {
@@ -281,11 +287,11 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     }
 
     fun addPhotos(id: String, uris: List<Uri>) { if (uris.isNotEmpty()) change("The photos were not added. The memory is as it was.") {
-        val room = MOST_PHOTOS - (repo.memory(id) ?: error("Memory not found")).assets.count { it.mimeType.startsWith("image/") }
+        val room = MOST_PHOTOS - (repo.memory(id) ?: error("Memory not found")).assets.count { it.mimeType.startsWith(IMAGE) }
         if (room <= 0) { say("One memory holds $MOST_PHOTOS photos"); return@change }
         val staged = ArrayList<StagedMedia>()
         try {
-            uris.take(room).forEach { uri -> val item = media.stage(getApplication<Application>().contentResolver, uri); staged += item; require(item.mimeType.startsWith("image/") && opens(media.stagedFile(item.stagingId))) { "Unsupported media type" } }
+            uris.take(room).forEach { uri -> val item = media.stage(getApplication<Application>().contentResolver, uri); staged += item; require(item.mimeType.startsWith(IMAGE) && opens(media.stagedFile(item.stagingId))) { "Unsupported media type" } }
             val fresh = repo.addMedia(id, staged, MOST_PHOTOS)
             if (fresh.isEmpty()) say("Already in this memory")
             else say((if (fresh.size == 1) "One photo added" else "${fresh.size} photos added") + if (uris.size > room) ". A memory holds $MOST_PHOTOS" else "", "Undo") { change("They are still in the memory.") { repo.removeMedia(id, fresh); say("Taken out again") } }
@@ -361,7 +367,7 @@ class AppModel(application: Application, private val handle: SavedStateHandle) :
     }
     fun pinBucket(b: BucketEntity) = change("That was not changed. Try again.") { repo.changeBucket(b.id) { it.copy(pinned = !it.pinned) } }
     fun cover(b: BucketEntity, m: Mem) = change("The cover was not changed. Try again.") {
-        val photo = m.record.assets.firstOrNull { it.mimeType.startsWith("image/") } ?: run { say("That memory has no photo"); return@change }
+        val photo = m.record.assets.firstOrNull { it.mimeType.startsWith(IMAGE) } ?: run { say("That memory has no photo"); return@change }
         repo.changeBucket(b.id) { it.copy(coverAssetId = photo.id) }; say("Now the cover of ${b.name}")
     }
     fun removeBucket(b: BucketEntity, into: BucketEntity? = null) = change("The bucket is still here. Try again.") {
@@ -414,7 +420,7 @@ fun whenText(at: ZonedDateTime, today: LocalDate = LocalDate.now()): String {
     val time = clock(at.hour * 60 + at.minute)
     return when (ChronoUnit.DAYS.between(at.toLocalDate(), today)) {
         0L -> "Today, $time"; 1L -> "Yesterday, $time"; in 2L..6L -> "${at.format(day("EEEE"))}, $time"
-        else -> at.format(day(if (at.year == today.year) "EEEE d MMMM" else "d MMMM yyyy"))
+        else -> at.format(day(if (at.year == today.year) "EEEE d MMMM" else WHOLE_DATE))
     }
 }
 
@@ -423,7 +429,7 @@ fun metaText(m: Mem): String {
     val where = when (m.buckets.size) { 0 -> ""; 1 -> " In ${m.buckets[0].name}"; 2 -> " In ${m.buckets[0].name} and ${m.buckets[1].name}"; else -> " In ${m.buckets[0].name} and ${m.buckets.size - 1} more" }
     val who = m.record.people.map { it.name }
     val people = when (who.size) { 0 -> ""; 1 -> "ith ${who[0]}"; else -> "ith ${who.dropLast(1).joinToString(", ")} and ${who.last()}" }
-    val days = ChronoUnit.DAYS.between(m.day, LocalDate.now()); val on = if (days < 2) whenText(m.at) else m.at.format(day(if (m.at.year == LocalDate.now().year) "EEEE d MMMM" else "d MMMM yyyy"))
+    val days = ChronoUnit.DAYS.between(m.day, LocalDate.now()); val on = if (days < 2) whenText(m.at) else m.at.format(day(if (m.at.year == LocalDate.now().year) "EEEE d MMMM" else WHOLE_DATE))
     return "$on.$where" + (if (people.isEmpty()) "" else if (where.isEmpty()) " W$people" else ", w$people") + if (where.isEmpty() && people.isEmpty()) "" else "."
 }
 

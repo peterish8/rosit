@@ -46,6 +46,17 @@ class WavFile(val file: File) : java.io.Closeable {
 }
 
 /**
+ * The voice files this process is writing, or is still putting into a draft.
+ * A file that is not here has no writer: the process that made it has ended. Its age says nothing about that.
+ */
+internal object LiveVoices {
+    private val held = HashMap<String, Int>()
+    @Synchronized fun hold(file: File) { held.merge(file.path, 1, Int::plus) }
+    @Synchronized fun release(file: File) { held.computeIfPresent(file.path) { _, n -> (n - 1).takeIf { it > 0 } } }
+    @Synchronized operator fun contains(file: File) = file.path in held
+}
+
+/**
  * Rosit records the voice itself and, from Android 13, hands a copy of the same sound to the phone's
  * own speech recogniser. The recording is therefore kept even when no words come out.
  */
@@ -74,7 +85,8 @@ class VoiceCapture(
         val smallest = AudioRecord.getMinBufferSize(WavFile.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, WavFile.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(smallest, 0) + 6_400)
         if (mic.state != AudioRecord.STATE_INITIALIZED) { mic.release(); error("microphone") }
-        val wav = try { WavFile(file) } catch (e: Exception) { mic.release(); throw e }
+        LiveVoices.hold(file)
+        val wav = try { WavFile(file) } catch (e: Exception) { LiveVoices.release(file); mic.release(); throw e }
         running = true
         if (Build.VERSION.SDK_INT >= 33) runCatching {
             if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) listen()
@@ -97,7 +109,7 @@ class VoiceCapture(
                     main.post { if (running) onLevel(level, at) }
                 }
             } catch (e: Exception) { problem = plainProblem(e) } finally {
-                runCatching { mic.stop() }; mic.release(); runCatching { wav.close() }
+                runCatching { mic.stop() }; mic.release(); runCatching { wav.close() }; LiveVoices.release(file)
             }
             problem?.let { text -> main.post { running = false; stopListening(); onStopped(text) } }
         }

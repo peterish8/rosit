@@ -97,7 +97,7 @@ private fun tall(m: YearMonth) = 158f + 48 * weeksOf(m)
             Item("Save text file", Icon.Pen) { st.menu = false; mem?.let { f.exportLetter(it.id) } })
         val edit = listOfNotNull(
             Item("Words and P.S.", Icon.Pen) { st.menu = false; a.go("edit/${mem?.id}") },
-            if (photo != null && mem != null) Item("Remove this photo", Icon.Trash) {
+            if (photo != null) Item("Remove this photo", Icon.Trash) {
                 st.menu = false
                 a.removePhoto(mem, photo)
             } else null,

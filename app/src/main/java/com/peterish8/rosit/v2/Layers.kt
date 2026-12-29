@@ -110,7 +110,10 @@ private class Fade {
             if (model is Bitmap) { p.picture = Picture(model); return@LaunchedEffect }
             val side = if (p.big) 1600 else if (p.mid) 800 else 420
             val result = SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(model).size(side, side).allowHardware(hardwarePictures).build())
-            if (result is SuccessResult) runCatching { result.image.toBitmap() }.getOrNull()?.let { if (p.shownModel != null && p.shownModel != model && p.picture != null) st.swapped(p); p.picture = Picture(it); p.shownModel = model }
+            val made = if (result is SuccessResult) runCatching { result.image.toBitmap() }.getOrNull() else null
+            if (made != null) { if (p.shownModel != null && p.shownModel != model && p.picture != null) st.swapped(p); p.picture = Picture(made); p.shownModel = model; p.failed = null }
+            // Never the photo before it in its place. One that was already here, only smaller, stays.
+            else if (p.shownModel != model) { p.picture = null; p.shownModel = null; p.failed = model }
         }
     }
 }

@@ -64,7 +64,7 @@ import java.time.*
     }
     val thought = entries.firstOrNull { it.id == thoughtId } ?: entries.firstOrNull()
     BackHandler(active && calendar) { calendar = false }
-    Sheet(st, "journal", selected.format(day("d MMMM yyyy")), top = 114f,
+    Sheet(st, "journal", selected.format(day(WHOLE_DATE)), top = 114f,
         back = { if (calendar) calendar = false else a.back() }, headerAction = {
             Round(if (calendar) Icon.Close else Icon.Calendar, if (calendar) "Close calendar" else "Calendar", 326f) {
                 calendar = !calendar
@@ -109,7 +109,7 @@ import java.time.*
                                         val date = month.atDay(n)
                                         val kept = date.toString() in saved
                                         val unfinished = date.toString() in pending
-                                        val label = date.format(day("d MMMM yyyy")) +
+                                        val label = date.format(day(WHOLE_DATE)) +
                                             (if (kept) ", saved" else "") + (if (unfinished) ", unfinished thought" else "")
                                         Tap(label, {
                                             calendar = false
@@ -223,7 +223,7 @@ import java.time.*
         val zone = row?.let { ZoneId.of(it.zone) } ?: memory.at.zone
         fun stamp(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).format(day("d MMM yyyy, h:mm a z"))
         Question("About this entry", buildString {
-            append("About " + selected.format(day("d MMMM yyyy")))
+            append("About " + selected.format(day(WHOLE_DATE)))
             append("\nAdded " + stamp(row?.created ?: memory.record.createdAt))
             row?.started?.let { append("\nRecording started " + stamp(it)) }
             row?.ended?.let { append("\nRecording ended " + stamp(it)) }

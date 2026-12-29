@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.BookFileEntity
 import com.peterish8.rosit.data.BookStore.Companion.FELT
 import com.peterish8.rosit.data.BookStore.Companion.SAID
@@ -78,6 +79,8 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.max
+
+private const val DELETE_BOOK = "Delete this book"
 
 private val WAITING = Color(0xFF9AA4CC)
 private val RED_INK = Color(0xFFFF7A72)
@@ -172,7 +175,7 @@ internal fun pulled(from: Float, way: Float, low: Float = 0f, high: Float = 1f):
     @Composable fun Voice(id: String, file: BookFileEntity, sound: File, n: Int, gone: Boolean) = Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { val on = tape.playing && heard == sound
         Tap(if (on) "Stop" else "Hear your voice", { if (heard != sound) { tape.load(sound); heard = sound }; tape.toggle() }, Modifier.height(48.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f), enabled = k.talking == null) { Row(Modifier.padding(start = 14.dp, end = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(if (on) Icon.Pause else Icon.Play, 20f); val s = remember(sound) { ((sound.length() - WavFile.HEADER) / WavFile.BYTES_PER_SECOND).toInt() }; T((if (n > 0) "And more, " else "Your voice, ") + "${s / 60}:${"%02d".format(s % 60)}", 16f, 22f, lines = 1, tabular = true, most = 1.2f) } }
         if (gone) Tap("Delete this recording", { quiet(); k.remove(id, file.part, file) }, Modifier.size(48.dp), enabled = k.talking == null) { Glyph(Icon.Trash, 19f, RED_INK) } }
-    Kid(st, "b-top", 0, on = { it.s == "book" }) { Round(Icon.Back, "Back", 16f) { a.back() }; Round(Icon.Trash, "Delete this book", 268f) { st.sure = true }; Round(Icon.Pen, "Change this book", 326f) { b?.let { a.go("bookedit/${it.id}") } } }
+    Kid(st, "b-top", 0, on = { it.s == "book" }) { Round(Icon.Back, "Back", 16f) { a.back() }; Round(Icon.Trash, DELETE_BOOK, 268f) { st.sure = true }; Round(Icon.Pen, "Change this book", 326f) { b?.let { a.go("bookedit/${it.id}") } } }
     Kid(st, "b-body", 1, Modifier.at(0f, 116f).box(390f, st.h - 228), on = { it.s == "book" }) { if (b != null) Box(Modifier.fillMaxSize().verticalScroll(st.scroll("book"))) {
         b.photos.forEachIndexed { i, _ -> val p = st.bookPose(i, b.photos.size); if (i != k.face) Tap("Photo ${i + 1} of ${b.photos.size}", { k.face = i }, Modifier.at(p.x, p.y - 116).box(p.w, p.h), RoundedCornerShape(p.r.dp)) { } }
         Column(Modifier.padding(start = 36.dp, end = 36.dp, top = 284.dp)) {
@@ -194,8 +197,8 @@ internal fun pulled(from: Float, way: Float, low: Float = 0f, high: Float = 1f):
     LaunchedEffect(st.s, st.id, k.loaded) { if (st.s == "bookedit" && k.loaded) st.id?.let(k::edit) else if (st.s.isNotEmpty() && st.s !in setOf("bookedit", "lock")) k.leave() }
     var into by rememberSaveable { mutableStateOf<String?>(null) }; var shot by rememberSaveable { mutableStateOf<String?>(null) }; var asked by rememberSaveable { mutableStateOf(SAID) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(BOOK_PHOTOS)) { all -> into?.let { k.add(it, all) } }
-    val take = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> val file = shot?.let(::File); shot = null; if (ok && file != null && file.length() > 0) into?.let { k.add(it, listOf(Uri.fromFile(file)), file) } else file?.delete() }
-    fun camera() { val file = File(context.cacheDir, "camera/${System.currentTimeMillis()}.jpg"); file.parentFile?.run { mkdirs(); listFiles()?.forEach { it.delete() } }; shot = file.path; into = st.id
+    val take = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> val file = shot?.let(::File); shot = null; if (ok && file != null && file.length() > 0) into?.let { k.add(it, listOf(Uri.fromFile(file)), file) } else file?.discard() }
+    fun camera() { val file = File(context.cacheDir, "camera/${System.currentTimeMillis()}.jpg"); file.parentFile?.run { mkdirs(); listFiles()?.forEach { it.discard() } }; shot = file.path; into = st.id
         runCatching { take.launch(FileProvider.getUriForFile(context, "${context.packageName}.keepsakes.files", file)) }.onFailure { a.say("No camera app could be opened. Choose a photo instead.") } }
     val see = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) camera() else a.say("The camera is off for Rosit. Choose a photo instead.") }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) { quiet(); k.talk(asked) } else a.say("The microphone is off for Rosit. You can write instead.") }
@@ -228,7 +231,7 @@ internal fun pulled(from: Float, way: Float, low: Float = 0f, high: Float = 1f):
                 else Write(text, { k.answer(part, it) }, if (part == SAID) "The story, or the one idea that stayed" else if (part == FELT) "Laughed, cried, called someone" else "What stayed, what changed, what you did not feel", Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 60.dp), options = sentence)
                 w.files.filter { it.part == part }.forEachIndexed { n, v -> w.file(v)?.let { Voice(w.id, v, it, n, !on && !wait) } }
             }
-            if (one == null && !w.empty) Tap("Delete this book", { st.sure = true }, Modifier.padding(top = 30.dp).heightIn(min = 48.dp), RoundedCornerShape(24.dp)) { Row(Modifier.padding(end = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Glyph(Icon.Trash, 20f, RED_INK); T("Delete this book", 17f, 24f, color = RED_INK, most = 1.3f) } }
+            if (one == null && !w.empty) Tap(DELETE_BOOK, { st.sure = true }, Modifier.padding(top = 30.dp).heightIn(min = 48.dp), RoundedCornerShape(24.dp)) { Row(Modifier.padding(end = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Glyph(Icon.Trash, 20f, RED_INK); T(DELETE_BOOK, 17f, 24f, color = RED_INK, most = 1.3f) } }
             Box(Modifier.height(30.dp))
         }
     } }

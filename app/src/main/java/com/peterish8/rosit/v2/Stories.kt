@@ -1,18 +1,22 @@
 package com.peterish8.rosit.v2
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,21 +37,22 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
+
+/** How long a page of a playing story stays, as in the letter. */
+private const val STORY_PAGE = 5_500
 
 private fun Library.storyItems(): List<StoryItem> {
     val own = memories.filter { it.guest == null }
     val moments = own.filter { it.id !in journals }.map { m ->
-        StoryItem("memory:${m.id}", m.title.ifBlank { "Memory" }, m.day, m.face.firstOrNull()?.takeIf { it.isFile },
+        StoryItem("$MEMORY_REF${m.id}", m.title.ifBlank { "Memory" }, m.day, m.face.firstOrNull()?.takeIf { it.isFile },
             "memory/${m.id}", m.buckets.associate { it.id to it.name }, m.videos.isNotEmpty(), m.photos.filter { it.isFile })
     }
     val days = own.filter { it.id in journals }.groupBy { journals.getValue(it.id).day }
     val reflections = days.map { (date, entries) ->
         val localDate = LocalDate.parse(date)
         val cover = entries.sortedBy { journals.getValue(it.id).created }.firstNotNullOfOrNull { entry -> entry.face.firstOrNull { it.isFile } }
-        StoryItem("day:$date", "Journal · ${localDate.format(day("d MMMM yyyy"))}", localDate, cover, "journal/$date",
+        StoryItem("day:$date", "Journal · ${localDate.format(day(WHOLE_DATE))}", localDate, cover, "journal/$date",
             entries.flatMap { it.buckets }.associate { it.id to it.name }, entries.any { it.videos.isNotEmpty() },
             entries.sortedBy { journals.getValue(it.id).created }.flatMap { it.photos }.filter { it.isFile })
     }
@@ -56,16 +61,16 @@ private fun Library.storyItems(): List<StoryItem> {
 
 private fun StoryRow.summary(index: Map<String, StoryItem>): StoryItem {
     val links = members()
-    return StoryItem("collection:$id", title, start?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: links.mapNotNull { index[it]?.date }.minOrNull(),
+    return StoryItem("$STORY_REF$id", title, start?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: links.mapNotNull { index[it]?.date }.minOrNull(),
         links.firstNotNullOfOrNull { index[it]?.photo }, "stories/$id", photos = links.flatMap { index[it]?.photos.orEmpty() })
 }
 
 private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, visited: Set<String> = emptySet()): List<Mem> = when {
-    ref.startsWith("memory:") -> memories.filter { it.id == ref.removePrefix("memory:") }
+    ref.startsWith(MEMORY_REF) -> memories.filter { it.id == ref.removePrefix(MEMORY_REF) }
     ref.startsWith("day:") -> memories.filter { journals[it.id]?.day == ref.removePrefix("day:") }
         .sortedBy { journals[it.id]?.created }
-    ref.startsWith("collection:") && ref in visited -> emptyList()
-    ref.startsWith("collection:") -> byStory[ref.removePrefix("collection:")]?.members().orEmpty()
+    ref.startsWith(STORY_REF) && ref in visited -> emptyList()
+    ref.startsWith(STORY_REF) -> byStory[ref.removePrefix(STORY_REF)]?.members().orEmpty()
         .flatMap { storyMemories(it, byStory, visited + ref) }
     else -> emptyList()
 }
@@ -115,7 +120,7 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
         val stories = rows
         if (failure || stories == null) {
             if (failure) RositSecondaryButton("Couldn’t load stories. Try again", { retry++ })
-            else T("Loading stories…", 18f, 24f, Modifier.padding(28.dp))
+            else Late { T("Loading stories…", 18f, 24f, Modifier.padding(28.dp), color = NIGHT_META) }
             return@Sheet
         }
         val lib = a.library
@@ -138,10 +143,12 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
         }
         val selected = st.id?.let(byId::get)
         SideEffect {
-            st.storyCards = shelfCards
+            // While a story is written, its shelf is out of the way.
+            st.storyEditing = editing != null
+            st.storyCards = if (editing == null) shelfCards else emptyList()
             st.storyCardTops.keys.retainAll(shelfCards.map { it.id }.toSet())
             st.storyDetail = selected != null && editing == null
-            if (!st.storyDetail) { st.storyEntries = emptyList(); st.storyFocus = null; st.storyLook(0) }
+            if (!st.storyDetail) { st.storyFocus = null; st.storyLook(0) }
         }
         var readerIndex by remember(st.id) { mutableIntStateOf(0) }
         var playing by remember(st.id) { mutableStateOf(false) }
@@ -158,7 +165,7 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                         check(current.firstOrNull { it.id == row.id } == byId[row.id])
                         if (remove) {
                             dao.remove(row.id)
-                            val ref = "collection:${row.id}"
+                            val ref = "$STORY_REF${row.id}"
                             current.filter { it.kind == "chapter" && ref in it.members() }.forEach {
                                 dao.put(it.withMembers(it.members() - ref).copy(updated = now))
                             }
@@ -195,13 +202,12 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                 val current = slide?.item?.copy(photo = slide.photo, photos = listOfNotNull(slide.photo))
                 val focus = current?.let { item -> lib.storyMemories(item.ref, byId).let { memories -> memories.firstOrNull { item.photo != null && item.photo in it.face } ?: memories.firstOrNull { it.face.isNotEmpty() } ?: memories.firstOrNull() } }
                 val words = current?.let { item -> when {
-                    item.ref.startsWith("memory:") -> lib.memories.firstOrNull { "memory:${it.id}" == item.ref }?.letter.orEmpty()
+                    item.ref.startsWith(MEMORY_REF) -> lib.memories.firstOrNull { "$MEMORY_REF${it.id}" == item.ref }?.letter.orEmpty()
                     item.ref.startsWith("day:") -> lib.memories.filter { lib.journals[it.id]?.day == item.ref.removePrefix("day:") }
                         .sortedBy { lib.journals[it.id]?.created }.joinToString("\n\n") { it.letter }
                     else -> ""
                 } }.orEmpty()
                 SideEffect {
-                    st.storyEntries = entries.flatMap { lib.storyMemories(it.ref, byId) }.distinctBy { it.id }
                     st.storyPlayer = storyPlayer && active
                     // A video's poster is a shelf cover, not a story photo. Only let the Stage
                     // draw a frame when this exact slide owns a still photo.
@@ -217,13 +223,18 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                     if (readerIndex >= slides.size) readerIndex = (slides.size - 1).coerceAtLeast(0)
                 }
                 val focusSprite = focus?.let { item -> st.sprites.firstOrNull { it.key == "m:${item.id}" } }
-                val photoReady = current?.photo == null || !current.photo.isFile || (focusSprite?.picture != null && focusSprite.shownModel == current.photo)
+                val broken = current?.photo != null && focusSprite?.failed == current.photo
+                val photoReady = current?.photo == null || broken || (focusSprite?.picture != null && focusSprite.shownModel == current.photo)
+                val canPlay = !LocalCalm.current && current?.hasVideo != true && slides.size > 1
+                val filled = remember(selected.id, readerIndex) { Animatable(if (playing) 0f else 1f) }
                 LaunchedEffect(playing, readerIndex, slides.size, photoReady, current?.hasVideo, current?.photo, active, st.locked, st.storyMode) {
                     // A still frame is not video playback. Stop at video entries and let the owner open
                     // the memory's real player or manually continue to the next story item.
                     if (current?.hasVideo == true) playing = false
                     else if (playing && storyPlayer && active && !st.locked && st.storyMode == 0 && photoReady && slides.isNotEmpty()) {
-                        delay(5_500)
+                        // The line above fills while a page waits, and goes on from there after a pause.
+                        if (filled.value >= 1f) filled.snapTo(0f)
+                        filled.animateTo(1f, tween((STORY_PAGE * (1 - filled.value)).toInt(), easing = LinearEasing))
                         if (readerIndex >= slides.lastIndex) playing = false else readerIndex++
                     }
                 }
@@ -231,19 +242,22 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                     T(selected.title, 26f, 32f)
                     T("This story has no saved entries yet.", 18f, 26f, color = NIGHT_META)
                     RositSecondaryButton("Back to collection", { playing = false; storyPlayer = false; st.storyLook(0) })
-                } else if (storyPlayer && st.storyMode == 2 && current != null) StoryFullLetter(
-                    current, words, readerIndex, slides.size, { st.storyLook(0) },
-                    { playing = false; readerIndex = (readerIndex - 1).coerceAtLeast(0) },
-                    { playing = false; if (readerIndex < slides.lastIndex) readerIndex++ },
-                ) else if (storyPlayer && current != null) StoryMemoryFrame(st, current, words, readerIndex, slides.size, playing,
+                } else if (storyPlayer && st.storyMode == 2 && current != null) {
+                    // Several photos of one memory have the same words, so here a step is a memory.
+                    val pages = slides.indices.filter { it == 0 || slides[it].item.ref != slides[it - 1].item.ref }
+                    val page = pages.indexOfLast { it <= slideIndex }
+                    StoryFullLetter(st, current, words, page, pages.size, { st.storyLook(0) },
+                        { pages.getOrNull(page - 1)?.let { readerIndex = it } }, { pages.getOrNull(page + 1)?.let { readerIndex = it } })
+                } else if (storyPlayer && current != null) StoryMemoryFrame(st, current, words, readerIndex, slides.size, playing, canPlay, broken, { filled.value },
                     onPrevious = { playing = false; readerIndex = (readerIndex - 1).coerceAtLeast(0) },
                     onNext = { playing = false; if (readerIndex < slides.lastIndex) readerIndex++ },
                     onPlay = {
                         if (readerIndex >= slides.lastIndex) readerIndex = 0
                         playing = !playing
-                    }, onInteraction = { playing = false }, onOpen = { playing = false; current.route?.let(a::go) },
-                    onExit = { playing = false; storyPlayer = false; st.storyLook(0) })
-                else LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    }, onInteraction = { playing = false }, onOpen = { playing = false; current.route?.let(a::go) })
+                else LazyVerticalStaggeredGrid(StaggeredGridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = padding, verticalItemSpacing = 12.dp, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    fun item(content: @Composable () -> Unit) = item(span = StaggeredGridItemSpan.FullLine) { content() }
+                    val tiles = slides.mapNotNull { slide -> slide.photo?.let { photo -> slide.item.copy(photo = photo, photos = listOf(photo)) } }
                     item { T(selected.title, 26f, 32f) }
                     val range = listOfNotNull(selected.start, selected.end ?: "Open".takeIf { selected.kind == "chapter" }).joinToString(" – ")
                     if (range.isNotEmpty()) item { T(range, 16f, 22f, color = NIGHT_META) }
@@ -251,16 +265,14 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             RositPrimaryButton("Play story", { readerIndex = 0; playing = true; storyPlayer = true }, Modifier.weight(1f))
-                            RositSecondaryButton("Edit and add", { editing = selected }, Modifier.weight(1f))
+                            Pill("Edit and add", Modifier.weight(1f).heightIn(min = 64.dp), Color.White.copy(alpha = .16f), 18f) { editing = selected }
                         }
                     }
                     if (timeline.isEmpty()) item { T("Add a memory or journal to begin.", 18f, 24f, color = NIGHT_META) }
                     if (entries.isNotEmpty()) item { T("In this collection", 22f, 28f) }
-                    item {
-                        StoryPhotoGrid(slides.mapNotNull { slide -> slide.photo?.let { photo -> slide.item.copy(photo = photo, photos = listOf(photo)) } },
-                            { it.route?.let(a::go) })
-                    }
-                    items(timeline) { ref ->
+                    // Tall and short take turns, so the two columns keep close to each other.
+                    itemsIndexed(tiles) { n, tile -> StoryTile(tile, n % 4 == 0 || n % 4 == 3) { tile.route?.let(a::go) } }
+                    items(timeline, span = { StaggeredGridItemSpan.FullLine }) { ref ->
                         val link = index[ref]
                         if (link != null) StoryLine(link, listOfNotNull(link.date?.format(day("d MMM yyyy")), "Open memory").joinToString(" · ")) { link.route?.let(a::go) }
                         else T("Unavailable on this phone", 16f, 24f, color = NIGHT_META)
@@ -282,49 +294,11 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
     }
 }
 
-@Composable private fun StoryFullLetter(
-    item: StoryItem, words: String, position: Int, count: Int,
-    close: () -> Unit, previous: () -> Unit, next: () -> Unit,
-) {
-    Column(Modifier.fillMaxSize().background(Color(4, 7, 26)).storyLetterGesture(item.ref to position, onUp = null, onDown = close).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth().pointerInput(item.ref) {
-            var distance = 0f
-            detectDragGestures(onDrag = { change, amount -> change.consume(); distance += amount.y },
-                onDragEnd = { if (distance > 56f) close(); distance = 0f }, onDragCancel = { distance = 0f })
-        }, verticalAlignment = Alignment.CenterVertically) {
-            RositSecondaryButton("Back to story", close, Modifier.weight(1f))
-            T("${position + 1} of $count", 14f, 20f, Modifier.padding(start = 12.dp), color = NIGHT_META, lines = 1)
-        }
-        T(item.title, 27f, 35f)
-        item.date?.let { T(it.format(day("d MMMM yyyy")), 16f, 22f, color = NIGHT_META) }
-        if (words.isBlank()) T("No words saved with this memory.", 18f, 27f, weight = 400, color = NIGHT_META)
-        else T(words, 20f, 30f, weight = 400)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RositSecondaryButton("Previous", previous, Modifier.weight(1f), enabled = position > 0)
-            RositSecondaryButton("Next", next, Modifier.weight(1f), enabled = position < count - 1)
-        }
+/** One photo of a collection. Two columns of uneven tiles, each only made when it comes near. */
+@Composable private fun StoryTile(item: StoryItem, tall: Boolean, open: () -> Unit) =
+    Tap(item.title, open, Modifier.fillMaxWidth().height(if (tall) 218.dp else 166.dp), RoundedCornerShape(24.dp), Color.White.copy(alpha = .08f)) {
+        AsyncImage(item.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
-}
-
-@Composable private fun StoryPhotoGrid(items: List<StoryItem>, open: (StoryItem) -> Unit) {
-    if (items.isEmpty()) {
-        T("There are no pictures in these entries.", 17f, 24f, color = NIGHT_META)
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.chunked(2).forEachIndexed { row, pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEachIndexed { column, item ->
-                    val height = if ((row + column) % 2 == 0) 218.dp else 166.dp
-                    Tap(item.title, { open(item) }, Modifier.weight(1f).height(height), RoundedCornerShape(24.dp), Color.Transparent) {
-                        AsyncImage(item.photo, item.title, Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)), contentScale = ContentScale.Crop)
-                    }
-                }
-                if (pair.size == 1) Box(Modifier.weight(1f).height(166.dp))
-            }
-        }
-    }
-}
 
 @Composable private fun StoryShelf(
     f: Flow, rows: List<StoryRow>, index: Map<String, StoryItem>, content: List<StoryItem>,
@@ -418,7 +392,7 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
     Tap("${item.title}, $count ${if (count == 1) "item" else "items"}", tap,
         Modifier.fillMaxWidth().height(96.dp).onGloballyPositioned {
             val y = it.positionInRoot().y / stage.density
-            if (y + 96 < 0 || y > stage.h) stage.storyCardTops.remove(row.id) else stage.storyCardTops[row.id] = y
+            if (y + 96 < 0 || y > stage.h) stage.storyCardTops.remove(row.id) else stage.storyCardTops[row.id] = y + 8
         },
         RoundedCornerShape(18.dp), align = Alignment.CenterStart) {
         Column(Modifier.width(220.dp).padding(start = 2.dp)) {
@@ -453,12 +427,12 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
     val candidates = remember(index, links, query, chapter) {
         val added = links.toSet()
         index.values.filter { item ->
-            (chapter || !item.ref.startsWith("collection:")) && item.ref !in added &&
+            (chapter || !item.ref.startsWith(STORY_REF)) && item.ref !in added &&
                 (item.title.contains(query.trim(), true) || item.date?.toString()?.contains(query.trim()) == true)
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 26.dp, end = 26.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             T(if (chapter) "Chapter" else "Collection", 19f, 26f, Modifier.weight(1f))
             RositTextButton(if (busy) "Saving…" else "Save", save, !busy && story.title.isNotBlank() && problem == null)
         }

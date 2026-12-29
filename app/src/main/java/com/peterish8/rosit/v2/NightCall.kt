@@ -29,6 +29,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import com.peterish8.rosit.data.discard
 import kotlinx.coroutines.withContext
 
 /** When tonight's (or tomorrow's) call falls, inside the chosen window. Pure, so it can be tested. */
@@ -179,7 +180,7 @@ object CallPhoto {
             val square = Bitmap.createScaledBitmap(Bitmap.createBitmap(all, (all.width - side) / 2, (all.height - side) / 3, side, side), 512, 512, true)
             made.parentFile?.mkdirs(); check(made.outputStream().use { square.compress(Bitmap.CompressFormat.JPEG, 90, it) })
             use(context, at); true
-        } catch (_: Exception) { made.delete(); false } finally { copy.delete() }
+        } catch (_: Exception) { made.discard(); false } finally { copy.discard() }
     }
     /** 0 brings the moon back. */
     fun use(context: Context, at: Long) { V2Store.update(context) { it.copy(callPhoto = at) }; file(context, at).let { keep -> keep.parentFile?.listFiles()?.filter { it != keep }?.forEach(File::delete) } }

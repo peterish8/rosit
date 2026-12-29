@@ -1,6 +1,8 @@
 package com.peterish8.rosit.v2
 
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
@@ -25,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -52,7 +55,7 @@ abstract class Screens {
     protected val app: Application get() = RuntimeEnvironment.getApplication()
     protected val ids = HashMap<String, String>()
     protected val photos = HashMap<String, File>()
-    protected var gate: Gate? = null
+    protected var gate by androidx.compose.runtime.mutableStateOf<Gate?>(null)
     protected val sent = androidx.compose.runtime.mutableStateOf<android.content.Intent?>(null)
     protected val out = File(System.getProperty("rosit.shots") ?: "build/shots").apply { mkdirs() }
 
@@ -93,18 +96,24 @@ abstract class Screens {
         }
     }
 
-    protected fun open(hour: Float = 18.1f, still: Boolean = false, prefs: V2Prefs = V2Prefs(nightly = true), settings: RositPreferences = RositPreferences(), lock: Boolean = false, live: Boolean = false, news: Updates? = null) {
+    protected fun open(hour: Float = 18.1f, still: Boolean = false, prefs: V2Prefs = V2Prefs(nightly = true), settings: RositPreferences = RositPreferences(), lock: Boolean = false, live: Boolean = false, news: Updates? = null, a: AppModel = AppModel(app, SavedStateHandle()), c: CreateModel = CreateModel(app, SavedStateHandle()), read: Boolean = !lock) {
         if (lock) gate = Gate(true, true, {}, {}, {})
-        val a = AppModel(app, SavedStateHandle()); val c = CreateModel(app, SavedStateHandle())
         st = Stage(a, c).apply { clock = { hour } }
         rule.mainClock.autoAdvance = false
         rule.setContent { Rosit(st, if (live) V2Store.watch(app).collectAsState().value else prefs, settings, still, gate, sent.value, { sent.value = null }, frames = false, news = news) }
-        if (!lock) wait { a.library.memories.isNotEmpty() }
+        if (read) wait { a.library.memories.isNotEmpty() }
         run(3.0)
     }
-    protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: also ${st.also} open ${st.open?.buckets?.map { it.name }} ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
+    protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: also ${st.also} open ${st.open?.buckets?.map { it.name }} ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text} asks ${st.ask?.title} ${st.ask?.yes}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
     protected fun run(seconds: Double) { repeat((seconds * 60).toInt().coerceAtLeast(1)) { rule.runOnUiThread { st.step(1 / 60f) }; rule.mainClock.advanceTimeByFrame() }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
     protected fun go(route: String) { rule.runOnUiThread { if (route == "home") st.a.reset() else st.a.go(route) } }
+    /** What [act] does on the screen comes before any answer from the database, however busy the computer is. */
+    protected fun whileStorageWaits(act: () -> Unit) {
+        val pool = RositData.database(app).queryExecutor; val threads = 4
+        val held = java.util.concurrent.CountDownLatch(threads); val go = java.util.concurrent.CountDownLatch(1)
+        repeat(threads) { pool.execute { held.countDown(); go.await() } }
+        try { check(held.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "The database was not held back" }; rule.runOnUiThread(act) } finally { go.countDown() }
+    }
     /** Presses what a person would press, found by its words or its spoken name. */
     protected fun tapReady(label: String) {
         val matcher = (hasContentDescription(label) or hasText(label)) and hasClickAction()
@@ -315,7 +324,7 @@ class MakingScreensTest : Screens() {
         try {
             val flow = Flow(st, app, pendingScope)
             // Both actions happen in one main-thread turn, before the async draft write can return.
-            rule.runOnUiThread {
+            whileStorageWaits {
                 flow.addRecording(checkNotNull(st.mem(targetId)))
                 st.a.reset()
             }
@@ -340,7 +349,7 @@ class MakingScreensTest : Screens() {
         try {
             val flow = Flow(st, app, pendingScope)
             // Stage records both transitions synchronously, before the draft write can resume.
-            rule.runOnUiThread {
+            whileStorageWaits {
                 flow.addRecording(checkNotNull(st.mem(targetId)))
                 st.locked = true
                 st.locked = false
@@ -439,6 +448,113 @@ class MakingScreensTest : Screens() {
         } finally { pendingScope.cancel() }
     }
 
+    /** What Android hands back after it ended Rosit in the middle of adding a recording: the page, the draft, and a file written a moment ago. */
+    private fun interrupted(targetId: String): String {
+        val id = "interrupted-now"
+        runBlocking { RositData.repository(app).saveDraft(MemoryDraft(id = id, recordingTargetId = targetId)) }
+        WavFile(voiceFile(app, id)).use { it.write(ByteArray(WavFile.BYTES_PER_SECOND) { 9 }, WavFile.BYTES_PER_SECOND) }
+        return id
+    }
+    private fun returned(draft: String, lock: Boolean = false, still: Boolean = true) = open(still = still, lock = lock, read = false,
+        a = AppModel(app, SavedStateHandle(mapOf("stack" to arrayListOf("home", "talk")))), c = CreateModel(app, SavedStateHandle(mapOf("draft" to draft))))
+    private fun voices(id: String) = runBlocking { checkNotNull(RositData.repository(app).memory(id)).assets.count { it.mimeType.startsWith("audio/") } }
+    /** Nothing can be written to the library until the block is let go, as on a slow phone. */
+    private class Slow(app: Application) {
+        private val held = java.util.concurrent.CountDownLatch(1); private val go = java.util.concurrent.CountDownLatch(1)
+        private val thread = kotlin.concurrent.thread { RositData.database(app).openHelper.writableDatabase.run { beginTransactionNonExclusive(); held.countDown(); go.await(); endTransaction() } }
+        init { held.await() }
+        fun end() { go.countDown(); thread.join() }
+    }
+
+    @Test fun immediateRestartWaitsForTheVoiceAndTheLibraryBeforeAsking() {
+        val targetId = ids.getValue("sea"); val before = voices(targetId); val draft = interrupted(targetId)
+        val slow = Slow(app)
+        try {
+            returned(draft)
+            assertFalse(st.a.library.loaded)
+            assertEquals("Nothing is asked before the recording and its memory are there", null, st.ask)
+        } finally { slow.end() }
+        wait { st.ask != null }
+        assertEquals("Add this recording?", st.ask?.title); shot("recovery-add")
+        tapReady("Add it")
+        wait { st.a.route == "memory/$targetId" && voices(targetId) == before + 1 }
+        assertFalse(voiceFile(app, draft).exists())
+    }
+
+    @Test fun lockingWhileTheVoiceIsBroughtBackLoadsNoDraftUntilUnlocked() {
+        val targetId = ids.getValue("sea"); val draft = interrupted(targetId)
+        val slow = Slow(app)
+        try {
+            returned(draft)
+            gate = Gate(true, true, {}, {}, {}); run(.5)
+        } finally { slow.end() }
+        wait { st.a.library.loaded }; run(1.0)
+        assertEquals(null, st.ask)
+        assertFalse("No draft is read while Rosit is locked", st.c.state.draft.id == draft)
+        gate = Gate(false, true, {}, {}, {})
+        wait { st.ask?.title == "Add this recording?" }
+        assertEquals(draft, st.c.state.draft.id)
+    }
+
+    @Test fun aLibraryThatDoesNotOpenKeepsTheRecordingForTryAgain() {
+        val targetId = ids.getValue("sea"); val draft = interrupted(targetId)
+        RositData.database(app).close()
+        RositData::class.java.getDeclaredField("instance").apply { isAccessible = true; set(null, null) }
+        val file = app.getDatabasePath(RositData.DATABASE_NAME); val aside = File(app.cacheDir, "library-aside")
+        aside.delete(); check(file.renameTo(aside)); check(file.mkdir())
+        returned(draft)
+        wait { st.a.library.problem != null }; run(1.0)
+        assertEquals(null, st.ask); assertTrue(voiceFile(app, draft).exists()); shot("recovery-library-problem")
+        check(file.delete()); check(aside.renameTo(file))
+        tapReady("Try again")
+        wait { st.ask?.title == "Add this recording?" }
+    }
+
+    @Test fun aVoiceThatCanNotBePutAwayIsNotCalledMissing() {
+        val targetId = ids.getValue("sea"); val before = voices(targetId); val draft = interrupted(targetId)
+        // No room: nothing can be written where drafts keep their files.
+        val staging = File(app.filesDir, "rosit-media/staging"); val aside = File(app.filesDir, "rosit-media/staging-aside")
+        val a = AppModel(app, SavedStateHandle(mapOf("stack" to arrayListOf("home", "talk")))); val c = CreateModel(app, SavedStateHandle(mapOf("draft" to draft)))
+        check(staging.renameTo(aside)); check(staging.createNewFile())
+        open(still = true, a = a, c = c)
+        wait { st.ask != null }
+        assertEquals("Try again", st.ask?.yes); assertNull("The question says it, and only once", st.c.state.problem); run(1.0); shot("recovery-no-room")
+        assertTrue(voiceFile(app, draft).length() > WavFile.HEADER)
+        check(staging.delete()); check(aside.renameTo(staging))
+        tapReady("Try again")
+        wait { st.ask?.title == "Add this recording?" }
+        tapReady("Add it")
+        wait { voices(targetId) == before + 1 }
+    }
+
+    @Test fun lockingDuringAnAdditionalRecordingComesBackToItAndNotToAQuestion() {
+        open()
+        val targetId = ids.getValue("sea"); val before = voices(targetId)
+        go("memory/$targetId"); run(2.0); tap("More", .7); tap("Add recording", 1.0)
+        wait { st.c.state.recording && st.c.seconds >= .5f }
+        val draft = st.c.state.draft.id
+        runBlocking { recoverVoices(app) }
+        assertTrue("A file still being recorded is left alone", voiceFile(app, draft).exists())
+        rule.runOnUiThread { st.c.flush(); gate = Gate(true, true, {}, {}, {}) }; run(1.0)
+        rule.runOnUiThread { gate = Gate(false, true, {}, {}, {}) }; run(1.5)
+        assertEquals(null, st.ask); assertEquals("talk", st.a.route); assertEquals(draft, st.c.state.draft.id)
+        assertTrue(st.c.state.recording); assertTrue(st.hold)
+        tap("Done talking")
+        wait { st.a.route == "memory/$targetId" && voices(targetId) == before + 1 }
+        assertFalse(voiceFile(app, draft).exists())
+    }
+
+    @Test fun talkingAgainSetsAsideAVoiceThatWasNotKeptYet() {
+        open()
+        rule.runOnUiThread { st.c.begin() }
+        val first = voiceFile(app, st.c.state.draft.id)
+        WavFile(first).use { it.write(ByteArray(400) { 4 }, 400) }
+        rule.runOnUiThread { st.c.talk() }
+        val folder = checkNotNull(first.parentFile)
+        assertTrue(folder.listFiles().orEmpty().any { it != first && it.length() == 444L })
+        rule.runOnUiThread { st.c.begin() }
+    }
+
     @Test fun missingRejoinedTargetCanBeLeftInDrafts() {
         open()
         val draft = recoveredVoice("Missing target recording", "no-such-kept-memory", "Keep this recording")
@@ -471,7 +587,7 @@ class MakingScreensTest : Screens() {
         )
         try {
             val flow = Flow(st, app, pendingScope)
-            rule.runOnUiThread {
+            whileStorageWaits {
                 flow.open(draft.id)
                 st.a.reset()
             }
@@ -492,7 +608,7 @@ class MakingScreensTest : Screens() {
         )
         try {
             val flow = Flow(st, app, pendingScope)
-            rule.runOnUiThread {
+            whileStorageWaits {
                 flow.open(draft.id)
                 st.locked = true
                 st.locked = false
@@ -911,8 +1027,37 @@ class GuardScreensTest : Screens() {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xhdpi")
 class StoryScreensTest : Screens() {
+    private fun keep(vararg keys: String) = runBlocking { RositData.database(app).stories().put(com.peterish8.rosit.data.StoryRow("s", "collection", "A long weekend", "", null, null,
+        org.json.JSONArray().apply { keys.forEach { put("memory:${ids.getValue(it)}") } }.toString(), 1L, 1L)) }
+    private fun play(vararg keys: String) { keep(*keys); go("stories/s"); wait { st.id == "s" && st.storyDetail }; tapReady("Play story"); wait { st.storyPlayer }; run(.5) }
+    private fun at(place: String) = rule.onAllNodes(hasContentDescription(place)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test fun aPlayingStoryGoesOnAndWaitsAtItsEnd() {
+        open(); play("sea", "walk", "chai")
+        wait { at("1 of 3") }; run(2.0); shot("story-playing")
+        wait { at("2 of 3") }; tapReady("Pause"); run(9.0); assertTrue("A pause is a pause", at("2 of 3"))
+        tapReady("Play"); wait { at("3 of 3") }; wait { rule.onAllNodes(hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty() }; run(9.0); assertTrue("It ends on " + (1..3).map { at("$it of 3") }, at("3 of 3")); assertEquals("It can be played again", 1, rule.onAllNodes(hasContentDescription("Play") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+    @Test fun aPhotoThatCanNotBeOpenedDoesNotStopTheStory() {
+        val bad = app.filesDir.walk().filter { it.isFile && it.readBytes().contentEquals(photos.getValue("walk").readBytes()) }.toList(); assertTrue(bad.isNotEmpty()); bad.forEach { it.writeText("not a photo") }
+        open(); play("sea", "walk", "chai"); wait { at("2 of 3") }
+        wait { rule.onAllNodes(hasText("This photo can’t be opened on this phone.")).fetchSemanticsNodes().isNotEmpty() }
+        wait { at("3 of 3") }
+    }
+    @Test fun aPageWithoutAPhotoIsSwipedLikeTheOthers() {
+        open(still = true); play("Rain on the roof", "sea"); wait { at("1 of 2") }; run(1.0); shot("story-words-only")
+        assertTrue("Nothing is said to be missing", rule.onAllNodes(hasText("isn’t available", substring = true)).fetchSemanticsNodes().isEmpty())
+        fun swipe(from: Float, to: Float, y: Float) { rule.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(width * from, height * y)); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(width * (to - from) / 8, 0f)); advanceEventTime(16) }; up() }; run(.6) }
+        swipe(.8f, .2f, .25f); wait { at("2 of 2") }; assertEquals("A sideways swipe opens nothing", 0, st.storyMode)
+        swipe(.2f, .8f, .6f); wait { at("1 of 2") }
+    }
+    @Test fun writingAStoryPutsItsShelfAway() {
+        open(still = true); keep("sea", "walk"); go("stories"); wait { st.storyCards.isNotEmpty() && st.sprites.any { it.key.startsWith("story:") && it.o.x > .9f } }
+        tapReady("New collection"); run(1.0); assertTrue(st.sprites.none { it.key.startsWith("story:") && it.o.x > .01f }); shot("story-new")
+        tapReady("Back"); wait { st.sprites.any { it.key.startsWith("story:") && it.o.x > .9f } }
+    }
     @Test fun collectionShelfDetailAndReaderStayOnTheSameStage() {
         open(still = true)
         val story = com.peterish8.rosit.data.StoryRow(
@@ -928,9 +1073,8 @@ class StoryScreensTest : Screens() {
         wait { st.s == "stories" && st.id == null && st.storyCards.any { it.id == story.id } }
         run(1.0); shot("stories-shelf-new")
         tapReady("A long weekend")
-        wait { st.s == "stories" && st.id == story.id && st.storyEntries.size == 2 }
+        wait { st.s == "stories" && st.id == story.id && st.storyDetail }
         run(1.0); shot("stories-collection-new")
-        assertEquals(listOf("memory:${ids.getValue("sea")}", "memory:${ids.getValue("walk")}"), st.storyEntries.map { "memory:${it.id}" })
 
         tapReady("Play story")
         wait { st.storyPlayer && st.storyFocus != null }
@@ -952,7 +1096,6 @@ class StoryScreensTest : Screens() {
         rule.runOnUiThread { st.wipe() }
         assertTrue(st.storyCards.isEmpty())
         assertTrue(st.storyCardTops.isEmpty())
-        assertTrue(st.storyEntries.isEmpty())
         assertEquals(null, st.storyFocus)
     }
 }

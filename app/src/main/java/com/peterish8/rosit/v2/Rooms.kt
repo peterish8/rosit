@@ -85,6 +85,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.peterish8.rosit.BuildConfig
+import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.EncryptedBackup
 import com.peterish8.rosit.data.LibraryFolderBackup
 import com.peterish8.rosit.data.PinResult
@@ -103,6 +104,9 @@ import java.io.File
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+
+private const val PIN_OFF = "pin/off"
+private const val PIN_PHONE = "pin/phone"
 
 /* ---------- the PIN ---------- */
 /** Takes digits and says when they are right. [length] is how long the PIN is, when Rosit has learnt it. */
@@ -168,8 +172,8 @@ import kotlin.math.min
     fun finish(length: Int) {
         V2Store.update(context) { it.copy(pinLength = length) }
         when { change -> a.say("Your PIN is changed"); route == "screenshots" -> a.set { it.copy(screenshotsAllowed = !settings.screenshotsAllowed) }
-            route == "pin/off" -> a.set { it.copy(appLockEnabled = false) }
-            route == "pin/phone" -> { ask { problem -> if (a.route == route) { if (problem.isEmpty()) a.set { it.copy(appLockEnabled = true, useRositPin = false) } else a.say(problem); a.back() } }; return }
+            route == PIN_OFF -> a.set { it.copy(appLockEnabled = false) }
+            route == PIN_PHONE -> { ask { problem -> if (a.route == route) { if (problem.isEmpty()) a.set { it.copy(appLockEnabled = true, useRositPin = false) } else a.say(problem); a.back() } }; return }
             else -> a.set { it.copy(appLockEnabled = true, useRositPin = true) } }
         a.back()
     }
@@ -180,7 +184,7 @@ import kotlin.math.min
     LaunchedEffect(pad.say) { if (pad.say != null && making && first.isNotEmpty()) { first = ""; pad.say = "Those were not the same. Choose again" } }
     val title = pad.say ?: when { guarded && !agreed -> "Confirm it is you"; making && first.isEmpty() -> if (change) "Choose a new PIN" else "Choose a PIN"; making -> "And once more"; else -> "Enter your PIN" }
     val help = when { guarded && !agreed -> "With the lock you use for this phone."; making && first.isEmpty() -> "Four to six digits, only for Rosit. It can not be looked up if you forget it."; making -> null; change -> "The one you use now."
-        route == "screenshots" -> if (settings.screenshotsAllowed) "To block screenshots again." else "To allow screenshots of what is open in Rosit."; route == "pin/off" -> "To open Rosit without a lock from now on."; route == "pin/phone" -> "Then your phone's own lock takes over."; else -> "To lock Rosit whenever the screen goes off." }
+        route == "screenshots" -> if (settings.screenshotsAllowed) "To block screenshots again." else "To allow screenshots of what is open in Rosit."; route == PIN_OFF -> "To open Rosit without a lock from now on."; route == PIN_PHONE -> "Then your phone's own lock takes over."; else -> "To lock Rosit whenever the screen goes off." }
     Kid(st, "v-back", 0, on = on) { Round(Icon.Back, "Back", 16f) { a.back() } }
     PadPage(st, pad, title, on, "v", help)
 }
@@ -191,7 +195,7 @@ import kotlin.math.min
     fun choose(i: Int) {
         if (i == now) return
         if (i == 1 && !context.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure) { a.say("Set a screen lock in your phone's settings first"); return }
-        when { i == 0 -> a.go("pin/on"); now == 0 -> a.go(if (i == 1) "pin/phone" else "pin/off")
+        when { i == 0 -> a.go("pin/on"); now == 0 -> a.go(if (i == 1) PIN_PHONE else PIN_OFF)
             else -> ask { problem -> if (a.route == "opening") { if (problem.isEmpty()) a.set { it.copy(appLockEnabled = i == 1, useRositPin = false) } else a.say(problem) } } }
     }
     Sheet(st, "opening", "Open Rosit with", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("opening")).padding(horizontal = 36.dp)) {
@@ -621,7 +625,7 @@ internal data class MemoryFilters(
                             } else pack.restore(file, key, RestoreMode.ADDITIVE)
                         }
                         else { pack.export(file, key); checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { out -> file.inputStream().use { it.copyTo(out) } } }
-                    } finally { file.delete() }
+                    } finally { file.discard() }
                 }
                 if (preview) return@launch
                 if (restore) a.reloadAll() else a.reload(); if (restore) LibraryFolderBackup.schedule(context); a.say(if (restore) "Your memories are back" else "The backup is saved")
