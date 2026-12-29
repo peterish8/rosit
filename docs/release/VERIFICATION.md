@@ -3,6 +3,20 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.4.0 production release
+
+- [PR #40](https://github.com/peterish8/rosit/pull/40) merged as `5bb7ce2ed95805bae57350adac057c0c829ef403`. The PR's checks and [main's Android checks](https://github.com/peterish8/rosit/actions/runs/52452432771) passed. Locally, 210 debug tests and 210 release tests passed and one optional model test was skipped in each, with release lint, 78 backend tests and the backend type check. No server was deployed.
+- A first [signing build](https://github.com/peterish8/rosit/actions/runs/52452474541) with `publish=false` failed 21 screen tests on its first attempt and passed on its second. The cause is a message that the test environment can drop between two tests; the fix is in [PR #41](https://github.com/peterish8/rosit/pull/41).
+- The owner chose to publish without the upgrade test and to try the update themselves. The [publishing run](https://github.com/peterish8/rosit/actions/runs/52456275147) used `publish=true`, so it built, tested and signed its own files. It tagged [v2.4.0](https://github.com/peterish8/rosit/releases/tag/v2.4.0) at the merge.
+- The three public APKs were downloaded again. Each matches its checksum and GitHub's digest, has the production signer, package `com.peterish8.rosit`, version 2.4.0 (35) and only its own ABIs, and is not debuggable:
+  - `rosit.apk`: `b223192cdd00975c20eba51632cc483eaa50d1c03a00d42bfd2703ccca7b6667`
+  - `rosit-arm64-v8a.apk`: `73a7d83919ffc250a38934b91440c0e7fab0c19b79d8feddc748f41118184a42`
+  - `rosit-armeabi-v7a.apk`: `7ed11a254636e6b2a5b06070f29c9393011c7b156f5c49f120adf08c88b140ef`
+- Before publishing, a library made by the published 2.3.2 was opened by the 2.4.0 code in a host test. It went from Room 12 to 13 and every row stayed the same.
+- After publishing, the public `rosit.apk` was installed over the published 2.3.2 on an Android 14 emulator, with made-up data. It was the same installation, the lock came back, another PIN did not open it and the same PIN did. The memory, its bucket and the draft were there with their words, the library went from Room 12 to 13 with every row the same, and nothing crashed. That memory held no photo or recording.
+- The software emulator closed by itself three times on this machine, twice with 2.3.2 open or starting and once while 2.4.0 was starting for the first time. With another graphics driver (`swangle_indirect`) it stayed up through the whole test, so the closing is put down to the emulator.
+- Not verified: a physical phone, how the movement feels, a real microphone interruption, video playback, TalkBack, gallery permission changes during a scan, Google sign-in, letters written online, and the update through Settings.
+
 ## 2.3.2 production release
 
 - [Journal changes](https://github.com/peterish8/rosit/pull/36) and the [remaining work](../handoffs/HANDOFF-2026-12-27-journal-remaining.md) shipped from f162ec4bb578099f06d26514525b2d1aa3f61ac8. [Android checks](https://github.com/peterish8/rosit/actions/runs/52148010504) passed after retrying a typed-word cycling screen test. [Backend checks](https://github.com/peterish8/rosit/actions/runs/52148010510) passed. Local debug and release each passed 169 tests and skipped one optional model test.
