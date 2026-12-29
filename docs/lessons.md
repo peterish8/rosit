@@ -8,6 +8,8 @@
 - **Two buttons said Try again.** A test pressed the wrong one only when the computer was busy. *Rule:* when a test fails once in a few runs, find out which node it pressed before calling it slow.
 
 
+- **The first signing build of 2.4.0 failed 21 screen tests that had passed twice on the same revision.** *Cause:* Compose hears of a change through one message at a time. Robolectric can drop that message between two tests, and none is sent again in that process, so later pages never turned. Setting that state by hand made some of the same tests fail here. *Fix:* the screen tests ask for the message in every frame, and two tests with a race or two buttons of the same name were corrected. *Rule:* when many unrelated tests fail together in one run, look for something they share before starting them again.
+
 ## 2026-12-28 — Recovery and suggestion identity
 
 - A restored recording draft must never resolve a missing backup target to an unrelated local memory with the same ID. Check that the target belongs to the backup before remapping it.

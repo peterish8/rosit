@@ -74,6 +74,63 @@ function account(token: string) {
   } catch { return null; }
 }
 
+const isId = (value: unknown) => /^[a-f0-9-]{36}$/i.test(String(value));
+
+/** Anything that is not JSON is null, and is turned down like any other wrong request. */
+function json(bytes: Uint8Array): Record<string, unknown> | null {
+  try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; }
+}
+
+/** The bytes of a whole JPEG, or null. */
+function jpeg(encoded: string) {
+  if (!encoded || encoded.length > Math.ceil(MAX_VISION_IMAGE * 4 / 3) + 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return null;
+  let binary: string;
+  try { binary = atob(encoded); } catch { return null; }
+  if (binary.length < 4 || binary.length > MAX_VISION_IMAGE) return null;
+  const image = Uint8Array.from(binary, value => value.charCodeAt(0));
+  const last = image.length - 1;
+  return image[0] === 0xff && image[1] === 0xd8 && image[last - 1] === 0xff && image[last] === 0xd9 ? image : null;
+}
+
+function bucketsFrom(raw: unknown[]) {
+  const buckets: VisionBucket[] = [];
+  for (const value of raw) {
+    const bucket = value as Record<string, unknown>;
+    if (!bucket || typeof bucket.id !== "string" || !isId(bucket.id) ||
+        typeof bucket.name !== "string" || !bucket.name.trim() || bucket.name.length > 40) return null;
+    if (!buckets.some(old => old.id === bucket.id)) buckets.push({ id: bucket.id, name: bucket.name.trim() });
+  }
+  return buckets;
+}
+
+/** Only memories of the buckets that were sent count. */
+function recentFrom(raw: unknown[], buckets: VisionBucket[]) {
+  const ids = new Set(buckets.map(bucket => bucket.id));
+  const recent: VisionMemory[] = [];
+  for (const value of raw) {
+    const memory = value as Record<string, unknown>;
+    if (!memory || typeof memory.bucketId !== "string" || !isId(memory.bucketId) ||
+        typeof memory.title !== "string" || memory.title.length > 120) return null;
+    if (ids.has(memory.bucketId) && memory.title.trim()) recent.push({ bucketId: memory.bucketId, title: memory.title.trim() });
+  }
+  return recent;
+}
+
+/** A photo with the buckets it may go into, or what is wrong with the request. */
+function visionRequest(bytes: Uint8Array): { image: Uint8Array<ArrayBuffer>; buckets: VisionBucket[]; recent: VisionMemory[] } | ErrorCode {
+  const input = json(bytes);
+  const encoded = input?.image;
+  const rawBuckets = input?.buckets;
+  const rawRecent = input?.recent;
+  if (typeof encoded !== "string" || !Array.isArray(rawBuckets) || rawBuckets.length > 100 ||
+      !Array.isArray(rawRecent) || rawRecent.length > 100) return "bad_request";
+  const image = jpeg(encoded);
+  if (!image) return "bad_image";
+  const buckets = bucketsFrom(rawBuckets);
+  const recent = buckets && recentFrom(rawRecent, buckets);
+  return buckets && recent ? { image, buckets, recent } : "bad_request";
+}
+
 /** What each kind of request may send, how its requests are counted, and how long it may take. */
 const BOUNDS: Record<string, { max: number; prefix: string; time: number }> = {
   "/transcribe": { max: MAX_AUDIO, prefix: "speech:", time: SPEECH_MS },
@@ -91,8 +148,8 @@ export async function letter(request: Request, env: Env, authorize: (token: stri
   if (!token || token.length > 4096) return fail(401, "unauthorized");
   const declared = request.headers.get("content-length");
   if (declared !== null && !(Number(declared) <= max)) return fail(413, "too_large");
-    if ((speech && request.headers.get("content-type") !== "audio/wav") ||
-        (vision && request.headers.get("content-type") !== "application/json")) return fail(415, "unsupported_type");
+  if ((speech && request.headers.get("content-type") !== "audio/wav") ||
+      (vision && request.headers.get("content-type") !== "application/json")) return fail(415, "unsupported_type");
 
   try {
     const address = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -106,38 +163,9 @@ export async function letter(request: Request, env: Env, authorize: (token: stri
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(time)]);
 
     if (vision) {
-      let input: Record<string, unknown> | null = null;
-      try { input = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* rejected below */ }
-      const encoded = input?.image;
-      const rawBuckets = input?.buckets;
-      const rawRecent = input?.recent;
-      if (typeof encoded !== "string" || !Array.isArray(rawBuckets) || rawBuckets.length > 100 ||
-          !Array.isArray(rawRecent) || rawRecent.length > 100) return fail(400, "bad_request");
-      if (!encoded || encoded.length > Math.ceil(MAX_VISION_IMAGE * 4 / 3) + 4 ||
-          !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return fail(400, "bad_image");
-      let binary: string;
-      try { binary = atob(encoded); } catch { return fail(400, "bad_image"); }
-      if (binary.length < 4 || binary.length > MAX_VISION_IMAGE || binary.charCodeAt(0) !== 0xff ||
-          binary.charCodeAt(1) !== 0xd8 || binary.charCodeAt(binary.length - 2) !== 0xff ||
-          binary.charCodeAt(binary.length - 1) !== 0xd9) return fail(400, "bad_image");
-      const buckets: VisionBucket[] = [];
-      for (const value of rawBuckets) {
-        const bucket = value as Record<string, unknown>;
-        if (!bucket || typeof bucket.id !== "string" || !/^[a-f0-9-]{36}$/i.test(bucket.id) ||
-            typeof bucket.name !== "string" || !bucket.name.trim() || bucket.name.length > 40) return fail(400, "bad_request");
-        if (!buckets.some(old => old.id === bucket.id)) buckets.push({ id: bucket.id, name: bucket.name.trim() });
-      }
-      const ids = new Set(buckets.map(bucket => bucket.id));
-      const recent: VisionMemory[] = [];
-      for (const value of rawRecent) {
-        const memory = value as Record<string, unknown>;
-        if (!memory || typeof memory.bucketId !== "string" || !/^[a-f0-9-]{36}$/i.test(memory.bucketId) ||
-            typeof memory.title !== "string" || memory.title.length > 120) return fail(400, "bad_request");
-        if (ids.has(memory.bucketId) && memory.title.trim()) recent.push({ bucketId: memory.bucketId, title: memory.title.trim() });
-      }
-      const image = Uint8Array.from(binary, value => value.charCodeAt(0));
-      const result = await suggestVision(env, image, buckets, recent, signal);
-      return reply(200, result);
+      const asked = visionRequest(bytes);
+      if (typeof asked === "string") return fail(400, asked);
+      return reply(200, await suggestVision(env, asked.image, asked.buckets, asked.recent, signal));
     }
 
     if (speech) {
@@ -146,12 +174,10 @@ export async function letter(request: Request, env: Env, authorize: (token: stri
       return reply(200, { text: value, provider, ...(value ? {} : { silent: true }) });
     }
 
-    let input: Record<string, unknown> | null = null;
-    try { input = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* rejected below */ }
+    const input = json(bytes);
     const words = input?.words;
     const voice = input?.voice;
-    if (typeof words !== "string" || !words.trim() || words.length > 3000 || !isVoice(voice) ||
-        !/^[a-f0-9-]{36}$/i.test(String(input?.requestId))) return fail(400, "bad_request");
+    if (typeof words !== "string" || !words.trim() || words.length > 3000 || !isVoice(voice) || !isId(input?.requestId)) return fail(400, "bad_request");
     const { value, provider } = await writeLetter(env, words, voice,
       { groq: input?.allowGroq === true, router: input?.allowRouter === true }, signal);
     return reply(200, { text: value, provider });
