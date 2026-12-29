@@ -74,14 +74,21 @@ function account(token: string) {
   } catch { return null; }
 }
 
+/** What each kind of request may send, how its requests are counted, and how long it may take. */
+const BOUNDS: Record<string, { max: number; prefix: string; time: number }> = {
+  "/transcribe": { max: MAX_AUDIO, prefix: "speech:", time: SPEECH_MS },
+  "/vision": { max: MAX_VISION_JSON, prefix: "vision:", time: VISION_MS },
+  "/letter": { max: MAX_JSON, prefix: "letters:", time: LETTER_MS },
+};
+
 export async function letter(request: Request, env: Env, authorize: (token: string) => Promise<void>) {
   const path = new URL(request.url).pathname;
   const speech = path === "/transcribe";
   const vision = path === "/vision";
   if ((!speech && !vision && path !== "/letter") || request.method !== "POST") return fail(404, "not_found");
+  const { max, prefix, time } = BOUNDS[path];
   const token = /^Bearer (\S+)$/.exec(request.headers.get("authorization") || "")?.[1];
   if (!token || token.length > 4096) return fail(401, "unauthorized");
-  const max = speech ? MAX_AUDIO : vision ? MAX_VISION_JSON : MAX_JSON;
   const declared = request.headers.get("content-length");
   if (declared !== null && !(Number(declared) <= max)) return fail(413, "too_large");
     if ((speech && request.headers.get("content-type") !== "audio/wav") ||
@@ -89,7 +96,6 @@ export async function letter(request: Request, env: Env, authorize: (token: stri
 
   try {
     const address = request.headers.get("CF-Connecting-IP") || "unknown";
-    const prefix = vision ? "vision:" : speech ? "speech:" : "letters:";
     if (!(await env.GATE.limit({ key: prefix + address })).success) return fail(429, "rate_limited");
     try { await within(authorize(token), AbortSignal.timeout(AUTH_MS)); }
     catch { return fail(401, "unauthorized"); }
@@ -97,7 +103,7 @@ export async function letter(request: Request, env: Env, authorize: (token: stri
 
     const bytes = await readBody(request, max, AbortSignal.any([request.signal, AbortSignal.timeout(UPLOAD_MS)]));
     // Ends provider work when the whole request runs long or the app goes away.
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(speech ? SPEECH_MS : vision ? VISION_MS : LETTER_MS)]);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(time)]);
 
     if (vision) {
       let input: Record<string, unknown> | null = null;

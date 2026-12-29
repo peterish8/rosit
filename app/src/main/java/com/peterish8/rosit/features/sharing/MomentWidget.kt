@@ -16,6 +16,7 @@ import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import com.peterish8.rosit.data.discard
 import java.util.concurrent.TimeUnit
 
 /**
@@ -56,12 +57,12 @@ internal object MomentWidget {
     /** The last widget was taken off: its photo goes, so one the sender removes later can not come back with a new widget. */
     @Synchronized fun empty(context: Context) {
         prefs(context).edit().remove("photo").remove("caption").apply()
-        picture(context).delete()
+        picture(context).discard()
     }
 
     @Synchronized fun clear(context: Context) {
         prefs(context).edit().clear().apply()
-        picture(context).delete()
+        picture(context).discard()
         draw(context)
     }
 
@@ -98,7 +99,7 @@ internal object MomentWidget {
         // Removed while the photo was on its way: nothing is written back.
         if (placed(context).isEmpty()) return
         if (prefs(context).getString("uid", null) != uid || prefs(context).getString("bucket", null) != bucket) return
-        if (bytes == null) picture(context).delete() else picture(context).writeBytes(bytes)
+        if (bytes == null) picture(context).discard() else picture(context).writeBytes(bytes)
         prefs(context).edit().putString("photo", id).putString("caption", caption).apply()
         draw(context)
     }

@@ -137,10 +137,10 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val path = shot ?: return@rememberLauncherForActivityResult
         shot = null
-        if (ok && File(path).length() > 0) { taken = path; operationId = operation(); sendIssue = null } else File(path).delete()
+        if (ok && File(path).length() > 0) { taken = path; operationId = operation(); sendIssue = null } else File(path).discard()
     }
     fun open() {
-        val file = File(app.cacheDir, "camera/${operation()}.jpg").apply { parentFile?.run { mkdirs(); listFiles()?.forEach { it.delete() } } }
+        val file = File(app.cacheDir, "camera/${operation()}.jpg").apply { parentFile?.run { mkdirs(); listFiles()?.forEach { it.discard() } } }
         shot = file.path
         runCatching { camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.keepsakes.files", file)) }
             .onFailure { problem = "No camera app could be opened." }
@@ -154,7 +154,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
     val links by remember { sync.dao.watch(uid, "link:$bucket:") }.collectAsState(initial = emptyList())
     val errors by ChatUpdates.errors.collectAsState()
     val sendingMemory = links.any { JSONObject(it.payload).let { p -> p.optBoolean("post") || p.optBoolean("stop") || p.optBoolean("empty") || p.has("op") } }
-    fun drop() { if (!loading) { taken?.let { File(it).delete() }; taken = null } }
+    fun drop() { if (!loading) { taken?.let { File(it).discard() }; taken = null } }
     BackHandler(LocalLive.current) { if (taken != null) drop() else if (history) history = false else back() }
     LifecycleStartEffect(Unit) {
         started = true
@@ -264,7 +264,7 @@ internal fun LiveChat(uid: String, bucket: String, name: String, back: () -> Uni
                         try {
                             val photo = api.uploadChat(bucket, "image/jpeg", bytes, operationId + "photo" + bytes.contentHashCode().toUInt())
                             api.mutation("chat:sendPhoto", JSONObject().put("bucketId", bucket).put("operationId", operationId).put("photo", photo).put("caption", caption))
-                            File(path).delete(); taken = null
+                            File(path).discard(); taken = null
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { sendIssue = sharedErrorMessage((e as? SharedRequestException)?.reason ?: "service") }
                         finally { loading = false }

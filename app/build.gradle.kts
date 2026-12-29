@@ -98,12 +98,12 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 room { schemaDirectory("$projectDir/schemas") }
 
 dependencies {
-    implementation("dev.convex:android-convexmobile:0.8.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(libs.convex.mobile)
+    implementation(libs.serialization.json)
     // Google sign-in for the shared buckets that already exist.
-    implementation("androidx.credentials:credentials:1.5.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation(libs.credentials.core)
+    implementation(libs.credentials.play)
+    implementation(libs.google.id)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core.ktx)

@@ -27,6 +27,9 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.crypto.AEADBadTagException
 
+private const val DATA_ENTRY = "data.json"
+private const val TOO_LARGE = "Backup is too large"
+
 enum class RestoreMode { ADDITIVE, REPLACE_LIBRARY }
 
 /**
@@ -63,16 +66,16 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                 snapshot.getJSONArray("memories").let { all -> count = (0 until all.length()).count { all.getJSONObject(it).isNull("trashedAt") } }
                 val metadata = payload.toString().toByteArray(Charsets.UTF_8)
                 var archiveBytes = metadata.size.toLong()
-                require(archiveBytes <= MAX_RESTORE_BYTES) { "Backup is too large" }
+                require(archiveBytes <= MAX_RESTORE_BYTES) { TOO_LARGE }
                 ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zip ->
                     fun addFile(path: String, file: File) {
                         archiveBytes += file.length()
-                        require(archiveBytes <= MAX_RESTORE_BYTES) { "Backup is too large" }
+                        require(archiveBytes <= MAX_RESTORE_BYTES) { TOO_LARGE }
                         zip.putNextEntry(ZipEntry(path))
                         FileInputStream(file).use { it.copyTo(zip) }
                         zip.closeEntry()
                     }
-                    zip.putNextEntry(ZipEntry("data.json"))
+                    zip.putNextEntry(ZipEntry(DATA_ENTRY))
                     zip.write(metadata)
                     zip.closeEntry()
                     (snapshot.columnValues("assets", "relativePath") + snapshot.columnValues("book_files", "relativePath")).forEach { relative ->
@@ -89,7 +92,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                 }
             }
             BackupArchive.encrypt(temp, destination, recoveryPassword); count
-        } finally { temp.delete(); recoveryPassword.fill('\u0000') }
+        } finally { temp.discard(); recoveryPassword.fill('\u0000') }
     }
 
     private fun JSONObject.columnValues(table: String, column: String): Set<String> {
@@ -117,7 +120,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         try {
             val archive = File(unpack, "archive.zip")
             BackupArchive.decrypt(backup, archive, recoveryPassword)
-            val data = File(unpack, "data.json")
+            val data = File(unpack, DATA_ENTRY)
             val extracted = mutableListOf<File>()
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
                 var total = 0L
@@ -127,16 +130,16 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                     val name = entry.name
                     require(!name.startsWith('/') && !name.contains("..") && '\\' !in name) { "Invalid backup path" }
                     val target = when {
-                        name == "data.json" -> data
+                        name == DATA_ENTRY -> data
                         name.startsWith("media/") || name.startsWith("staging/") -> File(unpack, name)
                         else -> error("Unexpected backup entry")
                     }
                     target.parentFile?.mkdirs()
                     FileOutputStream(target).use { out ->
                         val buffer = ByteArray(64 * 1024)
-                        while (true) { val n = zip.read(buffer); if (n < 0) break; total += n; require(total <= MAX_RESTORE_BYTES) { "Backup is too large" }; out.write(buffer, 0, n) }
+                        while (true) { val n = zip.read(buffer); if (n < 0) break; total += n; require(total <= MAX_RESTORE_BYTES) { TOO_LARGE }; out.write(buffer, 0, n) }
                     }
-                    if (name != "data.json") extracted += target
+                    if (name != DATA_ENTRY) extracted += target
                     zip.closeEntry()
                 }
             }

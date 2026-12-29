@@ -25,6 +25,10 @@ mlkitLabels = "17.0.9"
 mlkitPrompt = "1.0.0"
 mlkitSpeech = "1.0.0-beta1"
 onnxruntime = "1.27.0"
+convexMobile = "0.8.0"
+serializationJson = "1.7.3"
+credentials = "1.5.0"
+googleId = "1.1.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -67,6 +71,11 @@ androidx-test-espresso = { module = "androidx.test.espresso:espresso-core", vers
 
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 onnxruntime-jvm = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
+convex-mobile = { module = "dev.convex:android-convexmobile", version.ref = "convexMobile" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serializationJson" }
+credentials-core = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
+google-id = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleId" }
 mlkit-labels = { module = "com.google.mlkit:image-labeling", version.ref = "mlkitLabels" }
 mlkit-speech = { module = "com.google.mlkit:genai-speech-recognition", version.ref = "mlkitSpeech" }
 mlkit-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitPrompt" }

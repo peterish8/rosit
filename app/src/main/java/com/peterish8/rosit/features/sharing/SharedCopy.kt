@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.MemoryRecord
 import com.peterish8.rosit.v2.*
 import dev.convex.android.ConvexError
@@ -151,7 +152,7 @@ internal fun SharedCopy(opening: Opening, load: suspend (String) -> ByteArray, c
                     val names = copy.photos + copy.voices; var missing = 0
                     for (name in names) if (!file(name).exists()) try { fetch(name); show(copy, cover) }
                         catch (e: CancellationException) { throw e } catch (e: Exception) { if (refused(e)) throw e; missing++ }
-                    if (copy.whole) withContext(Dispatchers.IO) { val keep = (names + listOfNotNull(copy.cover)).map { file(it).name }; folder.listFiles()?.forEach { if (it.name !in keep) it.delete() } }
+                    if (copy.whole) withContext(Dispatchers.IO) { val keep = (names + listOfNotNull(copy.cover)).map { file(it).name }; folder.listFiles()?.forEach { if (it.name !in keep) it.discard() } }
                     if (missing > 0) a.say("Some of it didn’t open.", "Try again") { attempt++ }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {

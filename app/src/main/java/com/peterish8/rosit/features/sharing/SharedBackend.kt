@@ -149,7 +149,7 @@ class SharedBackend(
     private suspend fun call(kind: String, path: String, args: JSONObject): Any {
         require(path.matches(Regex("[A-Za-z0-9_]+:[A-Za-z0-9_]+"))) { "Invalid operation" }
         val payload = JSONObject().put("path", path).put("args", args).put("format", "json").toString().toByteArray(Charsets.UTF_8)
-        val response = JSONObject(request("$convex/api/$kind", "POST", token(), "application/json", payload).toString(Charsets.UTF_8))
+        val response = JSONObject(String(request("$convex/api/$kind", "POST", token(), "application/json", payload), Charsets.UTF_8))
         if (response.optString("status") != "success") {
             val message = response.optString("errorData").ifBlank { response.optString("errorMessage") }
             val reason = when {

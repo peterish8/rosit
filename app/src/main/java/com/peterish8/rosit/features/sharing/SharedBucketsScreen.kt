@@ -59,6 +59,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+private const val INVITE = "Invite someone"
+private const val OPERATION_TAG = "operation:"
+private const val NO_ACTIVITY = "Activity unavailable"
+
 /** Only [SharedDoor] opens this. Opt-in cloud content remains separate from the personal, on-device buckets. */
 @Composable
 fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean) -> Unit = {}) {
@@ -210,7 +214,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
         LiveChat(activeUid, thread, buckets.find { it.id == thread }?.peer ?: bucketName, { toList() }, onShut,
             draftState = drafts.getOrPut(thread) { mutableStateOf("") }, notice = error, clearNotice = { error = null },
             actions = listOfNotNull(
-                Triple("Invite someone", Icon.Share) { invite() }.takeIf { role == "owner" },
+                Triple(INVITE, Icon.Share) { invite() }.takeIf { role == "owner" },
                 Triple("Members", Icon.People) { showMembers() },
                 Triple("Notes and files", Icon.Card) { chat = false },
                 Triple(LEAVE, Icon.Close) { dialog = "leave" }.takeIf { role != "owner" },
@@ -227,7 +231,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                         Triple("Join with a code", Icon.People) { openDialog("join") }.takeIf { thread == null && !offlineCopy },
                         Triple("Refresh", Icon.Down) { perform { refresh() } }.takeIf { thread == null },
                         Triple("Members", Icon.People) { showMembers() }.takeIf { bucketId != null },
-                        Triple("Invite someone", Icon.Share) { invite() }.takeIf { bucketId != null && role == "owner" },
+                        Triple(INVITE, Icon.Share) { invite() }.takeIf { bucketId != null && role == "owner" },
                         Triple("Shared account", Icon.Lock) { accountDialog = true },
                         Triple(LEAVE, Icon.Close) { dialog = "leave" }.takeIf { bucketId != null && role != "owner" },
                     )), enabled = !busy)
@@ -239,7 +243,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
         else if (!signedIn) {
             item { Text("Share only the memories you choose. Members can see anything added to a shared bucket; your personal library stays on this device.") }
             item { RositPrimaryButton("Continue with Google", { perform {
-                val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
+                val activity = checkNotNull(context.findActivity()) { NO_ACTIVITY }
                 account.signIn(activity)
                 if (account.currentUser == null) throw SharedRequestException("google_session")
                 signedIn = true
@@ -248,7 +252,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
         } else {
             if (error == sharedErrorMessage("authentication")) item {
                 RositTextButton("Sign in again", { perform {
-                    val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
+                    val activity = checkNotNull(context.findActivity()) { NO_ACTIVITY }
                     account.signIn(activity, expectedUid = checkNotNull(account.currentUser).uid)
                     sessionRevision++
                 } }, enabled = !busy)
@@ -282,13 +286,13 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                 if (offlineCopy) item { Text("New notes and selected files will wait on this device until they can upload.") }
                 item { RositSecondaryButton("Add photo or voice file", { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/webm")) }, Modifier.fillMaxWidth(), enabled = !busy) }
                 val pending = work.filter { "bucket:$bucketId" in it.tags }
-                    .groupBy { item -> item.tags.firstOrNull { it.startsWith("operation:") } ?: item.id.toString() }
+                    .groupBy { item -> item.tags.firstOrNull { it.startsWith(OPERATION_TAG) } ?: item.id.toString() }
                     .values.map { attempts ->
                         attempts.firstOrNull { it.state == WorkInfo.State.SUCCEEDED }
                             ?: attempts.firstOrNull { !it.state.isFinished }
                             ?: attempts.first()
                     }.filter { item ->
-                        val operation = item.tags.firstOrNull { it.startsWith("operation:") }?.removePrefix("operation:")
+                        val operation = item.tags.firstOrNull { it.startsWith(OPERATION_TAG) }?.removePrefix(OPERATION_TAG)
                         item.state != WorkInfo.State.SUCCEEDED && item.state != WorkInfo.State.CANCELLED && operation in pendingOperations
                     }
                 items(pending, key = { it.id }) { item ->
@@ -301,10 +305,10 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
                             item.outputData.getString("reason") == "account_changed" -> "Sign in with the account that selected this file."
                             else -> sharedErrorMessage(item.outputData.getString("reason") ?: "service") + " Your selected file is still on this device."
                         })
-                        val operation = item.tags.firstOrNull { it.startsWith("operation:") }?.removePrefix("operation:")
+                        val operation = item.tags.firstOrNull { it.startsWith(OPERATION_TAG) }?.removePrefix(OPERATION_TAG)
                         if (item.state == WorkInfo.State.FAILED && operation != null) RositTextButton(when (item.outputData.getString("reason")) { "expired" -> "Start upload again"; "authentication" -> "Sign in and retry"; else -> "Retry upload" }, { perform {
                             if (item.outputData.getString("reason") == "authentication") {
-                                val activity = checkNotNull(context.findActivity()) { "Activity unavailable" }
+                                val activity = checkNotNull(context.findActivity()) { NO_ACTIVITY }
 
                                 account.signIn(activity, expectedUid = checkNotNull(activeUid))
                             }
@@ -352,7 +356,7 @@ fun SharedBucketsScreen(onBack: () -> Unit, onShut: () -> Unit, onChat: (Boolean
             }
         } }
     }
-    if (dialog == "invite") Question("Invite someone", "Send this to one person. It works once, for seven days, and whoever uses it can see this bucket. Tell them the password yourself.", "Send invitation", "Close", close = { dialog = null; inviteToken = "" }, run = {
+    if (dialog == "invite") Question(INVITE, "Send this to one person. It works once, for seven days, and whoever uses it can see this bucket. Tell them the password yourself.", "Send invitation", "Close", close = { dialog = null; inviteToken = "" }, run = {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, invitationMessage(inviteToken))
         context.startActivity(Intent.createChooser(send, "Share invitation"))
     })

@@ -19,7 +19,7 @@ export async function nativeCleanupClient(env: { B2_KEY_ID: string; B2_APPLICATI
   const storage = result.apiInfo?.storageApi;
   if (typeof result.authorizationToken !== "string" || !result.authorizationToken || typeof storage?.apiUrl !== "string" || typeof storage.bucketId !== "string" || !/^[A-Za-z0-9]{10,128}$/.test(storage.bucketId) || storage.bucketName !== env.B2_BUCKET) throw new Error("Unexpected storage authorization");
   const base = new URL(storage.apiUrl);
-  if (base.protocol !== "https:" || !/^api[0-9]+\.backblazeb2\.com$/.test(base.hostname) || base.port || base.username || base.password || base.pathname !== "/" || base.search || base.hash) throw new Error("Invalid storage API origin");
+  if (base.protocol !== "https:" || !/^api\d+\.backblazeb2\.com$/.test(base.hostname) || base.port || base.username || base.password || base.pathname !== "/" || base.search || base.hash) throw new Error("Invalid storage API origin");
   const token = result.authorizationToken;
   const post: NativePost = async (operation, body) => {
     if (operation !== "b2_list_file_versions" && operation !== "b2_delete_file_version") throw new Error("Invalid storage operation");
