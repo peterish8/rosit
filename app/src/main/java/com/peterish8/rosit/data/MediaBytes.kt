@@ -59,52 +59,34 @@ object MediaBytes {
     }
 
     private fun iso(f: RandomAccessFile, brand: String): Inside {
-        var video = false; var sound = false
-        for (top in boxes(f, 0, f.length())) {
-            if (top.type != "moov") continue
-            for (track in boxes(f, top.body, top.end)) {
-                if (track.type != "trak") continue
-                for (media in boxes(f, track.body, track.end)) {
-                    if (media.type != "mdia") continue
-                    for (handler in boxes(f, media.body, media.end)) {
-                        if (handler.type != "hdlr" || handler.end - handler.body < 12) continue
-                        f.seek(handler.body + 8)
-                        when (ByteArray(4).also(f::readFully).toString(Charsets.ISO_8859_1)) {
-                            "vide" -> video = true
-                            "soun" -> sound = true
-                        }
-                    }
-                }
-            }
-        }
+        val kinds = handlers(f).toSet()
         return when {
-            video -> Inside.Moving
-            sound -> Inside.Sound
+            "vide" in kinds -> Inside.Moving
+            "soun" in kinds -> Inside.Sound
             // An animated HEIF carries a movie box of pictures ("pict") and no video track.
             brand in PICTURE_BRANDS -> Inside.Photo
             else -> Inside.Unsure
         }
     }
 
+    /** What each track of an MP4 says it holds: moov, trak, mdia, hdlr. */
+    private fun handlers(f: RandomAccessFile): Sequence<String> =
+        boxes(f, 0, f.length()).within(f, "moov").within(f, "trak").within(f, "mdia")
+            .filter { it.type == "hdlr" && it.end - it.body >= 12 }
+            .map { f.seek(it.body + 8); ByteArray(4).also(f::readFully).toString(Charsets.ISO_8859_1) }
+
+    private fun Sequence<Box>.within(f: RandomAccessFile, type: String): Sequence<Box> = filter { it.type == type }.flatMap { boxes(f, it.body, it.end) }
+
     /** Matroska: Segment, then Tracks, then each TrackEntry's TrackType (1 video, 2 audio). */
     private fun webm(f: RandomAccessFile): Inside {
-        fun number(keepMarker: Boolean): Long {
-            val first = f.read(); check(first > 0)
-            var length = 1; var mask = 0x80
-            while (first and mask == 0) { mask = mask shr 1; length++ }
-            var value = (if (keepMarker) first else first and (mask - 1)).toLong()
-            var allOnes = !keepMarker && (first and (mask - 1)) == mask - 1
-            repeat(length - 1) { val b = f.read(); check(b >= 0); if (b != 0xff) allOnes = false; value = (value shl 8) or b.toLong() }
-            return if (allOnes) -1L else value
-        }
         var video = false; var sound = false
         var end = f.length()
         var seen = 0
         f.seek(0)
         while (f.filePointer < end) {
             check(++seen <= 100_000)
-            val id = number(true)
-            val size = number(false)
+            val id = number(f, true)
+            val size = number(f, false)
             val body = f.filePointer
             when (id) {
                 0x18538067L, 0x1654AE6BL, 0xAEL -> continue // Segment, Tracks, TrackEntry: read inside.
@@ -115,6 +97,17 @@ object MediaBytes {
             }
         }
         return if (video) Inside.Moving else if (sound) Inside.Sound else Inside.Unsure
+    }
+
+    /** A Matroska number says its own length in its first byte. All ones means that the size is not known, given back as -1. */
+    private fun number(f: RandomAccessFile, keepMarker: Boolean): Long {
+        val first = f.read(); check(first > 0)
+        var length = 1; var mask = 0x80
+        while (first and mask == 0) { mask = mask shr 1; length++ }
+        var value = (if (keepMarker) first else first and (mask - 1)).toLong()
+        var allOnes = !keepMarker && (first and (mask - 1)) == mask - 1
+        repeat(length - 1) { val b = f.read(); check(b >= 0); if (b != 0xff) allOnes = false; value = (value shl 8) or b.toLong() }
+        return if (allOnes) -1L else value
     }
 
     /** Every stream announces itself in the first pages of an Ogg file. */
@@ -132,34 +125,39 @@ object MediaBytes {
      * A "motion photo" is a still with a short video stored behind it. Only the still may leave the phone.
      * Gives back [bytes] untouched when there is nothing behind the picture.
      */
-    fun stillOnly(bytes: ByteArray): ByteArray {
-        fun matches(at: Int, text: String) = at >= 0 && at + text.length <= bytes.size && text.indices.all { bytes[at + it] == text[it].code.toByte() }
-        fun int(at: Int) = (0..3).fold(0L) { sum, i -> (sum shl 8) or (bytes[at + i].toLong() and 0xff) }
-        if (bytes.size < 16) return bytes
-        // JPEG: an MP4 follows the picture's end marker.
-        if (bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte()) {
-            var at = 4
-            while (at + 8 <= bytes.size) {
-                // Any brand: a list of known ones would let a phone's own brand carry its clip out.
-                if (matches(at, "ftyp") && int(at - 4) in 8..256 && (at + 4..at + 7).all { bytes[it] in 0x20..0x7e }) {
-                    var end = at - 6
-                    while (end >= 2 && !(bytes[end] == 0xff.toByte() && bytes[end + 1] == 0xd9.toByte())) end--
-                    if (end >= 2) return bytes.copyOf(end + 2)
-                }
-                at++
-            }
-            return bytes
+    fun stillOnly(bytes: ByteArray): ByteArray = when {
+        bytes.size < 16 -> bytes
+        bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() -> stillJpeg(bytes)
+        bytes.has(4, "ftyp") -> stillHeif(bytes)
+        else -> bytes
+    }
+
+    private fun ByteArray.has(at: Int, text: String) = at >= 0 && at + text.length <= size && text.indices.all { this[at + it] == text[it].code.toByte() }
+    private fun ByteArray.number(at: Int) = (0..3).fold(0L) { sum, i -> (sum shl 8) or (this[at + i].toLong() and 0xff) }
+
+    /** JPEG: an MP4 follows the picture's end marker. */
+    private fun stillJpeg(bytes: ByteArray): ByteArray {
+        for (at in 4..bytes.size - 8) {
+            if (!startsClip(bytes, at)) continue
+            var end = at - 6
+            while (end >= 2 && !(bytes[end] == 0xff.toByte() && bytes[end + 1] == 0xd9.toByte())) end--
+            if (end >= 2) return bytes.copyOf(end + 2)
         }
-        // HEIF: the video is its own box, "mpvd", after the picture.
-        if (matches(4, "ftyp")) {
-            var at = 0L
-            while (at + 8 <= bytes.size) {
-                var size = int(at.toInt())
-                if (size == 1L && at + 16 <= bytes.size) size = int(at.toInt() + 8) shl 32 or int(at.toInt() + 12)
-                if (matches(at.toInt() + 4, "mpvd")) return bytes.copyOf(at.toInt())
-                if (size < 8 || at + size > bytes.size) return bytes
-                at += size
-            }
+        return bytes
+    }
+
+    // Any brand: a list of known ones would let a phone's own brand carry its clip out.
+    private fun startsClip(bytes: ByteArray, at: Int) = bytes.has(at, "ftyp") && bytes.number(at - 4) in 8..256 && (at + 4..at + 7).all { bytes[it] in 0x20..0x7e }
+
+    /** HEIF: the video is its own box, "mpvd", after the picture. */
+    private fun stillHeif(bytes: ByteArray): ByteArray {
+        var at = 0L
+        while (at + 8 <= bytes.size) {
+            var size = bytes.number(at.toInt())
+            if (size == 1L && at + 16 <= bytes.size) size = bytes.number(at.toInt() + 8) shl 32 or bytes.number(at.toInt() + 12)
+            if (bytes.has(at.toInt() + 4, "mpvd")) return bytes.copyOf(at.toInt())
+            if (size < 8 || at + size > bytes.size) return bytes
+            at += size
         }
         return bytes
     }

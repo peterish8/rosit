@@ -120,35 +120,9 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         try {
             val archive = File(unpack, "archive.zip")
             BackupArchive.decrypt(backup, archive, recoveryPassword)
-            val data = File(unpack, DATA_ENTRY)
-            val extracted = mutableListOf<File>()
-            ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
-                var total = 0L
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) continue
-                    val name = entry.name
-                    require(!name.startsWith('/') && !name.contains("..") && '\\' !in name) { "Invalid backup path" }
-                    val target = when {
-                        name == DATA_ENTRY -> data
-                        name.startsWith("media/") || name.startsWith("staging/") -> File(unpack, name)
-                        else -> error("Unexpected backup entry")
-                    }
-                    target.parentFile?.mkdirs()
-                    FileOutputStream(target).use { out ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) { val n = zip.read(buffer); if (n < 0) break; total += n; require(total <= MAX_RESTORE_BYTES) { TOO_LARGE }; out.write(buffer, 0, n) }
-                    }
-                    if (name != DATA_ENTRY) extracted += target
-                    zip.closeEntry()
-                }
-            }
-            require(data.isFile) { "Backup metadata is missing" }
-            val payload = JSONObject(data.readText(Charsets.UTF_8))
-            require(payload.optInt("format") == FORMAT_VERSION) { "Unsupported backup version" }
+            val extracted = unpack(archive, unpack)
+            val payload = readPayload(File(unpack, DATA_ENTRY))
             val stored = payload.getJSONObject("tables")
-            added.forEach { if (!stored.has(it)) stored.put(it, JSONArray()) }
-            tables.forEach { require(stored.has(it)) { "Backup is missing required library data" } }
             validateFiles(stored, extracted)
             val memories = stored.getJSONArray("memories")
             val contents = Contents((0 until memories.length()).count { memories.getJSONObject(it).isNull("trashedAt") },
@@ -170,32 +144,11 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                 withContext(NonCancellable) {
                     val createdFiles = mutableListOf<File>(); var moved = emptyMap<String, String>()
                     val exclusions = try {
-                        extracted.filter { it.toPath().startsWith(mediaRoot.toPath()) }.forEach { source ->
-                            restoreContext.ensureActive()
-                            val target = media.file(source.relativeTo(mediaRoot).invariantSeparatorsPath)
-                            if (!target.exists()) {
-                                media.publishCopy(source, target)
-                                createdFiles += target
-                            } else {
-                                require(PrivateMediaStore.sha256(target) == PrivateMediaStore.sha256(source)) {
-                                    "A media file conflicts with current library data"
-                                }
-                            }
-                        }
-                        extracted.filter { it.toPath().startsWith(stageRoot.toPath()) }.forEach { source ->
-                            restoreContext.ensureActive()
-                            val originalId = source.name.removeSuffix(".part")
-                            val id = stageIds[originalId] ?: originalId
-                            val target = media.stagedFile(id)
-                            if (!target.exists()) {
-                                media.restoreStage(id, source)
-                                createdFiles += target
-                            } else {
-                                require(PrivateMediaStore.sha256(target) == PrivateMediaStore.sha256(source)) {
-                                    "A staged file conflicts with current library data"
-                                }
-                            }
-                        }
+                        putFiles(extracted.filter { it.toPath().startsWith(mediaRoot.toPath()) }, createdFiles, "A media file conflicts with current library data",
+                            { media.file(it.relativeTo(mediaRoot).invariantSeparatorsPath) }) { source, target -> restoreContext.ensureActive(); if (!target.exists()) media.publishCopy(source, target) }
+                        val stageId = { source: File -> source.name.removeSuffix(".part").let { stageIds[it] ?: it } }
+                        putFiles(extracted.filter { it.toPath().startsWith(stageRoot.toPath()) }, createdFiles, "A staged file conflicts with current library data",
+                            { media.stagedFile(stageId(it)) }) { source, target -> restoreContext.ensureActive(); if (!target.exists()) media.restoreStage(stageId(source), source) }
                         restoreContext.ensureActive()
                         val backupMemoryIds = stored.columnValues("memories", "id")
                         db.withTransaction {
@@ -204,17 +157,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                             val idMap = if (mode == RestoreMode.ADDITIVE) buildAdditiveIdMap(sqlite, stored) else emptyMap()
                             moved = idMap
                             val ownKeepsakes = keepsakesValue(sqlite)
-                            insertOrder.forEach { table ->
-                                val rows = stored.getJSONArray(table)
-                                for (i in 0 until rows.length()) {
-                                    val row = rows.getJSONObject(i)
-                                    if (mode == RestoreMode.ADDITIVE) remapRow(
-                                        table, row, idMap, stageIds, backupMemoryIds,
-                                    )
-                                    val result = sqlite.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, row.toContentValues())
-                                    if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
-                                }
-                            }
+                            insertRows(sqlite, stored, mode) { table, row -> remapRow(table, row, idMap, stageIds, backupMemoryIds) }
                             if (mode == RestoreMode.ADDITIVE) mergePostcards(sqlite, stored, ownKeepsakes, idMap)
                             sqlite.query("PRAGMA foreign_key_check").use {
                                 check(!it.moveToFirst()) { "Backup contains inconsistent library relationships" }
@@ -222,17 +165,11 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                             restoredExclusions(sqlite, importedExclusions, idMap, mode, legacyHiddenDays)
                         }
                     } catch (e: Exception) {
-                        createdFiles.forEach(File::delete)
+                        createdFiles.forEach(File::discard)
                         throw e
                     }
                     ResurfacingExclusionStore(context).update(exclusions)
-                    strings(payload, "chosenDays").forEach { V2Store.chooseDay(context, moved[it] ?: it, true) }
-                    val pins = strings(payload, "pins").map { moved[it] ?: it }
-                    val kept = db.openHelper.readableDatabase.query("SELECT id FROM memories").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
-                    V2Store.update(context) { now ->
-                        val own = if (mode == RestoreMode.ADDITIVE) now.pins.filter { it in kept } else emptyList()
-                        now.copy(pins = own.ifEmpty { pins.filter { it in kept }.take(MOST_PINS) })
-                    }
+                    restoreChoices(payload, mode, moved)
                 }
             }
             contents
@@ -240,6 +177,83 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             throw IllegalArgumentException("The recovery password is incorrect or the backup was damaged", e)
         } finally { recoveryPassword.fill('\u0000'); unpack.deleteRecursively() }
     }
+
+    /** Writes what the archive holds into [folder] and gives back its photos, clips and recordings. */
+    private fun unpack(archive: File, folder: File): List<File> {
+        val extracted = mutableListOf<File>()
+        ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
+            var room = MAX_RESTORE_BYTES
+            for (entry in generateSequence { zip.nextEntry }) {
+                if (entry.isDirectory) continue
+                val target = place(entry.name, folder)
+                target.parentFile?.mkdirs()
+                room -= copy(zip, target, room)
+                if (entry.name != DATA_ENTRY) extracted += target
+                zip.closeEntry()
+            }
+        }
+        return extracted
+    }
+
+    private fun place(name: String, folder: File): File {
+        require(!name.startsWith('/') && !name.contains("..") && '\\' !in name) { "Invalid backup path" }
+        if (name != DATA_ENTRY && !name.startsWith("media/") && !name.startsWith("staging/")) error("Unexpected backup entry")
+        return File(folder, name)
+    }
+
+    /** Counts while it writes, because the size an archive claims proves nothing. */
+    private fun copy(from: java.io.InputStream, target: File, most: Long): Long = FileOutputStream(target).use { out ->
+        val buffer = ByteArray(64 * 1024); var total = 0L
+        while (true) {
+            val n = from.read(buffer)
+            if (n < 0) break
+            total += n
+            require(total <= most) { TOO_LARGE }
+            out.write(buffer, 0, n)
+        }
+        total
+    }
+
+    private fun readPayload(data: File): JSONObject {
+        require(data.isFile) { "Backup metadata is missing" }
+        val payload = JSONObject(data.readText(Charsets.UTF_8))
+        require(payload.optInt("format") == FORMAT_VERSION) { "Unsupported backup version" }
+        val stored = payload.getJSONObject("tables")
+        added.forEach { if (!stored.has(it)) stored.put(it, JSONArray()) }
+        tables.forEach { require(stored.has(it)) { "Backup is missing required library data" } }
+        return payload
+    }
+
+    /** Puts each file in its place and notes the new ones in [created]. One that is there already has to be the same file. */
+    private suspend fun putFiles(files: List<File>, created: MutableList<File>, conflict: String, place: (File) -> File, put: suspend (File, File) -> Unit) {
+        for (source in files) {
+            val target = place(source); val there = target.exists()
+            put(source, target)
+            if (!there) created += target
+            else require(PrivateMediaStore.sha256(target) == PrivateMediaStore.sha256(source)) { conflict }
+        }
+    }
+
+    private fun insertRows(sqlite: SupportSQLiteDatabase, stored: JSONObject, mode: RestoreMode, remap: (String, JSONObject) -> Unit) {
+        for (table in insertOrder) for (row in stored.getJSONArray(table).objects()) {
+            if (mode == RestoreMode.ADDITIVE) remap(table, row)
+            val result = sqlite.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, row.toContentValues())
+            if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
+        }
+    }
+
+    /** Days and pins the owner chose. An additive restore keeps the pins of this phone when there are any. */
+    private suspend fun restoreChoices(payload: JSONObject, mode: RestoreMode, moved: Map<String, String>) {
+        strings(payload, "chosenDays").forEach { V2Store.chooseDay(context, moved[it] ?: it, true) }
+        val pins = strings(payload, "pins").map { moved[it] ?: it }
+        val kept = db.openHelper.readableDatabase.query("SELECT id FROM memories").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+        V2Store.update(context) { now ->
+            val own = if (mode == RestoreMode.ADDITIVE) now.pins.filter { it in kept } else emptyList()
+            now.copy(pins = own.ifEmpty { pins.filter { it in kept }.take(MOST_PINS) })
+        }
+    }
+
+    private fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 
     private fun keepsakesValue(db: SupportSQLiteDatabase): String? =
         db.query("SELECT value FROM settings WHERE `key`='keepsakes_v1'").use { if (it.moveToFirst()) it.getString(0) else null }
@@ -371,64 +385,44 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         }
     }
 
+    /** What each imported row will be called here, so that nothing already on this phone is taken for it. */
     private fun buildAdditiveIdMap(sqlite: SupportSQLiteDatabase, tables: JSONObject): Map<String, String> {
         val ids = mutableMapOf<String, String>()
-        fun importedId(table: String, original: String, revision: String) =
-            java.util.UUID.nameUUIDFromBytes("rosit-backup:$table:$original:$revision".toByteArray(Charsets.UTF_8)).toString()
-        fun rememberId(table: String, idColumn: String, uniqueColumn: String? = null) {
-            val rows = tables.getJSONArray(table)
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i); val old = row.getString(idColumn)
-                val unique = uniqueColumn?.let { row.getString(it) }
-                val found = if (unique == null) null else sqlite.query("SELECT $idColumn FROM $table WHERE $uniqueColumn=? COLLATE NOCASE", arrayOf(unique)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
-                val idTaken = sqlite.query("SELECT 1 FROM $table WHERE $idColumn=?", arrayOf(old)).use { it.moveToFirst() }
-                ids[old] = found ?: if (idTaken) newId() else old
-            }
-        }
-        rememberId("buckets", "id", "name"); rememberId("people", "id", "name"); rememberId("tags", "id", "name")
-        rememberId("assets", "id", "sha256")
-        val memoryRows = tables.getJSONArray("memories")
-        for (i in 0 until memoryRows.length()) {
-            val row = memoryRows.getJSONObject(i); val old = row.getString("id")
-            val identity = row.getString("clientSaveId")
-            val conflict = sqlite.query("SELECT clientSaveId FROM memories WHERE id=?", arrayOf(old)).use {
-                it.moveToFirst() && it.getString(0) != identity
-            }
-            ids[old] = if (conflict) importedId("memories", old, identity) else old
-        }
-        val books = tables.getJSONArray("books")
-        for (i in 0 until books.length()) {
-            val row = books.getJSONObject(i); val old = row.getString("id")
+        for (table in listOf("buckets", "people", "tags")) ids += sameOrFree(sqlite, tables, table, "name")
+        ids += sameOrFree(sqlite, tables, "assets", "sha256")
+        ids += ownOrRenamed(sqlite, tables, "memories", "clientSaveId")
+        for (row in tables.getJSONArray("books").objects()) {
+            val old = row.getString("id")
             val existing = sqlite.query("SELECT title,said,felt FROM books WHERE id=?", arrayOf(old)).use { c -> if (c.moveToFirst()) List(3) { c.getString(it) } else null }
             ids[old] = if (existing == null || existing == listOf("title", "said", "felt").map(row::getString)) old else newId()
         }
-        val drafts = tables.getJSONArray("drafts")
-        for (i in 0 until drafts.length()) {
-            val draft = drafts.getJSONObject(i)
-            val old = draft.getString("id")
-            val identity = draft.getString("clientSaveId")
-            val conflict = sqlite.query("SELECT clientSaveId FROM drafts WHERE id=?", arrayOf(old)).use {
-                it.moveToFirst() && it.getString(0) != identity
-            }
-            ids[old] = if (conflict) importedId("drafts", old, identity) else old
+        ids += ownOrRenamed(sqlite, tables, "drafts", "clientSaveId")
+        for (row in tables.getJSONArray("import_batches").objects()) {
+            val id = row.getString("id")
+            ids[id] = if (taken(sqlite, "import_batches", id)) newId() else id
         }
-        val imports = tables.getJSONArray("import_batches")
-        for (i in 0 until imports.length()) {
-            val id = imports.getJSONObject(i).getString("id")
-            val exists = sqlite.query("SELECT 1 FROM import_batches WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
-            ids[id] = if (exists) newId() else id
-        }
-        val stories = tables.getJSONArray("life_stories")
-        for (i in 0 until stories.length()) {
-            val story = stories.getJSONObject(i)
-            val id = story.getString("id")
-            val conflict = sqlite.query("SELECT updated FROM life_stories WHERE id=?", arrayOf(id)).use {
-                it.moveToFirst() && it.getLong(0) != story.getLong("updated")
-            }
-            ids[id] = if (conflict) importedId("life_stories", id, story.getLong("updated").toString()) else id
-        }
+        ids += ownOrRenamed(sqlite, tables, "life_stories", "updated")
         return ids
     }
+
+    private fun taken(sqlite: SupportSQLiteDatabase, table: String, id: String): Boolean =
+        sqlite.query("SELECT 1 FROM $table WHERE id=?", arrayOf(id)).use { it.moveToFirst() }
+
+    /** A row with the same [unique] value is the same thing under this phone's id. Otherwise it keeps its id, if that is free. */
+    private fun sameOrFree(sqlite: SupportSQLiteDatabase, tables: JSONObject, table: String, unique: String): Map<String, String> =
+        tables.getJSONArray(table).objects().associate { row ->
+            val old = row.getString("id")
+            val found = sqlite.query("SELECT id FROM $table WHERE $unique=? COLLATE NOCASE", arrayOf(row.getString(unique))).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            old to (found ?: if (taken(sqlite, table, old)) newId() else old)
+        }
+
+    /** A row that is here with another [revision] is a different one. The new id is made from both, so a second restore finds it again. */
+    private fun ownOrRenamed(sqlite: SupportSQLiteDatabase, tables: JSONObject, table: String, revision: String): Map<String, String> =
+        tables.getJSONArray(table).objects().associate { row ->
+            val old = row.getString("id"); val mark = row.getString(revision)
+            val conflict = sqlite.query("SELECT $revision FROM $table WHERE id=?", arrayOf(old)).use { it.moveToFirst() && it.getString(0) != mark }
+            old to if (conflict) java.util.UUID.nameUUIDFromBytes("rosit-backup:$table:$old:$mark".toByteArray(Charsets.UTF_8)).toString() else old
+        }
 
     private fun remapRow(
         table: String,
@@ -449,45 +443,46 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             "buckets", "people", "tags", "assets", "memories", "drafts", "import_batches", "books", "journal_entries", "life_stories" -> remap("id")
         }
         when (table) {
-            "life_stories" -> {
-                val refs = JSONArray(row.getString("refs"))
-                for (i in 0 until refs.length()) {
-                    val ref = refs.getString(i)
-                    val kind = ref.substringBefore(':')
-                    if (kind == "memory" || kind == "collection") {
-                        ids[ref.substringAfter(':')]?.let { refs.put(i, "$kind:$it") }
-                    }
-                }
-                row.put("refs", refs.toString())
-            }
+            "life_stories" -> remapStory(row, ids)
             "buckets" -> remap("coverAssetId")
             "memory_assets" -> { remap("memoryId"); remap("assetId") }
             "memory_buckets" -> { remap("memoryId"); remap("bucketId") }
             "memory_people" -> { remap("memoryId"); remap("personId") }
             "memory_tags" -> { remap("memoryId"); remap("tagId") }
-            "drafts" -> {
-                // Additional-recording drafts point at memories. Additive restore may have assigned
-                // the imported memory a fresh id, so carry the relationship with it.
-                // A target omitted from the backup has no relationship to restore. Keeping its old
-                // identifier could silently point at an unrelated memory already on this phone.
-                if (!row.isNull("recordingTargetId")) {
-                    val oldTarget = row.getString("recordingTargetId")
-                    row.put("recordingTargetId", ids[oldTarget].takeIf { oldTarget in backupMemoryIds })
-                }
-                if (previousDraftId != row.getString("id")) row.put("clientSaveId",
-                    java.util.UUID.nameUUIDFromBytes("rosit-backup:draft-save:${row.getString("id")}".toByteArray(Charsets.UTF_8)).toString())
-                listOf("bucketIdsCsv", "peopleIdsCsv", "tagIdsCsv").forEach { column ->
-                    val remapped = row.optString(column).split(',').filter(String::isNotBlank)
-                        .joinToString(",") { ids[it] ?: it }
-                    row.put(column, remapped)
-                }
-            }
+            "drafts" -> remapDraft(row, ids, previousDraftId, backupMemoryIds)
             "draft_assets" -> { remap("draftId"); remapStagingId() }
             "save_receipts" -> remap("memoryId")
             "book_files", "book_notes" -> remap("bookId")
             "import_items" -> { remap("batchId"); remapStagingId() }
         }
     }
+
+    private fun remapStory(row: JSONObject, ids: Map<String, String>) {
+        val refs = JSONArray(row.getString("refs"))
+        for (i in 0 until refs.length()) {
+            val ref = refs.getString(i)
+            val kind = ref.substringBefore(':')
+            if (kind == "memory" || kind == "collection") ids[ref.substringAfter(':')]?.let { refs.put(i, "$kind:$it") }
+        }
+        row.put("refs", refs.toString())
+    }
+
+    private fun remapDraft(row: JSONObject, ids: Map<String, String>, previousId: String?, backupMemoryIds: Set<String>) {
+        // Additional-recording drafts point at memories. Additive restore may have assigned
+        // the imported memory a fresh id, so carry the relationship with it.
+        // A target omitted from the backup has no relationship to restore. Keeping its old
+        // identifier could silently point at an unrelated memory already on this phone.
+        if (!row.isNull("recordingTargetId")) {
+            val oldTarget = row.getString("recordingTargetId")
+            row.put("recordingTargetId", ids[oldTarget].takeIf { oldTarget in backupMemoryIds })
+        }
+        if (previousId != row.getString("id")) row.put("clientSaveId",
+            java.util.UUID.nameUUIDFromBytes("rosit-backup:draft-save:${row.getString("id")}".toByteArray(Charsets.UTF_8)).toString())
+        for (column in listOf("bucketIdsCsv", "peopleIdsCsv", "tagIdsCsv")) {
+            row.put(column, row.optString(column).split(',').filter(String::isNotBlank).joinToString(",") { ids[it] ?: it })
+        }
+    }
+
     /** Written since 2.0.2; an older backup simply has none. */
     private fun strings(from: JSONObject, name: String): List<String> = from.optJSONArray(name)?.let { all -> List(all.length()) { all.getString(it) } }.orEmpty()
 

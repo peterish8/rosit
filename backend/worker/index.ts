@@ -84,41 +84,49 @@ export async function handle(request: Request, env: Env, authorize: Authorize, c
     return errorResponse(503, "invalid_media_record", "Media record unavailable", requestId);
   }
   const key = `media/${match[1]}/${media.sha256}`;
-  if (request.method === "GET") {
-    let object: Awaited<ReturnType<Bucket["get"]>>;
-    try { object = await env.MEDIA.get(key); }
-    catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
-    if (!object) return errorResponse(404, "media_not_found", "Not found", requestId);
-    return new Response(object.body, { headers: { ...headers, "Content-Type": media.mimeType, "Content-Disposition": "attachment" } });
-  }
+  if (request.method === "GET") return readMedia(env, key, media, headers, requestId);
   if (request.headers.get("Content-Type") !== media.mimeType) return errorResponse(400, "invalid_upload", "Invalid upload", requestId);
   // A successful reservation is immutable. A lost response can be retried
   // without creating another B2 version or charging storage again.
   if (media.completed) return new Response(null, { status: 201, headers });
+  const body = await uploadBody(request, media, requestId);
+  if (body instanceof Response) return body;
+  return await storeMedia(env, key, media, body, requestId)
+    ?? await markComplete(complete, auth[1], match[1], requestId)
+    ?? new Response(null, { status: 201, headers });
+}
+
+async function readMedia(env: Env, key: string, media: Media, headers: Record<string, string>, requestId: string): Promise<Response> {
+  let object: Awaited<ReturnType<Bucket["get"]>>;
+  try { object = await env.MEDIA.get(key); }
+  catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
+  if (!object) return errorResponse(404, "media_not_found", "Not found", requestId);
+  return new Response(object.body, { headers: { ...headers, "Content-Type": media.mimeType, "Content-Disposition": "attachment" } });
+}
+
+/** The uploaded bytes, if they are the ones that were announced. */
+async function uploadBody(request: Request, media: Media, requestId: string): Promise<ArrayBuffer | Response> {
   let body: ArrayBuffer | null;
   try { body = await limitedBody(request, media.size); }
   catch { return errorResponse(400, "invalid_upload", "Upload body could not be read", requestId); }
   if (!body) return errorResponse(400, "invalid_upload", "Invalid upload", requestId);
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", body)), b => b.toString(16).padStart(2, "0")).join("");
-  if (digest !== media.sha256) return errorResponse(400, "invalid_upload", "Invalid upload", requestId);
+  return digest === media.sha256 ? body : errorResponse(400, "invalid_upload", "Invalid upload", requestId);
+}
 
-  // B2 has no documented conditional PutObject header. HEAD makes retries safe
-  // when storage accepted a prior request but Convex did not confirm it.
-  if (env.MEDIA.head) {
-    let existing: Awaited<ReturnType<NonNullable<Bucket["head"]>>>;
-    try { existing = await env.MEDIA.head(key); }
-    catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
+/** Null when the bytes are in the store, also when an earlier try had put them there. */
+async function storeMedia(env: Env, key: string, media: Media, body: ArrayBuffer, requestId: string): Promise<Response | null> {
+  try {
+    // B2 has no documented conditional PutObject header. HEAD makes retries safe
+    // when storage accepted a prior request but Convex did not confirm it.
+    const existing = env.MEDIA.head ? await env.MEDIA.head(key) : null;
     if (existing) {
-      if (existing.size !== media.size || existing.contentType !== media.mimeType) return errorResponse(409, "upload_conflict", "Stored media does not match this upload", requestId);
-      return await markComplete(complete, auth[1], match[1], requestId) ?? new Response(null, { status: 201, headers });
+      const same = existing.size === media.size && existing.contentType === media.mimeType;
+      return same ? null : errorResponse(409, "upload_conflict", "Stored media does not match this upload", requestId);
     }
-  }
-
-  let stored: unknown;
-  try { stored = await env.MEDIA.put(key, body, { onlyIf: { etagDoesNotMatch: "*" }, httpMetadata: { contentType: media.mimeType } }); }
-  catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
-  if (!stored) return errorResponse(409, "upload_conflict", "Upload conflicts with an existing object", requestId);
-  return await markComplete(complete, auth[1], match[1], requestId) ?? new Response(null, { status: 201, headers });
+    const stored = await env.MEDIA.put(key, body, { onlyIf: { etagDoesNotMatch: "*" }, httpMetadata: { contentType: media.mimeType } });
+    return stored ? null : errorResponse(409, "upload_conflict", "Upload conflicts with an existing object", requestId);
+  } catch { return errorResponse(503, "storage_unavailable", "Shared storage is temporarily unavailable", requestId); }
 }
 
 type WorkerEnv = { CONVEX_URL: string; B2_ENDPOINT: string; B2_BUCKET: string; B2_REGION: string; B2_KEY_ID: string; B2_APPLICATION_KEY: string; MEDIA_GATEWAY_SECRET: string };

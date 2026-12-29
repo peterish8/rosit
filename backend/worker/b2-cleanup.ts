@@ -39,6 +39,28 @@ export async function nativeCleanupClient(env: { B2_KEY_ID: string; B2_APPLICATI
   return { bucketId: storage.bucketId, post };
 }
 
+function checkTarget(bucketId: string, key: string) {
+  if (!/^[A-Za-z0-9]{10,128}$/.test(bucketId) || !/^media\/[A-Za-z0-9]{16,128}\/[a-f0-9]{64}$/.test(key)) throw new Error("Invalid cleanup target");
+}
+
+const textOrNull = (value: unknown): value is string | null => typeof value === "string" || value === null;
+
+/** The store's answer, only if it has the shape a listing must have. */
+function checkPage(page: Partial<VersionPage>): VersionPage {
+  if (!Array.isArray(page?.files) || !textOrNull(page.nextFileName) || !textOrNull(page.nextFileId)) throw new Error("Invalid version listing");
+  return page as VersionPage;
+}
+
+/** The listed versions of exactly this key. The API prefix can also match longer keys. */
+function versionsOf(key: string, files: Version[]): Version[] {
+  return files.filter(file => {
+    if (!file || typeof file.fileName !== "string") throw new Error("Invalid version listing");
+    if (file.fileName !== key) return false;
+    if (typeof file.fileId !== "string" || !file.fileId || file.fileId.length > 512) throw new Error("Invalid file version");
+    return true;
+  });
+}
+
 /**
  * Permanently deletes versions of one exact content-addressed key. This helper
  * does not decide whether deletion is safe; callers must first prevent new
@@ -46,19 +68,13 @@ export async function nativeCleanupClient(env: { B2_KEY_ID: string; B2_APPLICATI
  * fails closed before deleting any version.
  */
 export async function purgeExactVersions(post: NativePost, bucketId: string, key: string): Promise<number> {
-  if (!/^[A-Za-z0-9]{10,128}$/.test(bucketId) || !/^media\/[A-Za-z0-9]{16,128}\/[a-f0-9]{64}$/.test(key)) throw new Error("Invalid cleanup target");
+  checkTarget(bucketId, key);
   const versions: Version[] = [];
   let startFileName: string | undefined;
   let startFileId: string | undefined;
   for (let page = 0; page < 10; page++) {
-    const response = await post("b2_list_file_versions", { bucketId, prefix: key, maxFileCount: 100, ...(startFileName ? { startFileName, startFileId } : {}) }) as Partial<VersionPage>;
-    if (!Array.isArray(response?.files) || !(typeof response.nextFileName === "string" || response.nextFileName === null) || !(typeof response.nextFileId === "string" || response.nextFileId === null)) throw new Error("Invalid version listing");
-    for (const file of response.files) {
-      if (!file || typeof file.fileName !== "string") throw new Error("Invalid version listing");
-      if (file.fileName !== key) continue; // The API prefix can also match longer keys.
-      if (typeof file.fileId !== "string" || !file.fileId || file.fileId.length > 512) throw new Error("Invalid file version");
-      versions.push(file);
-    }
+    const response = checkPage(await post("b2_list_file_versions", { bucketId, prefix: key, maxFileCount: 100, ...(startFileName ? { startFileName, startFileId } : {}) }) as Partial<VersionPage>);
+    versions.push(...versionsOf(key, response.files));
     if (response.nextFileName === null && response.nextFileId !== null) throw new Error("Invalid version cursor");
     if (!response.nextFileName || response.nextFileName !== key) {
       for (const version of versions) await post("b2_delete_file_version", { fileName: key, fileId: version.fileId });
@@ -73,17 +89,12 @@ export async function purgeExactVersions(post: NativePost, bucketId: string, key
 
 /** Delete at most two exact versions, so scheduled work stays within subrequest limits. */
 export async function purgeVersionBatch(post: NativePost, bucketId: string, key: string): Promise<{ deleted: number; complete: boolean }> {
-  if (!/^[A-Za-z0-9]{10,128}$/.test(bucketId) || !/^media\/[A-Za-z0-9]{16,128}\/[a-f0-9]{64}$/.test(key)) throw new Error("Invalid cleanup target");
-  const result = await post("b2_list_file_versions", { bucketId, prefix: key, maxFileCount: 2 }) as Partial<VersionPage>;
-  if (!Array.isArray(result?.files) || result.files.length > 2 || !(typeof result.nextFileName === "string" || result.nextFileName === null) || !(typeof result.nextFileId === "string" || result.nextFileId === null)) throw new Error("Invalid version listing");
+  checkTarget(bucketId, key);
+  const result = checkPage(await post("b2_list_file_versions", { bucketId, prefix: key, maxFileCount: 2 }) as Partial<VersionPage>);
+  if (result.files.length > 2) throw new Error("Invalid version listing");
   if (result.nextFileName === null && result.nextFileId !== null) throw new Error("Invalid version cursor");
   if (result.nextFileName === key && !result.nextFileId) throw new Error("Invalid version cursor");
-  const versions = result.files.filter(file => {
-    if (!file || typeof file.fileName !== "string") throw new Error("Invalid version listing");
-    if (file.fileName !== key) return false;
-    if (typeof file.fileId !== "string" || !file.fileId || file.fileId.length > 512) throw new Error("Invalid file version");
-    return true;
-  });
+  const versions = versionsOf(key, result.files);
   // A listing that claims another page of this exact key must make progress.
   if (result.nextFileName === key && versions.length === 0) throw new Error("Invalid version cursor");
   for (const version of versions) await post("b2_delete_file_version", { fileName: key, fileId: version.fileId });
