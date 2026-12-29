@@ -4,6 +4,7 @@
 
 - **The waves lay over the last line of the words.** *Cause:* the place of the waiting picture was measured with normal text, and large text needs more room. All tests passed; the picture at 1.6 times text showed it. *Fix:* its place follows the height of the lines. *Rule:* anything under a block of text gets its place from that text, and every new screen gets one picture with large text.
 - **A test voice was not heard at all, and it looked like a broken language pack.** *Cause:* a very plain robot voice is not taken for a voice by the part that tells talk from silence. A clearer computer voice in the same language was read nearly word for word. *Rule:* try a second voice before blaming the engine.
+- **Two recovery tests failed only on a busy computer.** *Cause:* a draft had the same name as the button that the test pressed next, so the row under the question was tapped, and the other test looked for a button before it was drawn. *Fix:* the draft has its own name, and the test waits for the button. *Rule:* nothing on a test screen shares its words with a button the test presses.
 - **The 32-bit library did not build.** *Cause:* Rust leaves NEON out for 32-bit Android phones, and the engine is written for it. *Fix:* the build script turns it on. Every 32-bit phone with Android 8 has it.
 
 ## 2026-12-29: finishing 2.4.0

@@ -374,7 +374,7 @@ class MakingScreensTest : Screens() {
         st.a.reload(); wait { st.a.library.drafts.any { it.draft.id == draft.id } }
         go("drafts"); run(1.2); tap("Add this recording", 1.0)
         wait { st.ask?.title == "Add this recording?" }
-        assertTrue(rule.onAllNodes(hasText("Keep separately")).fetchSemanticsNodes().isNotEmpty())
+        wait { rule.onAllNodes(hasText("Keep separately")).fetchSemanticsNodes().isNotEmpty() }
         tapReady("Add it")
         wait { st.a.route == "memory/$targetId" && st.a.library.drafts.none { it.draft.id == draft.id } }
         assertEquals(before + 1, checkNotNull(st.mem(targetId)?.record).assets.count { it.mimeType.startsWith("audio/") })
@@ -386,10 +386,10 @@ class MakingScreensTest : Screens() {
         val targetId = ids.getValue("sea")
         val before = st.lib.memories.size
         val originalRecordings = checkNotNull(st.mem(targetId)?.record).assets.count { it.mimeType.startsWith("audio/") }
-        val draft = recoveredVoice("Keep separately", targetId, "A separate thought")
+        val draft = recoveredVoice("A thought on its own", targetId, "A separate thought")
         runBlocking { RositData.repository(app).saveDraft(draft) }
         st.a.reload(); wait { st.a.library.drafts.any { it.draft.id == draft.id } }
-        go("drafts"); run(1.2); tap("Keep separately", 1.0)
+        go("drafts"); run(1.2); tap("A thought on its own", 1.0)
         wait { st.ask?.title == "Add this recording?" }
         tapReady("Keep separately")
         wait { st.a.route == "read" && st.c.state.draft.recordingTargetId == null }
