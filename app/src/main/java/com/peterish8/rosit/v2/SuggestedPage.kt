@@ -94,25 +94,35 @@ private fun SuggestionList(f: Flow, date: java.time.LocalDate?) {
         val before = selections("excluded_individual")
         val ids = photos.map { it.identity }.toSet()
         val added = ids - before
-        save("excluded_individual", before + ids)
-        val records = prefs.getStringSet("excluded_items", emptySet()).orEmpty().toMutableSet()
         val stored = photos.map(Candidate::exclusionSnapshot).toSet()
-        records += stored
-        prefs.edit().putStringSet("excluded_items", records).apply()
+        val recordsBefore = prefs.getStringSet("excluded_items", emptySet()).orEmpty().toSet()
+        prefs.edit()
+            .putStringSet("excluded_individual", before + ids)
+            .putStringSet("excluded_items", recordsBefore + stored)
+            .apply()
+        epoch++
         f.a.say("Hidden from suggestions", "Undo") {
-            save("excluded_individual", selections("excluded_individual") - added)
-            val remaining = prefs.getStringSet("excluded_items", emptySet()).orEmpty() - stored
-            prefs.edit().putStringSet("excluded_items", remaining).apply()
+            val remainingIds = selections("excluded_individual") - added
+            val remainingSnapshots = prefs.getStringSet("excluded_items", emptySet()).orEmpty() - stored
+            prefs.edit()
+                .putStringSet("excluded_individual", remainingIds)
+                .putStringSet("excluded_items", remainingSnapshots)
+                .apply()
+            epoch++
         }
     }
     fun restorePhoto(photo: Candidate) {
         if (!enabled || !visible || f.st.locked || f.st.s != "suggested" || generation != epoch || !f.canSee()) return
         val records = prefs.getStringSet("excluded_items", emptySet()).orEmpty()
         val snapshots = records.mapNotNull(::excludedCandidate)
-        val matched = matchingExcludedCandidate(photo, snapshots, rows, busy) ?: return
+        val matched = matchingExcludedCandidates(snapshots, rows, busy)[photo.identity] ?: return
         val remaining = records - matched.exclusionSnapshot()
-        prefs.edit().putStringSet("excluded_items", remaining).apply()
-        save("excluded_individual", selections("excluded_individual") - setOf(matched.identity, "i${matched.id}"))
+        val remainingIds = selections("excluded_individual") - setOf(matched.identity, "i${matched.id}")
+        prefs.edit()
+            .putStringSet("excluded_items", remaining)
+            .putStringSet("excluded_individual", remainingIds)
+            .apply()
+        epoch++
     }
     fun current() = visible && !f.st.locked && f.st.s == "suggested" && generation == epoch &&
         prefs.getBoolean("on", false) && f.canSee()
@@ -165,8 +175,9 @@ private fun SuggestionList(f: Flow, date: java.time.LocalDate?) {
     val excludedPhotos = remember(epoch, access, enabled, busy, individualExcluded, legacyExcluded, rows) {
         if (!enabled || !access) emptyList() else {
             val saved = snapshots.mapNotNull(::excludedCandidate)
+            val matches = matchingExcludedCandidates(saved, rows, busy)
             rows.filter { current ->
-                val matched = matchingExcludedCandidate(current, saved, rows, busy)
+                val matched = matches[current.identity]
                 val hasSnapshot = matched != null && (matched.identity in individualExcluded || "i${matched.id}" in individualExcluded)
                 hasSnapshot && current.identity !in legacyExcluded && "i${current.id}" !in legacyExcluded && "f${current.fingerprint}" !in legacyExcluded
             }.distinctBy { it.identity }.sortedByDescending { it.time }

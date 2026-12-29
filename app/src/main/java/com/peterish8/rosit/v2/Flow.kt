@@ -61,6 +61,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     private var waiting: Job? = null
     private var looking: Job? = null
     private var recordingStartGeneration = 0
+    private var recoveryGeneration = 0
 
     /* ---------- going round ---------- */
     fun back() {
@@ -395,48 +396,73 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun found() { val k = st.offered ?: return; st.chosen = if (k in st.chosen) st.chosen - k else st.chosen + k }
 
     fun open(id: String) = scope.launch {
-        if (!c.open(id)) { a.say("That draft could not be opened"); return@launch }
+        val route = a.route
+        val epoch = st.lockEpoch
+        val request = ++recoveryGeneration
+        val current = { request == recoveryGeneration && a.route == route && st.lockEpoch == epoch && !st.locked }
+        if (!c.open(id, current)) { if (current()) a.say("That draft could not be opened"); return@launch }
+        if (!current()) return@launch
         clear(); val photos = c.state.photos
         st.roll = photos.map { Shot("g:${it.stagingId}", c.file(it)) }; photos.forEach { c.origin["g:${it.stagingId}"] = it }; st.chosen = st.roll.map { it.key }
         val working = a.library.drafts.any { it.draft.id == id && it.job?.state == LetterJobs.WORKING }
         val recoveryTarget = c.state.draft.recordingTargetId
         if (recoveryTarget != null) {
-            val target = a.library.memories.firstOrNull { it.id == recoveryTarget }
-            val trashed = a.library.trash.firstOrNull { it.id == recoveryTarget }
-            if (target != null && c.state.voice != null) {
-                st.ask = Ask("Add this recording?", "It belongs with ${target.title}. You can add it there or keep it as a new memory.", "Add it", "Keep separately",
-                    close = { st.ask = null },
-                    run = {
-                        st.ask = null
-                        c.attachRecording(recoveryTarget) { saved ->
-                            a.reload()
-                            if (saved) { a.reset("memory/$recoveryTarget"); a.say("Recording added") }
-                            else a.say("Couldn’t add the recording. It is still in Drafts.", "Open Drafts") { a.go("drafts") }
-                        }
-                    },
-                    noRun = {
-                        st.ask = null
-                        keepRecoveredAsNew(id)
-                    })
-            } else {
-                val reason = if (trashed != null) "That memory is in the Bin." else if (target == null) "That memory is no longer here." else "There is no saved audio to add."
-                st.ask = Ask("Recording still in Drafts", "$reason Your words and recording are still here.", "Keep as a new memory", "Leave it in Drafts",
-                    close = { st.ask = null },
-                    run = {
-                        st.ask = null
-                        keepRecoveredAsNew(id)
-                    })
-            }
+            showRecordingRecovery(id, returnToDrafts = false)
             return@launch
         }
         mute = c.state.voice != null && c.state.said.isBlank() && c.state.draft.story.isNullOrBlank()
         val ask = !working && unasked()
         a.go(if (working || ask) "write" else "read"); if (working) letter(1.2, .2) else if (ask) ask { compose(); letter(1.6, .2) }
     }
-    private fun keepRecoveredAsNew(id: String) {
+    private fun showRecordingRecovery(id: String, returnToDrafts: Boolean) {
+        val route = a.route
+        val epoch = st.lockEpoch
+        val request = ++recoveryGeneration
+        val current = { request == recoveryGeneration && a.route == route && st.lockEpoch == epoch && !st.locked }
+        val targetId = c.state.draft.recordingTargetId ?: return
+        val target = a.library.memories.firstOrNull { it.id == targetId }
+        val trashed = a.library.trash.firstOrNull { it.id == targetId }
+        fun leaveDrafts() {
+            if (!current()) return
+            st.ask = null
+            if (returnToDrafts) a.reset("drafts")
+        }
+        if (target != null && c.state.voice != null) {
+            st.ask = Ask("Add this recording?", "It belongs with ${target.title}. You can add it there or keep it as a new memory.", "Add it", "Keep separately",
+                close = ::leaveDrafts,
+                run = {
+                    if (!current()) return@Ask
+                    st.ask = null
+                    c.attachRecording(targetId) { saved ->
+                        if (!current()) return@attachRecording
+                        a.reload()
+                        if (saved) { a.reset("memory/$targetId"); a.say("Recording added") }
+                        else a.say("Couldn’t add the recording. It is still in Drafts.", "Open Drafts") { a.go("drafts") }
+                    }
+                },
+                noRun = {
+                    if (!current()) return@Ask
+                    st.ask = null
+                    keepRecoveredAsNew(id, current)
+                })
+        } else {
+            val reason = if (trashed != null) "That memory is in the Bin." else if (target == null) "That memory is no longer here." else "There is no saved audio to add."
+            st.ask = Ask("Recording still in Drafts", "$reason Your words and recording are still here.", "Keep as a new memory", "Leave it in Drafts",
+                close = ::leaveDrafts,
+                run = {
+                    if (!current()) return@Ask
+                    st.ask = null
+                    keepRecoveredAsNew(id, current)
+                },
+                noRun = ::leaveDrafts)
+        }
+    }
+
+    private fun keepRecoveredAsNew(id: String, current: () -> Boolean) {
         scope.launch {
-            if (c.keepRecordingAsNew()) { open(id); Unit }
-            else a.say("The recording is still in Drafts. Nothing was changed.")
+            if (!current()) return@launch
+            if (c.keepRecordingAsNew()) { if (current()) open(id) }
+            else if (current()) a.say("The recording is still in Drafts. Nothing was changed.")
         }
     }
     /** After the lock, or after Android ended the app: the photos of what was being made are on the table again. */
@@ -446,6 +472,10 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         val route = a.route; val photos = c.state.photos; clear(); c.origin.clear()
         st.roll = photos.map { Shot("g:${it.stagingId}", c.file(it)) }; photos.forEach { c.origin["g:${it.stagingId}"] = it }; st.chosen = st.roll.map { it.key }
         st.hold = c.state.held; mute = c.state.voice != null && c.state.said.isBlank() && c.state.draft.story.isNullOrBlank()
+        if (c.state.draft.recordingTargetId != null && !c.state.recording) {
+            showRecordingRecovery(c.state.draft.id, returnToDrafts = true)
+            return
+        }
         when {
             c.state.recording -> Unit
             route == "write" -> if (unasked()) ask { compose(); letter(1.6, .2) } else letter(1.2, .2)

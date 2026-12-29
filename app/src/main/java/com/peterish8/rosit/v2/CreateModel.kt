@@ -121,9 +121,11 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
 
-    suspend fun open(id: String): Boolean {
+    suspend fun open(id: String, stillActive: () -> Boolean = { true }): Boolean {
         val draft = runCatching { repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft }.getOrNull() ?: return false
+        if (!stillActive()) return false
         val bucket = draft.bucketIds.firstOrNull()?.let { b -> repo.buckets().firstOrNull { it.id == b } }
+        if (!stillActive()) return false
         leave(); origin.clear()
         val editable=if(draft.story==null && !draft.body.isNullOrBlank()) draft.copy(story=draft.body,body=null) else draft
         state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis(), dated = V2Store.chosenDay(getApplication(), id))

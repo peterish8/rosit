@@ -189,10 +189,7 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                 val links = selected.members()
                 val timeline = if (selected.kind == "chapter") links.sortedBy { index[it]?.date ?: LocalDate.MAX } else links
                 val entries = timeline.map { ref -> index[ref] ?: StoryItem("missing:$ref", "Unavailable on this phone", null) }
-                val slides = entries.flatMap { entry ->
-                    if (entry.photos.isNotEmpty()) entry.photos.map { StorySlide(entry, it) }
-                    else listOf(StorySlide(entry, null))
-                }
+                val slides = timeline.flatMap { ref -> lib.storySlides(ref, byId, index) }
                 val slideIndex = readerIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0))
                 val slide = slides.getOrNull(slideIndex)
                 val current = slide?.item?.copy(photo = slide.photo, photos = listOfNotNull(slide.photo))
@@ -206,7 +203,9 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                 SideEffect {
                     st.storyEntries = entries.flatMap { lib.storyMemories(it.ref, byId) }.distinctBy { it.id }
                     st.storyPlayer = storyPlayer && active
-                    st.storyFocus = focus.takeIf { storyPlayer && active }
+                    // A video's poster is a shelf cover, not a story photo. Only let the Stage
+                    // draw a frame when this exact slide owns a still photo.
+                    st.storyFocus = focus.takeIf { storyPlayer && active && current?.photo != null }
                     st.storySlidePhoto = slide?.photo
                 }
                 LaunchedEffect(active, selected.id, st.locked, st.storyMode, storyPlayer) {
@@ -257,7 +256,10 @@ private fun Library.storyMemories(ref: String, byStory: Map<String, StoryRow>, v
                     }
                     if (timeline.isEmpty()) item { T("Add a memory or journal to begin.", 18f, 24f, color = NIGHT_META) }
                     if (entries.isNotEmpty()) item { T("In this collection", 22f, 28f) }
-                    item { StoryPhotoGrid(entries.flatMap { entry -> entry.photos.map { entry.copy(photo = it, photos = listOf(it)) } }, { it.route?.let(a::go) }) }
+                    item {
+                        StoryPhotoGrid(slides.mapNotNull { slide -> slide.photo?.let { photo -> slide.item.copy(photo = photo, photos = listOf(photo)) } },
+                            { it.route?.let(a::go) })
+                    }
                     items(timeline) { ref ->
                         val link = index[ref]
                         if (link != null) StoryLine(link, listOfNotNull(link.date?.format(day("d MMM yyyy")), "Open memory").joinToString(" · ")) { link.route?.let(a::go) }

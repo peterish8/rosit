@@ -104,7 +104,7 @@ internal fun StoryMemoryFrame(
             }
             if (words.isNotBlank()) T(words, 18f, 27f, weight = 400)
             else T("No words saved with this memory.", 17f, 24f, weight = 400, color = Color.White.copy(alpha = .84f))
-            if (item.photo == null) T("This photo isn’t available on this phone.", 15f, 21f, color = Color.White.copy(alpha = .84f))
+            if (item.photo == null && !item.hasVideo) T("This photo isn’t available on this phone.", 15f, 21f, color = Color.White.copy(alpha = .84f))
             if (item.hasVideo) {
                 T("Video plays in the memory view.", 15f, 21f, color = Color.White.copy(alpha = .84f))
                 RositSecondaryButton("Play video in memory", onOpen, Modifier.fillMaxWidth())

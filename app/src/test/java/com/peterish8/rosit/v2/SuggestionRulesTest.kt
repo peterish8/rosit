@@ -44,6 +44,28 @@ class SuggestionRulesTest {
         assertNull(cachedCandidate(photo.id, photo.revision, photo.time, photo.source,
             "${photo.revision}|${photo.time}|${photo.source}|nope|9|Food"))
         assertNull(cachedCandidate(photo.id, "changed revision", photo.time, photo.source, encoded))
+        assertNull(cachedCandidate(photo.id, photo.revision, photo.time, photo.source,
+            "${photo.revision}|${photo.time}|${photo.source}|${photo.fingerprint}|-2|Food"))
+        assertNull(cachedCandidate(photo.id, photo.revision, photo.time, photo.source,
+            "${photo.revision}|${photo.time}|${photo.source}|${photo.fingerprint}|16321|Food"))
+        assertEquals(-1, cachedCandidate(photo.id, photo.revision, photo.time, photo.source,
+            "${photo.revision}|${photo.time}|${photo.source}|${photo.fingerprint}|-1|")?.quality)
+    }
+
+    @Test fun exclusionMatchingBuildsUniqueExactAndFingerprintMatches() {
+        val original = shot(7, hash = 123L)
+        val changedMetadata = original.copy(time = original.time + 1000, revision = "new")
+        val duplicateFingerprint = shot(8, day = 2, hash = original.fingerprint)
+        val exact = shot(9, hash = 456L)
+        val exactMatches = matchingExcludedCandidates(listOf(original, exact), listOf(changedMetadata, exact), busy = false)
+        assertEquals(original, exactMatches[changedMetadata.identity])
+        assertEquals(exact, exactMatches[exact.identity])
+        val visible = listOf(changedMetadata, duplicateFingerprint, exact)
+        val matches = matchingExcludedCandidates(listOf(original, exact), visible, busy = false)
+        assertNull(matches[changedMetadata.identity])
+        assertNull(matches[duplicateFingerprint.identity])
+        assertEquals(exact, matches[exact.identity])
+        assertNull(matchingExcludedCandidates(listOf(original), listOf(changedMetadata), busy = true)[changedMetadata.identity])
     }
 
     @Test fun restoringAnIndividualExclusionDoesNotRemoveLegacyFingerprintBlocks() {

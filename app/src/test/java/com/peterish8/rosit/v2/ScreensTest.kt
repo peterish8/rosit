@@ -390,6 +390,119 @@ class MakingScreensTest : Screens() {
         assertTrue(st.lib.memories.any { it.record.transcript == "A separate thought" })
     }
 
+    @Test fun rejoinedAdditionalRecordingOffersAttachChoice() {
+        open()
+        val targetId = ids.getValue("sea")
+        val draft = recoveredVoice("Rejoined recording", targetId, "A thought after the walk")
+        runBlocking { RositData.repository(app).saveDraft(draft) }
+        assertTrue(runBlocking { st.c.open(draft.id) })
+        go("talk"); run(.2)
+        val pendingScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+        try {
+            val flow = Flow(st, app, pendingScope)
+            rule.runOnUiThread { flow.rejoin() }
+            wait { st.ask?.title == "Add this recording?" }
+            tapReady("Add it")
+            wait {
+                st.a.route == "memory/$targetId" &&
+                    runBlocking {
+                        val repo = RositData.repository(app)
+                        repo.recoveredDraftsWithMedia().none { it.draft.id == draft.id } &&
+                            repo.memory(targetId)?.transcript?.contains("A thought after the walk") == true
+                    }
+            }
+            assertTrue(runBlocking { RositData.repository(app).memory(targetId)?.transcript?.contains("A thought after the walk") == true })
+        } finally { pendingScope.cancel() }
+    }
+
+    @Test fun cancellingRejoinedRecordingChoiceKeepsItsDraft() {
+        open()
+        val targetId = ids.getValue("sea")
+        val draft = recoveredVoice("Cancel rejoined recording", targetId, "Still mine")
+        runBlocking { RositData.repository(app).saveDraft(draft) }
+        assertTrue(runBlocking { st.c.open(draft.id) })
+        go("talk"); run(.2)
+        val pendingScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+        try {
+            val flow = Flow(st, app, pendingScope)
+            rule.runOnUiThread { flow.rejoin() }
+            wait { st.ask?.title == "Add this recording?" }
+            rule.runOnUiThread { st.ask?.close?.invoke() }
+            wait { st.a.route == "drafts" }
+            val stillThere = runBlocking { RositData.repository(app).recoveredDraftsWithMedia().single { it.draft.id == draft.id }.draft }
+            assertEquals(targetId, stillThere.recordingTargetId)
+            assertEquals(draft.media.single().sha256, stillThere.media.single().sha256)
+        } finally { pendingScope.cancel() }
+    }
+
+    @Test fun missingRejoinedTargetCanBeLeftInDrafts() {
+        open()
+        val draft = recoveredVoice("Missing target recording", "no-such-kept-memory", "Keep this recording")
+        runBlocking { RositData.repository(app).saveDraft(draft) }
+        assertTrue(runBlocking { st.c.open(draft.id) })
+        go("talk"); run(.2)
+        val pendingScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+        try {
+            val flow = Flow(st, app, pendingScope)
+            rule.runOnUiThread { flow.rejoin() }
+            wait { st.ask?.title == "Recording still in Drafts" }
+            tapReady("Leave it in Drafts")
+            wait { st.a.route == "drafts" }
+            val stillThere = runBlocking { RositData.repository(app).recoveredDraftsWithMedia().single { it.draft.id == draft.id }.draft }
+            assertEquals("no-such-kept-memory", stillThere.recordingTargetId)
+            assertEquals(draft.media.single().sha256, stillThere.media.single().sha256)
+        } finally { pendingScope.cancel() }
+    }
+
+    @Test fun delayedRecoveryOpenDoesNotLoadOrNavigateAfterRouteChanges() {
+        open()
+        val draft = MemoryDraft(title = "Delayed recovery", story = "Keep it here")
+        runBlocking { RositData.repository(app).saveDraft(draft) }
+        go("drafts"); run(.5)
+        val before = st.c.state.draft.id
+        val pendingScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+        try {
+            val flow = Flow(st, app, pendingScope)
+            rule.runOnUiThread {
+                flow.open(draft.id)
+                st.a.reset()
+            }
+            run(1.0)
+            assertEquals("home", st.a.route)
+            assertEquals("A stale load must not replace the active draft", before, st.c.state.draft.id)
+        } finally { pendingScope.cancel() }
+    }
+
+    @Test fun delayedRecoveryOpenDoesNotLoadAfterLockAndUnlock() {
+        open()
+        val draft = MemoryDraft(title = "Locked recovery", story = "Keep it here")
+        runBlocking { RositData.repository(app).saveDraft(draft) }
+        go("drafts"); run(.5)
+        val before = st.c.state.draft.id
+        val pendingScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+        )
+        try {
+            val flow = Flow(st, app, pendingScope)
+            rule.runOnUiThread {
+                flow.open(draft.id)
+                st.locked = true
+                st.locked = false
+            }
+            run(1.0)
+            assertEquals("drafts", st.a.route)
+            assertEquals("A load interrupted by a lock cycle must not replace the active draft", before, st.c.state.draft.id)
+        } finally { pendingScope.cancel() }
+    }
+
     @Test fun incomingTextWaitsForKeep() {
         open()
         val count = st.lib.memories.size

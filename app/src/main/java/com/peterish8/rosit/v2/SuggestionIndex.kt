@@ -44,10 +44,23 @@ internal fun individualFingerprintBlocks(snapshots: Set<String>, visible: List<C
 
 /** Match changed metadata only when the fingerprint identifies one saved and one visible photo. */
 internal fun matchingExcludedCandidate(photo: Candidate, saved: List<Candidate>, visible: List<Candidate>, busy: Boolean): Candidate? {
-    val exact = saved.filter { it.identity == photo.identity }.singleOrNull()
-    if (exact != null) return exact
-    if (busy || visible.count { it.fingerprint == photo.fingerprint } != 1) return null
-    return saved.filter { it.fingerprint == photo.fingerprint }.singleOrNull()
+    return matchingExcludedCandidates(saved, visible, busy)[photo.identity]
+}
+
+/** Build exclusion matches once per scan instead of rescanning both lists for each visible photo. */
+internal fun matchingExcludedCandidates(saved: List<Candidate>, visible: List<Candidate>, busy: Boolean): Map<String, Candidate> {
+    val exact = saved.groupBy(Candidate::identity).mapNotNull { (identity, rows) ->
+        rows.singleOrNull()?.let { identity to it }
+    }.toMap()
+    val savedByFingerprint = saved.groupBy(Candidate::fingerprint).mapNotNull { (fingerprint, rows) ->
+        rows.singleOrNull()?.let { fingerprint to it }
+    }.toMap()
+    val visibleFingerprintCounts = visible.groupingBy(Candidate::fingerprint).eachCount()
+    return visible.mapNotNull { photo ->
+        val match = exact[photo.identity] ?: if (!busy && visibleFingerprintCounts[photo.fingerprint] == 1)
+            savedByFingerprint[photo.fingerprint] else null
+        match?.let { photo.identity to it }
+    }.toMap()
 }
 
 internal data class PhotoAlbum(val id: Long, val name: String)
@@ -136,8 +149,12 @@ internal data class SuggestionBatch(val photos: List<Candidate>, val cache: Map<
 internal fun cachedCandidate(id: Long, revision: String, time: Long, source: Long, encoded: String): Candidate? = try {
     val fields = encoded.split('|', limit = 6)
     if (fields.size != 6 || fields[0] != revision) null
-    else Candidate(id, revision, time, source, fields[3].toLong(), fields[4].toInt(),
-        fields[5].split(',').filter(String::isNotBlank).toSet())
+    else {
+        val quality = fields[4].toInt()
+        if (quality !in -1..16_320) null
+        else Candidate(id, revision, time, source, fields[3].toLong(), quality,
+            fields[5].split(',').filter(String::isNotBlank).toSet())
+    }
 } catch (_: NumberFormatException) { null }
 
 /** Only lists album buckets represented by images the current Android grant can see. */
@@ -179,11 +196,12 @@ internal suspend fun scanSuggestions(context: Context, scope: String, cache: Map
         val pending = ArrayList<Candidate>()
         var sinceUpdate = 0
         val labeler = lazy { ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(.75f).build()) }
+        var scanned = 0
         try {
             val cursor = context.contentResolver.query(all, columns.toTypedArray(), "datetaken BETWEEN ? AND ?",
                 arrayOf(cut.toString(), now.toString()), "datetaken DESC, _id DESC") ?: error("No gallery")
             cursor.use { c ->
-                while (c.moveToNext() && index.size + pending.size < 12000) {
+                while (c.moveToNext() && scanned++ < 12_000) {
                     ensureActive()
                     if (!allow()) throw CancellationException()
                     val album = c.getString(3).orEmpty()

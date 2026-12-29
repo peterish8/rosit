@@ -16,6 +16,36 @@ internal data class StoryItem(
 
 internal data class StorySlide(val item: StoryItem, val photo: File?)
 
+/** Resolve a grouped reference to its owning memories before making player slides. */
+internal fun Library.storyTimelineItems(
+    ref: String,
+    stories: Map<String, StoryRow>,
+    index: Map<String, StoryItem>,
+    visited: Set<String> = emptySet(),
+): List<StoryItem> {
+    val unavailable = StoryItem("missing:$ref", "Unavailable on this phone", null)
+    fun Mem.item() = StoryItem("memory:$id", title.ifBlank { "Memory" },
+        journals[id]?.day?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: day,
+        face.firstOrNull()?.takeIf { it.isFile }, "memory/$id",
+        buckets.associate { it.id to it.name }, videos.isNotEmpty(), photos.filter { it.isFile })
+    return when {
+    ref.startsWith("memory:") -> memories.filter { it.id == ref.removePrefix("memory:") }.map { it.item() }.ifEmpty { listOf(unavailable) }
+    ref.startsWith("day:") -> memories.filter { journals[it.id]?.day == ref.removePrefix("day:") }
+        .sortedBy { journals[it.id]?.created }.map { it.item() }.ifEmpty { listOf(unavailable) }
+    ref.startsWith("collection:") && ref in visited -> emptyList()
+    ref.startsWith("collection:") -> stories[ref.removePrefix("collection:")]?.members().orEmpty()
+        .flatMap { storyTimelineItems(it, stories, index, visited + ref) }.ifEmpty { listOf(unavailable) }
+    else -> listOfNotNull(index[ref] ?: unavailable)
+    }
+}
+
+internal fun Library.storySlides(ref: String, stories: Map<String, StoryRow>, index: Map<String, StoryItem>): List<StorySlide> =
+    storyTimelineItems(ref, stories, index).flatMap { item ->
+        val stills = item.photos.map { StorySlide(item.copy(hasVideo = false), it) }
+        if (item.hasVideo) stills + StorySlide(item, null)
+        else stills.ifEmpty { listOf(StorySlide(item, null)) }
+    }
+
 internal fun StoryRow.members(): List<String> {
     val array = JSONArray(refs)
     return List(array.length()) { array.getString(it) }.distinct()
