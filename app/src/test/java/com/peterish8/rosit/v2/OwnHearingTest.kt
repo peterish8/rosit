@@ -105,9 +105,9 @@ class OwnHearingTest {
         assertNull(done { own.words(voice(1.0)) }); idle { !own.ready }; assertTrue(Hearing.of(app) === Hearing.phone); assertFalse(File(app.noBackupFilesDir, "ears/${Tongue.English.pack.name}").exists())
     }
     @Test fun aLanguageAskedForWhileAnotherGoesIsNotSweptAway() {
-        settle(app, Tongue.Tamil); val gate = CompletableDeferred<Unit>(); var half: File? = null
-        val own = OwnHearing(app, engine) { _, to, _ -> half = File(to.path + ".part").apply { writeBytes(ByteArray(9)) }; gate.await(); throw java.io.IOException("cut") }
-        own.remove(Tongue.Tamil); own.fetch(Tongue.English); idle { half != null }; Thread.sleep(100); idle { true }; assertTrue(half!!.exists()); assertTrue(own.mine.isEmpty()); gate.complete(Unit); idle { own.coming == null }; assertTrue("It carries on from here", half!!.exists())
+        settle(app, Tongue.Tamil); val gate = CompletableDeferred<Unit>(); val half = java.util.concurrent.atomic.AtomicReference<File>()
+        val own = OwnHearing(app, engine) { _, to, _ -> half.set(File(to.path + ".part").apply { writeBytes(ByteArray(9)) }); gate.await(); throw java.io.IOException("cut") }
+        own.remove(Tongue.Tamil); own.fetch(Tongue.English); idle { half.get() != null }; Thread.sleep(100); idle { true }; assertTrue(half.get().exists()); assertTrue(own.mine.isEmpty()); gate.complete(Unit); idle { own.coming == null }; assertTrue("It carries on from here", half.get().exists())
     }
     @Test fun aPhoneThatIsTooSlowSaysSoAndTheRecordingIsReadInstead() {
         settle(app, Tongue.English); engine.slow = 40; val own = OwnHearing(app, engine); val live = own.live { _, _ -> }!!
