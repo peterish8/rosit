@@ -73,8 +73,8 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 `Hearing` (in `Hearing.kt`) is what the rest of Rosit talks to, and `Hearing.of(context)` gives the one in use.
 
-- **The phone's own:** `PhoneHearing`, ML Kit, Android 12 and later, in the phone's language. While talking, `VoiceCapture` uses Android's on-device recognizer.
-- **Rosit's own:** `OwnHearing.kt`, tinyasr behind the small Rust bridge in [native/ears](../native/ears). It runs on Android 8 and later, on phones that are not low-memory. The app carries only the engine. A language pack (32 to 39 MB) comes from GitHub when the owner asks for it, is checked twice by SHA-256, and stays in `noBackupFilesDir/ears`. `Need.fetch` continues a stopped download. Android never copies the packs into a backup.
+- **The phone's own:** `PhoneHearing`, ML Kit, Android 12 and later, in the phone's language. While talking, `VoiceCapture` uses Android's on-device recognizer, from Android 13.
+- **Rosit's own:** `OwnHearing.kt`, tinyasr behind the small Rust bridge in [native/ears](../native/ears). It runs on Android 8 and later, on phones that are not low-memory. The app carries only the engine. A language pack (32 to 39 MB, and 2 MB more with the first one) comes from GitHub when the owner asks for it, is checked twice by SHA-256, and stays in `noBackupFilesDir/ears`. `Need.fetch` continues a stopped download. Android never copies the packs into a backup.
 - Choosing is a tap and never touches a saved memory. When Rosit's own is in use and its pack is there, `VoiceCapture` gives it the same sound that goes into the WAV file. When a phone falls more than twenty seconds behind, live hearing stops, the recording is read from the start afterwards, and the next recording uses less work.
 - `Flow.reading` holds how far a recording has been read. `WritingDown` shows it as a voice being lit up, and it appears only when reading takes longer than half a second.
 - The engine runs on one thread of its own, on the fast cores, and closes its pack a minute after it was last used. A fault comes back as "no words", and the voice stays safe.

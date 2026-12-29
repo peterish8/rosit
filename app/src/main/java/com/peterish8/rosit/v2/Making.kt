@@ -359,7 +359,7 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
                 if (online) Pill("Send to Deepgram once", fill = glass) { f.transcribe() }
                 when { fetch -> Pill(if (online) "Use this phone instead" else "Get it and write my words", fill = glass) { f.hear() }
                     pack == Hearing.State.Ready && !mine -> Pill(if (online) "Use this phone instead" else "Listen again", fill = glass) { f.hear() }
-                    offer && !online -> Pill(if (ears.ready) "Let Rosit write it down" else "Let Rosit hear it itself", fill = glass) { if (ears.ready) f.hear(ears) else f.a.go("hearing") } }
+                    offer -> Pill(if (ears.ready) "Let Rosit write it down" else "Let Rosit hear it itself", fill = glass) { if (ears.ready) f.hear(ears) else f.a.go("hearing") } }
             }
         }
     }

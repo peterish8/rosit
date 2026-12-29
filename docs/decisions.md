@@ -3,7 +3,7 @@
 ## 2026-12-30
 
 ### Two ways of hearing, side by side
-**Decided:** tinyasr is added next to the phone's own speech recognition, and the owner changes between them in Settings, Hearing you. The phone's own stays the default. The languages are not in the app: each is a download of 32 to 39 MB, on a tap. One of the two is removed after a few versions.
+**Decided:** tinyasr is added next to the phone's own speech recognition, and the owner changes between them in Settings, Hearing you. The phone's own stays the default. The languages are not in the app: each is a download of 32 to 39 MB, on a tap, and the first one brings 2 MB more for telling a voice from silence. One of the two is removed after a few versions.
 **Why:** the owner asked to have both, to see the difference, and to keep the app small. tinyasr also writes words while somebody talks on phones older than Android 12, and in Tamil, Hindi and other languages the phone may not have.
 **Changes if:** use on real phones shows which one to keep. The Architecture page says what to remove for either.
 

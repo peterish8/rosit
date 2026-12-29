@@ -17,7 +17,7 @@ build() { # rust target, clang prefix, folder, more flags
   cp "${CARGO_TARGET_DIR:-target}/$1/release/librosit_ears.so" "$3/"
 }
 build aarch64-linux-android aarch64-linux-android26 $app/main/jniLibs/arm64-v8a
-# Every 32-bit phone that runs Android 8 has NEON, and the engine is written for it.
+# The engine is written for NEON. Rosit looks for it on a 32-bit phone before it loads this one.
 build armv7-linux-androideabi armv7a-linux-androideabi26 $app/main/jniLibs/armeabi-v7a "-C target-feature=+neon"
 build x86_64-linux-android x86_64-linux-android26 $app/debug/jniLibs/x86_64
-(cd $app && sha256sum main/jniLibs/*/librosit_ears.so debug/jniLibs/*/librosit_ears.so) | tee SHA256SUMS
+(cd ../.. && sha256sum app/src/main/jniLibs/*/librosit_ears.so app/src/debug/jniLibs/*/librosit_ears.so) > SHA256SUMS

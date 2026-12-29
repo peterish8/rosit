@@ -60,7 +60,9 @@ internal interface Engine {
 
 /** tinyasr, through the bridge in native/ears. The names are what the bridge looks for: renaming one here breaks it there. */
 internal object Ears : Engine {
-    override val here = runCatching { System.loadLibrary("rosit_ears") }.isSuccess
+    /** The 32-bit engine is written for NEON. Nearly every phone has it; one that does not keeps the phone's own way. */
+    private fun able() = android.os.Process.is64Bit() || runCatching { File("/proc/cpuinfo").readText() }.getOrDefault("").let { "neon" in it || "asimd" in it }
+    override val here = able() && runCatching { System.loadLibrary("rosit_ears") }.isSuccess
     external override fun open(model: String, vad: String): Long
     external override fun close(pack: Long)
     external override fun live(pack: Long, language: String, sparing: Boolean): Long
@@ -111,7 +113,7 @@ class OwnHearing internal constructor(private val context: Context, private val 
     private val root = File(context.noBackupFilesDir, "ears")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** The engine's own thread. It settles on the fast cores and nothing else runs there. */
-    private val thread = Executors.newSingleThreadExecutor { Thread(it, "rosit-ears") }
+    private val thread = Executors.newSingleThreadExecutor { Thread(it, "rosit-ears").apply { isDaemon = true } }
     private val alone = thread.asCoroutineDispatcher()
 
     /** The owner chose this one over the phone's. */
@@ -125,7 +127,7 @@ class OwnHearing internal constructor(private val context: Context, private val 
     var problem by mutableStateOf<String?>(null); private set
     /** Goes up when a pack arrives or goes. */
     internal var changes by mutableStateOf(0); private set
-    private var job: Job? = null
+    private var job: Job? = null; private var going: Job? = null
 
     private fun file(p: Packed) = File(root, p.name)
     private fun whole(p: Packed) = file(p).length() == p.open
@@ -151,9 +153,10 @@ class OwnHearing internal constructor(private val context: Context, private val 
         coming = t; part = 0f; problem = null
         job = scope.launch {
             try {
+                going?.join()
                 withContext(Dispatchers.IO) {
                     root.mkdirs(); val left = listOf(SILENCE, t.pack).filterNot(::whole); val all = left.sumOf { it.need.bytes }.coerceAtLeast(1)
-                    val room = left.sumOf { it.need.bytes + it.open } + SPARE
+                    val room = left.sumOf { it.open + toCome(it) } + SPARE
                     if (root.usableSpace < room) throw NoRoom(room)
                     var done = 0L
                     for (p in left) {
@@ -171,6 +174,8 @@ class OwnHearing internal constructor(private val context: Context, private val 
             catch (_: Exception) { problem = "The download stopped. Try again and it carries on from here." } finally { coming = null }
         }
     }
+    /** What of it is not on the phone yet. A download that stopped already has its place. */
+    private fun toCome(p: Packed) = File(root, p.need.name).let { if (it.length() == p.need.bytes) 0L else (p.need.bytes - File(it.path + ".part").length()).coerceAtLeast(0) }
     fun stop() { job?.cancel() }
     private class NoRoom(val bytes: Long) : Exception(); private class Unusable : Exception()
     private suspend fun unpack(p: Packed, shut: File) {
@@ -190,22 +195,27 @@ class OwnHearing internal constructor(private val context: Context, private val 
     }.also { rest() }
 
     /** Takes a language away. Its pack goes with the last language that uses it. Nothing that was written is touched. */
-    internal fun remove(t: Tongue) = scope.launch {
-        mine = mine - t
+    internal fun remove(t: Tongue) { if (coming != null) return; val before = going; going = scope.launch {
+        before?.join(); mine = mine - t
         if (mine.none { it.pack == t.pack }) {
             withContext(alone) { shut(); file(t.pack).takeIf(File::exists)?.discard() }
             if (mine.isEmpty()) withContext(Dispatchers.IO) { root.listFiles().orEmpty().forEach { it.discard() } }
         }
         if (tongue == t) mine.firstOrNull()?.let { tongue = it } ?: choose(false)
         keep(); changes++
-    }
+    } }
 
     /* ---------- the pack itself: opened when needed, closed a minute after. Only on the engine's thread. ---------- */
     private var opened = 0L; private var which: Packed? = null; private var users = 0; private var closing: Job? = null
     private fun pack(t: Tongue): Long {
         if (which != t.pack) shut()
-        if (opened == 0L) { opened = engine.open(file(t.pack).path, file(SILENCE).path); which = t.pack.takeIf { opened != 0L } }
+        if (opened == 0L) { opened = engine.open(file(t.pack).path, file(SILENCE).path); which = t.pack.takeIf { opened != 0L }; if (opened == 0L) doubt(t.pack) }
         return opened
+    }
+    /** It would not open. A damaged file goes, so the phone's own way steps in and the language can be fetched again. */
+    private fun doubt(p: Packed) {
+        val bad = listOf(p, SILENCE).filter { q -> file(q).let { it.isFile && it.inputStream().use { s -> s.fingerprint() } != q.openSha256 } }
+        if (bad.isNotEmpty()) { bad.forEach { file(it).discard() }; scope.launch { changes++ } }
     }
     /** What is still being heard or read holds on to the pack by itself. */
     private fun shut() { if (opened != 0L) engine.close(opened); opened = 0L; which = null }

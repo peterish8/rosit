@@ -88,7 +88,6 @@ class OwnHearingTest {
     }
     @Test fun nothingThatGoesWrongLosesTheVoiceOrStaysOpen() {
         settle(app, Tongue.English); val own = OwnHearing(app, engine); val file = voice(1.0)
-        engine.opens = false; assertNull(done { own.words(file) }); engine.opens = true
         engine.faults = true; assertNull(done { own.words(file) }); assertEquals(0, engine.held); engine.faults = false
         val clip = File(app.cacheDir, "clip.mp4").apply { writeBytes(ByteArray(9_000) { 3 }) }; assertNull("Only a recording of Rosit is read", done { own.words(clip) })
         assertEquals("It works again afterwards", words.take(12).joinToString(" "), done { own.words(file) }); assertTrue(file.length() > 30_000)
@@ -99,7 +98,16 @@ class OwnHearingTest {
         val live = own.live { a, b -> settled = a; forming = b }!!; repeat(6) { live.hear(ByteArray(3_200)) }
         idle { settled.isNotEmpty() && settled.split(' ').size == 4 }; assertEquals(words.take(6).joinToString(" "), "$settled $forming")
         repeat(3) { live.hear(ByteArray(3_200)) }; var all: String? = "none"; live.finish { all = it }; idle { all != "none" }; assertEquals(words.take(9).joinToString(" "), all); idle { engine.held == 0 }
-        live.close(); idle { true }; assertEquals("Closing twice frees once", 0, engine.held)
+        live.close(); val left = own.live { _, _ -> }!!; idle { engine.held == 1 }; left.close(); left.close(); idle { engine.held == 0 }; Thread.sleep(50); assertEquals("Closing twice frees once", 0, engine.held)
+    }
+    @Test fun aDamagedLanguageGoesAndThePhonesOwnStepsIn() {
+        settle(app, Tongue.English); engine.opens = false; val own = OwnHearing(app, engine); OwnHearing.one = own; assertTrue(Hearing.of(app) === own)
+        assertNull(done { own.words(voice(1.0)) }); idle { !own.ready }; assertTrue(Hearing.of(app) === Hearing.phone); assertFalse(File(app.noBackupFilesDir, "ears/${Tongue.English.pack.name}").exists())
+    }
+    @Test fun aLanguageAskedForWhileAnotherGoesIsNotSweptAway() {
+        settle(app, Tongue.Tamil); val gate = CompletableDeferred<Unit>(); var half: File? = null
+        val own = OwnHearing(app, engine) { _, to, _ -> half = File(to.path + ".part").apply { writeBytes(ByteArray(9)) }; gate.await(); throw java.io.IOException("cut") }
+        own.remove(Tongue.Tamil); own.fetch(Tongue.English); idle { half != null }; Thread.sleep(100); idle { true }; assertTrue(half!!.exists()); assertTrue(own.mine.isEmpty()); gate.complete(Unit); idle { own.coming == null }; assertTrue("It carries on from here", half!!.exists())
     }
     @Test fun aPhoneThatIsTooSlowSaysSoAndTheRecordingIsReadInstead() {
         settle(app, Tongue.English); engine.slow = 40; val own = OwnHearing(app, engine); val live = own.live { _, _ -> }!!

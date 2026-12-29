@@ -5,7 +5,11 @@ use std::time::Instant;
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let sound = std::fs::read(&a[3]).expect("the voice")[44..].to_vec();
+    if a.len() < 4 { eprintln!("hear <model.tzf> <silero_vad.onnx> <language> <voice.wav> [live]"); std::process::exit(2) }
+    let file = std::fs::read(&a[3]).expect("the voice");
+    // Only the plain header Rosit writes: the sound starts at byte 44.
+    if file.len() < 44 || &file[..4] != b"RIFF" || &file[36..40] != b"data" { eprintln!("not a recording the way Rosit makes them"); std::process::exit(2) }
+    let sound = file[44..].to_vec();
     let long = sound.len() as f64 / 32_000.0;
     let from = Instant::now();
     let pack = Pack::open(&a[0], &a[1]).expect("the pack");

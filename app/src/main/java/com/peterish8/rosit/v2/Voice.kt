@@ -80,7 +80,7 @@ class VoiceCapture(
     private var pipeOut: ParcelFileDescriptor? = null
     private var settled = ""
     /** Rosit's own ears, when they are the ones that listen. */
-    @Volatile private var own: LiveWords? = null
+    @Volatile private var own: LiveWords? = null; private var ours = false
     /** The phone stopped listening before the voice did, so the words are missing or only part of it. */
     @Volatile var cut = false; private set
 
@@ -94,6 +94,7 @@ class VoiceCapture(
         val wav = try { WavFile(file) } catch (e: Exception) { LiveVoices.release(file); mic.release(); throw e }
         running = true
         own = if (!words) null else Hearing.of(context).live { now, next -> settled = now; forming = next; onWords(now, next) }
+        ours = own != null
         if (own == null && words && Build.VERSION.SDK_INT >= 33) runCatching {
             if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) listen()
         }.onFailure { cut = true; stopListening() }
@@ -118,7 +119,8 @@ class VoiceCapture(
             } catch (e: Exception) { problem = plainProblem(e) } finally {
                 runCatching { mic.stop() }; mic.release(); runCatching { wav.close() }; LiveVoices.release(file)
             }
-            problem?.let { text -> main.post { running = false; if (own != null) cut = true; stopListening(); onStopped(text) } }
+            if (problem != null && ours) cut = true
+            problem?.let { text -> main.post { running = false; stopListening(); onStopped(text) } }
         }
     }
 
@@ -130,7 +132,8 @@ class VoiceCapture(
         running = false
         recorder?.join(1_500)
         own?.let { ears ->
-            own = null
+            // The end of it may not have reached them. Then the whole recording is read instead.
+            own = null; if (recorder?.isAlive == true) cut = true
             ears.finish { all -> if (all != null) { settled = all; forming = "" } else cut = true; done(listOf(settled, forming).filter(String::isNotBlank).joinToString(" ")) }
             return
         }

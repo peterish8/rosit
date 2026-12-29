@@ -7,7 +7,8 @@ librosit_ears.so is built from native/ears in this repository. It contains:
 
 The language packs are not in the app. They come from the same tinyasr commit when a
 language is asked for, under the same Apache License 2.0. Its author says they were trained
-mostly on YODAS v3 (ESPnet, CC BY 3.0).
+mostly on YODAS v3 (ESPnet, CC BY 3.0). The dataset page names the sources:
+https://huggingface.co/datasets/espnet/yodas3
 
 Silero VAD, which tells a voice from silence, comes with the first language.
 https://github.com/snakers4/silero-vad, MIT license, see MIT-silero-vad.txt.

@@ -150,6 +150,9 @@ internal class Told(val words: String?, val took: Float)
         LaunchedEffect(here) { if (here) { phone = Hearing.phone.state(); if (phone == Hearing.State.Missing) open = true } }
         var want by remember(here) { mutableStateOf(own.coming ?: own.tongue) }; var more by remember(here) { mutableStateOf(false) }
         val mine = own.chosen && own.ready
+        // Some phones have no pack for finished recordings, and still write words while somebody talks.
+        val talks = remember { android.os.Build.VERSION.SDK_INT >= 33 && runCatching { android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false) }
+        val without = phone == Hearing.State.Missing && !talks; val works = phone == Hearing.State.Ready || phone == Hearing.State.Missing && talks
         @Composable fun Say(text: String, modifier: Modifier = Modifier, color: Color = NIGHT_META) = T(text, 16f, 24f, modifier, weight = 500, color = color, most = 1.6f)
 
         T(quiet("Talk the way you talk. *Your words are written down on this phone, and your voice stays here.*"), 22f, 30f, Modifier.padding(top = 10.dp), track = -.015f)
@@ -158,7 +161,7 @@ internal class Told(val words: String?, val took: Float)
                 Column(Modifier.weight(1f)) { T(title, 22f, 30f, track = -.02f, most = 1.3f, color = if (enabled) Color.White else DIM); Say(line); T(now, 15f, 22f, weight = 500, color = if (on) Color.White else NIGHT_META, most = 1.5f) }
                 Box(Modifier.size(28.dp)) { if (on) Glyph(Icon.Check, 26f) } } }
         Column(Modifier.padding(top = 18.dp).fillMaxWidth().background(Color.White.copy(alpha = .09f), RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 6.dp)) {
-            Way(PHONES, "Comes with Android, in the phone’s language.", when { got != null -> "On its way"; !mine && phone == Hearing.State.Ready -> "In use"; phone == Hearing.State.Ready -> "On this phone"; phone == Hearing.State.CanDownload -> "Its speech pack is not here yet"; phone == Hearing.State.Downloading -> "On its way"; phone == Hearing.State.Checking -> "Looking"; else -> "Not on this phone" }, !mine && phone != Hearing.State.Missing, true) { own.choose(false); open = false }
+            Way(PHONES, "Comes with Android, in the phone’s language.", when { got != null -> "On its way"; !mine && works -> "In use"; works -> "On this phone"; phone == Hearing.State.CanDownload -> "Its speech pack is not here yet"; phone == Hearing.State.Downloading -> "On its way"; phone == Hearing.State.Checking -> "Looking"; else -> "Not on this phone" }, !mine && !without, !without) { own.choose(false); open = false }
             Way(ROSITS, "The words appear while you talk. Tamil, Hindi and more.", when { !own.able -> "Not on this phone"; mine -> "In use, ${own.tongue.title}"; own.ready -> "On this phone"; else -> "One small download for a language" }, mine, own.able) { open = true; if (own.ready) own.choose(true) }
         }
         if (!mine && phone == Hearing.State.CanDownload && got == null) Pill("Get the phone’s speech pack", Modifier.padding(top = 14.dp).fillMaxWidth(), fill = Color.White.copy(alpha = .14f)) { scope.launch {
@@ -198,7 +201,7 @@ internal class Told(val words: String?, val took: Float)
 @Composable private fun Difference(f: Flow, here: Boolean) {
     val st = f.st; val context = LocalContext.current; val scope = rememberCoroutineScope(); val trial = remember { Trial(context, scope) { f.a.say(it) } }
     LaunchedEffect(here) { if (!here) trial.drop() }; DisposableEffect(Unit) { onDispose { trial.drop() } }
-    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (yes) trial.start() else f.a.say("The microphone is off for Rosit. You can turn it on in the phone’s settings.") }
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> if (here) { if (yes) trial.start() else f.a.say("The microphone is off for Rosit. You can turn it on in the phone’s settings.") } }
     T("Hear the difference", 18f, 26f, Modifier.padding(top = 28.dp).semantics { heading() })
     T("Say a sentence or two. Both write down the same words, then the recording is deleted.", 16f, 24f, Modifier.padding(top = 4.dp), weight = 500, color = NIGHT_META, most = 1.6f)
     val on = trial.talking; val sec by remember { derivedStateOf { trial.seconds.toInt() } }; val loud by animateFloatAsState(if (on) trial.level else 0f, tween(90), label = "loud"); val ink = if (on) NIGHT_INK else if (trial.writing) WAITING else Color.White

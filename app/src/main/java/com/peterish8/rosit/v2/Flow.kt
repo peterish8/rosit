@@ -51,6 +51,8 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** It takes long enough to say so. What is ready at once does not flash a message first. */
     var lasting by mutableStateOf(false); private set
     private var patience: Job? = null
+    /** Only the newest one speaks for the screen: one that was left behind says nothing any more. */
+    private var turn = 0; private var hearing: Job? = null
     private fun reads(now: Reading?) {
         if (now == null) { patience?.cancel(); patience = null; lasting = false }
         else if (patience == null) patience = scope.launch { delay(500); lasting = true }
@@ -273,18 +275,19 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** The recording is whole, so all of it is listened to, and the screen says how far that is. Null when it did not work. */
     private suspend fun writeDown(voice: File, with: Hearing = Hearing.of(context)): String? {
         val long = (voice.length() - WavFile.HEADER).coerceAtLeast(0) / WavFile.BYTES_PER_SECOND.toFloat()
-        reads(Reading(-1f, "", long))
-        try { return with.words(voice) { part, said -> reads(Reading(part, said, long)) } } finally { reads(null) }
+        val now = ++turn; reads(Reading(-1f, "", long))
+        try { return with.words(voice) { part, said -> if (turn == now) reads(Reading(part, said, long)) } } finally { if (turn == now) reads(null) }
     }
     /** Rosit's own ears are the ones that listen. Their last words come a moment after the voice ends. */
     private fun own() = Hearing.of(context) is OwnHearing
 
     fun done() {
         if (c.state.finishing) return
+        if (fetching == null) hearing?.cancel(); val now = ++turn
         // Words whose end is still being worked out stay where they are until it is there.
         val call = c.state.call; val own = own(); fell = if (own) -1.0 else m.trip; tags = -1.0; if (own) reads(Reading(-1f, "", c.seconds)); st.hold = false; a.swap("write")
         c.doneTalking { heard ->
-            reads(null)
+            if (turn == now) reads(null)
             val voice = c.state.voice; val id = c.state.draft.id
             val target = c.state.draft.recordingTargetId
             if (target != null && voice == null) {
@@ -533,7 +536,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun hear(with: Hearing = Hearing.of(context)) {
         val item = c.state.voice ?: return; val id = c.state.draft.id; if (listening) return
         listening = true
-        scope.launch {
+        hearing = scope.launch {
             try {
                 if (with.state() != Hearing.State.Ready) { fetching = -1f
                     with.download().collect { fetching = it }

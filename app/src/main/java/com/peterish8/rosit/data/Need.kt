@@ -28,7 +28,7 @@ internal suspend fun Need.fetch(to: File, on: suspend (Long) -> Unit) {
                 while (true) { kotlin.coroutines.coroutineContext.ensureActive(); val n = input.read(buffer); if (n < 0) break; got += n; check(got <= bytes) { "Too long" }; out.write(buffer, 0, n); if (got - told > 400_000) { told = got; on(got) } }
                 out.fd.sync()
             } }
-            check(got == bytes) { "Too short" }
+            check(got == bytes) { "Too short" }; on(got)
         } finally { link.disconnect() }
     }
     if (half.inputStream().use { it.fingerprint() } != sha256) { half.discard(); error("Not the file it should be") }
