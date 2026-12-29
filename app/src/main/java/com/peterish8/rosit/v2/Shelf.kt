@@ -181,7 +181,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
             scope.launch {
                 try {
                     val kept = store.take(Uri.fromFile(sound), "audio/wav", b.id, part, 0)
-                    var text = heard.trim(); val more = if (text.isEmpty() || v.cut) Hearing.phone.words(sound).orEmpty() else ""; if (more.isNotBlank()) text = more.trim()
+                    var text = heard.trim(); val more = if (text.isEmpty() || v.cut) Hearing.of(app).words(sound).orEmpty() else ""; if (more.isNotBlank()) text = more.trim()
                     fun put(x: Book) = x.copy(files = x.files + kept.copy(position = (x.files.filter { it.part == part }.maxOfOrNull { it.position } ?: -1) + 1), at = x.at + (kept.relativePath to store.media.file(kept.relativePath))).let { it.with(part, if (text.isEmpty()) it.words(part) else join(start, text)) }
                     // The page may have been left while the phone was still listening.
                     if (making?.id == b.id) set(true, b.id, ::put) else { load(); (book(b.id) ?: b).let { keepSafe(put(it)) }; load() }

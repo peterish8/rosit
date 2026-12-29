@@ -7,10 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
-import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.MeaningEntity
 import com.peterish8.rosit.data.PrivateMediaStore.Companion.toHex
 import com.peterish8.rosit.data.RositData
+import com.peterish8.rosit.data.fetch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,9 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -91,7 +88,7 @@ class Meaning private constructor(private val context: Context) : Sense {
                     root.mkdirs(); val wanted = t.models.flatMap { m -> m.files.map { m to it } }; val left = wanted.filter { (m, n) -> File(folder(m), n.name).length() != n.bytes }
                     if (root.usableSpace < left.sumOf { it.second.bytes } + SPARE) throw NoRoom()
                     var done = t.bytes - left.sumOf { it.second.bytes }
-                    for ((m, need) in left) { folder(m).mkdirs(); get(need, File(folder(m), need.name)) { got -> val p = (done + got).toFloat() / t.bytes; withContext(Dispatchers.Main) { part = p } }; done += need.bytes }
+                    for ((m, need) in left) { folder(m).mkdirs(); need.fetch(File(folder(m), need.name)) { got -> val p = (done + got).toFloat() / t.bytes; withContext(Dispatchers.Main) { part = p } }; done += need.bytes }
                     probe(t)
                 }
                 choose(t)
@@ -109,26 +106,6 @@ class Meaning private constructor(private val context: Context) : Sense {
     }
     private class NoRoom : Exception(); private class Unusable(cause: Throwable) : Exception(cause)
 
-    private suspend fun get(need: Need, to: File, on: suspend (Long) -> Unit) {
-        val half = File(to.path + ".part"); if (half.length() > need.bytes) half.discard()
-        if (half.length() < need.bytes) {
-            val link = URL(need.url).openConnection() as HttpURLConnection
-            try {
-                link.connectTimeout = 20_000; link.readTimeout = 30_000; val had = half.length(); if (had > 0) link.setRequestProperty("Range", "bytes=$had-")
-                val code = link.responseCode; check(code == 200 || code == 206) { "Answered $code" }
-                var got = if (code == 206) had else 0L; var told = 0L
-                link.inputStream.use { input -> FileOutputStream(half, code == 206).use { out ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (true) { kotlin.coroutines.coroutineContext.ensureActive(); val n = input.read(buffer); if (n < 0) break; got += n; check(got <= need.bytes) { "Too long" }; out.write(buffer, 0, n); if (got - told > 400_000) { told = got; on(got) } }
-                    out.fd.sync()
-                } }
-                check(got == need.bytes) { "Too short" }
-            } finally { link.disconnect() }
-        }
-        val digest = MessageDigest.getInstance("SHA-256"); half.inputStream().use { input -> val buffer = ByteArray(1 shl 16); while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
-        if (digest.digest().toHex() != need.sha256) { half.discard(); error("Not the file it should be") }
-        check(half.renameTo(to)) { "Could not be put in place" }
-    }
     private fun probe(t: Tier) = try {
         fun once() = t.models.forEach { m -> net(m) { formula.ask(it, m, "the one that made me miss home", "a book about ") } }
         once(); val from = System.nanoTime(); once(); once(); prefs.edit { putLong("took_${t.name}", (System.nanoTime() - from) / 2_000_000) }

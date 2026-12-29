@@ -181,7 +181,7 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
     Kid(st, "t-names", 3, Modifier.at(0f, 744f + st.dy).width(390.dp), on = { it.s == "call" }) { Box(Modifier.fillMaxWidth().clearAndSetSemantics { }) { for ((x, text) in listOf(53f to if (st.hold) "Unmute" else "Mute", 217f to "Hang up")) T(text, 16f, 22f, Modifier.at(x, 0f).width(120.dp), weight = 500, lines = 1, most = 1.2f, align = TextAlign.Center) } }
     val measurer = rememberTextMeasurer(256); val unit = remember { Density(1f, 1f) }; val k = min(LocalText.current, 1.3f)
     val list = remember { ArrayList<Word>() }; val line = 30f * k; val clean = remember { intArrayOf(0, 0) }
-    val text = if (on(st) || st.s == "write") (c.state.said + " " + c.state.forming).trim() else ""
+    val text = if (on(st) || st.s == "write") (c.state.said + " " + c.state.forming).trim().let { live -> f.reading?.said?.takeIf { it.length > live.length } ?: live } else ""
     remember(text, k, top) {
         val parts = if (text.isEmpty()) emptyList() else text.split(Regex("\\s+")); val gap = 4.1f * k
         for (i in parts.indices) if (list.getOrNull(i)?.text != parts[i]) { val w = Word(parts[i], measurer.measure(parts[i], style(22f * k, line, track = -.015f), maxLines = 1, softWrap = false, density = unit)); if (i < list.size) { w.x = list[i].x; w.y = list[i].y; list[i] = w } else list += w }
@@ -197,10 +197,13 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
     }
     LaunchedEffect(list.size, text) { list.indices.filter { !m.knows("word$it") }.forEachIndexed { n, i -> m.jump("word$i", 0f); m.to("word$i", 1f, 9f, 1f, min(.9f, .05f * n)) } }
     val tags = remember(st.s == "write", c.state.said, c.state.bucketName, k) { if (st.s != "write") emptyList() else noticed(c.state).map { measurer.measure(it.first, style(it.second * k, it.second * 1.3f * k, track = -.02f), maxLines = 1, softWrap = false, density = unit) } }
-    val before = remember { doubleArrayOf(0.0) }
+    val before = remember { doubleArrayOf(0.0) }; val soft = remember { floatArrayOf(0f) }
     if (list.isNotEmpty() || tags.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
         m.beat; val t = m.trip; val dt = (t - before[0]).toFloat().coerceIn(0f, .1f); before[0] = t; val near = if (st.still) 1f else 1 - exp(-dt * 11); val dim = if (st.still) 1f else 1 - exp(-dt * 4)
         val quiet = 1 - .24f * m["hz"].coerceIn(0f, 1f); val fell = f.fell; val low = clean[0]
+        // Words that are gone over once more wait in a softer light, with a brighter one passing along them.
+        val over = f.reading != null && st.s == "write"; val light = if (over && !st.still) -60 + ((m.t / 1.9) % 1.0).toFloat() * 510 else Float.NaN
+        soft[0] += ((if (over) 1f else 0f) - soft[0]) * near; val glow = soft[0]
         scale(density, density, Offset.Zero) {
             for ((i, w) in list.withIndex()) {
                 if (w.x.isNaN()) { w.x = w.tx; w.y = w.ty } else { w.x += (w.tx - w.x) * near; w.y += (w.ty - w.y) * near }
@@ -209,6 +212,7 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
                 if (w.row < low - 1) continue
                 val inn = m["word$i"]; var a = inn * w.lit * quiet * ((w.y - top + line * .6f) / (line * .6f)).coerceIn(0f, 1f); var y = w.y + (1 - inn) * 10; var s = 1f
                 if (fell >= 0) { val u = ((t - fell - .1 - ((i * 53) % 640) / 900.0) / 1.05).toFloat().coerceIn(0f, 1f); val e = u * u * u; a *= 1 - max(0f, (u - .7f) / .3f); y += e * (250 - (i % 9) * 6); s = 1 - .55f * e; if (st.still) a = 0f }
+                if (glow > .01f) { val off = (w.x + w.made.size.width / 2f - light) / 62; a *= 1 - glow * if (light.isNaN()) .3f else .42f * (1 - exp(-off * off)) }
                 if (a > .01f) translate(w.x, y) { scale(s, s, Offset(w.made.size.width / 2f, line / 2)) { drawText(w.made, alpha = a.coerceIn(0f, 1f)) } }
             }
             if (f.tags >= 0 && st.s == "write") for ((i, made) in tags.withIndex()) {
@@ -225,11 +229,22 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
             Modifier.align(Alignment.Center), enabled = !c.state.saving && c.state.adding == 0) { f.keep() }
     }
     Kid(st, "t-clips", 3, Modifier.at(24f, 450f).width(342.dp), on = { it.s == "how" && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0) }) { Box(Modifier.align(Alignment.Center)) { Clips(f) } }
+    // Rosit's own ears know one language at a time. With more than one here, it is a tap away, right before talking.
+    val ears = OwnHearing.on(st.a.getApplication()); val tongues = ears.mine
+    Kid(st, "t-tongue", 3, Modifier.at(24f, if (c.state.videos.isNotEmpty() || c.state.adding > 0) 510f else 450f).width(342.dp), on = { it.s == "how" && tongues.size > 1 && ears.chosen && ears.ready }) {
+        val next = tongues.getOrNull((tongues.indexOf(ears.tongue) + 1) % tongues.size.coerceAtLeast(1)) ?: ears.tongue
+        Tap("You talk in ${ears.tongue.title}. Change to ${next.title}", { st.feel(Touch.Tick); ears.speak(next) }, Modifier.align(Alignment.Center).heightIn(min = 48.dp), RoundedCornerShape(28.dp), Color(4, 9, 34, 158)) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(Icon.Mic, 17f); T("In ${ears.tongue.title}", 17f, 24f, lines = 1, most = 1.2f); Glyph(Icon.Next, 16f, SOFT) } }
+    }
     Kid(st, "t-how", 2, Modifier.at(28f, 318f).width(334.dp), on = { it.s == "how" }) { T("Talk or write?", 27f, 36f, Modifier.fillMaxWidth(), track = -.02f, align = TextAlign.Center, most = 1.2f) }
     Kid(st, "t-type", 3, on = on) { Round(Icon.Pen, "Write it instead", 16f) { f.type() } }
     Kid(st, "t-stop", 1, Modifier.at(28f, if (c.state.call) 500f + .6f * st.dy else 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
     Kid(st, "w-slow", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && it.c.state.slow }) { Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
         T("This one is taking longer. It carries on by itself, and the letter will wait in Drafts.", 22f, 31f, track = -.015f, align = TextAlign.Center); Pill("Leave it to finish") { f.close() } } }
+    val reading = held(f.reading != null, f.reading)
+    Kid(st, "w-read", 1, Modifier.at(28f, top + 5 * line + 14f).width(334.dp), on = { it.s == "write" && f.reading != null && f.lasting }) { if (reading != null) WritingDown(st, reading, Modifier.fillMaxWidth()) }
+    // The pack is opened while the question is on the screen, so the first words do not wait for it.
+    LaunchedEffect(st.s) { if (st.s == "how" || st.s == "ring") OwnHearing.on(st.a.getApplication()).warm() }
     Kid(st, "w-how", 3, Modifier.at(24f, 250f + min(0f, st.dy)).width(342.dp), on = { it.s == "write" && f.asking }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         T("How should I write it?", 27f, 36f, Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, track = -.02f, lines = 2, most = 1.15f)
         (STYLES + ("My exact words" to c.state.said)).forEachIndexed { i, (name, sample) -> Tap("$name. $sample", { f.answer(i) }, Modifier.fillMaxWidth().heightIn(min = 76.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .13f), align = Alignment.CenterStart) {
@@ -320,18 +335,31 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
     Kid(st, "r-voice", 5, Modifier.at(36f, 408f).width(318.dp), on = { on(it) && waiting && keys == 0f }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val file = remember(s.voice) { s.voice?.let(c::file) }; val signed = remember(st.s) { SharedAccount(context).currentUser != null }
-            var pack by remember { mutableStateOf(Hearing.State.Checking) }; LaunchedEffect(waiting, f.listening) { if (waiting && !f.listening) pack = Hearing.phone.state() }
+            val ears = OwnHearing.on(context); val mine = Hearing.of(context) === ears
+            var pack by remember { mutableStateOf(Hearing.State.Checking) }; LaunchedEffect(waiting, f.listening, mine, st.s) { if (waiting && !f.listening) pack = Hearing.of(context).state() }
             val online = !BuildConfig.DEBUG && signed && (file?.length() ?: 0) <= LONGEST_ONLINE; val fetch = pack == Hearing.State.CanDownload || pack == Hearing.State.Downloading
-            T(when { f.fetching != null -> "${f.fetching}. Your voice is safe in this draft."; f.listening -> "Listening to your recording. It stays in this draft."
-                online -> "Your voice is safe in this draft. Send this recording once to Deepgram for words. Groq is the backup."
-                pack == Hearing.State.Checking -> "Your voice is kept."
-                fetch -> "Your voice is kept. To turn it into words, this phone needs a speech pack from Google. It downloads once."
-                pack == Hearing.State.Ready -> "Your voice is kept, but no words came out of it. Try again, or write them above."
-                else -> "Your voice is kept, but this phone could not turn it into words. Write them above, or keep it as it is." }, 16f, 24f, weight = 500, color = NIGHT_META, most = 1.25f)
+            /** This phone has no way of its own to write words, but Rosit can bring one. */
+            val offer = pack == Hearing.State.Missing && ears.able
+            val read = f.reading; val got = f.fetching
+            if (read != null) WritingDown(st, read, Modifier.fillMaxWidth().padding(top = 8.dp))
+            else {
+                T(when { got != null -> "Getting the speech pack${if (got < 0f) "" else ", ${(got * 100).toInt()}%"}. Your voice is safe in this draft."; f.listening -> "Listening to your recording. It stays in this draft."
+                    online && mine -> "Your voice is safe in this draft, but no words came out of it. Listen again, or send it once to Deepgram. Groq is the backup."
+                    online -> "Your voice is safe in this draft. Send this recording once to Deepgram for words. Groq is the backup."
+                    pack == Hearing.State.Checking -> "Your voice is kept."
+                    fetch -> "Your voice is kept. To turn it into words, this phone needs a speech pack from Google. It downloads once."
+                    pack == Hearing.State.Ready -> "Your voice is kept, but no words came out of it. Try again, or write them above."
+                    offer -> "Your voice is kept. This phone can not write it down by itself, but Rosit can, with one small download."
+                    else -> "Your voice is kept, but this phone could not turn it into words. Write them above, or keep it as it is." }, 16f, 24f, Modifier.semantics { if (f.listening) liveRegion = LiveRegionMode.Polite }, weight = 500, color = NIGHT_META, most = 1.25f)
+                if (got != null) Coming(got, "The speech pack")
+            }
             if (!f.listening) {
-                if (online) Pill("Send to Deepgram once", fill = Color.White.copy(alpha = .14f)) { f.transcribe() }
-                when { fetch -> Pill(if (online) "Use this phone instead" else "Get it and write my words", fill = Color.White.copy(alpha = .14f)) { f.hear() }
-                    pack == Hearing.State.Ready -> Pill(if (online) "Use this phone instead" else "Listen again", fill = Color.White.copy(alpha = .14f)) { f.hear() } }
+                val glass = Color.White.copy(alpha = .14f)
+                if (mine && pack == Hearing.State.Ready) Pill("Listen again", fill = glass) { f.hear() }
+                if (online) Pill("Send to Deepgram once", fill = glass) { f.transcribe() }
+                when { fetch -> Pill(if (online) "Use this phone instead" else "Get it and write my words", fill = glass) { f.hear() }
+                    pack == Hearing.State.Ready && !mine -> Pill(if (online) "Use this phone instead" else "Listen again", fill = glass) { f.hear() }
+                    offer && !online -> Pill(if (ears.ready) "Let Rosit write it down" else "Let Rosit hear it itself", fill = glass) { if (ears.ready) f.hear(ears) else f.a.go("hearing") } }
             }
         }
     }

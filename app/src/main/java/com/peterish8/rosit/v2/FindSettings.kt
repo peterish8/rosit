@@ -14,6 +14,7 @@ private val links = listOf(
     SettingLink("Open Rosit with", "Privacy", "lock pin phone fingerprint", "opening"),
     SettingLink("Allow screenshots", "Privacy", "screen capture"),
     SettingLink("Quick Camera tile", "Privacy", "shortcut picture"),
+    SettingLink("Hearing you", IN_LETTERS, "voice speech words language tamil hindi transcribe offline download microphone", "hearing"),
     SettingLink("How letters are written", IN_LETTERS, "online writing voice", "words"),
     SettingLink("Search by meaning", IN_LETTERS, "offline download models", "meaning"),
     SettingLink("Books", IN_LETTERS, "shelf reading"),

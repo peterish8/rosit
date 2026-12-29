@@ -314,6 +314,7 @@ private var padRight: ((String) -> Unit)? = null
             Entry("Quick Camera tile", switch = settings.quickCameraShortcut) { a.set { it.copy(quickCameraShortcut = !it.quickCameraShortcut) } }
         }
         Part("Letters and books", "Writing, search and Books") {
+            Entry("Hearing you", OwnHearing.on(context).let { if (it.chosen && it.ready) ROSITS else null }) { a.go("hearing") }
             Entry("How letters are written") { a.go("words") }
             Entry("Search by meaning", com.peterish8.rosit.features.meaning.Meaning.on(context).tier?.title ?: "Off") { a.go("meaning") }
             Entry("Books", switch = prefs.books) { V2Store.update(context) { it.copy(books = !it.books) }; if (!prefs.books) a.say("Swipe the bar at the bottom to the left to find Books") else st.reveal = false }
@@ -581,12 +582,8 @@ internal data class MemoryFilters(
     val st = f.st; val a = f.a; val context = LocalContext.current; val scope = rememberCoroutineScope()
     Sheet(st, "words", "How letters are written", back = { a.back() }) { Column(Modifier.fillMaxSize().verticalScroll(st.scroll("words")).padding(horizontal = 36.dp)) {
         @Composable fun Say(text: String) = T(text, 16f, 24f, Modifier.padding(bottom = 14.dp), weight = 500, color = NIGHT_META, most = 1.6f)
-        var speech by remember { mutableStateOf(Hearing.State.Checking) }; var got by remember { mutableStateOf("") }
-        LaunchedEffect(st.s) { if (st.s == "words") speech = Hearing.phone.state() }
         fun name(state: String) = when (state) { "Checking" -> "Looking"; "Missing" -> "Not on this phone"; "CanDownload" -> "Download"; "Downloading" -> "On its way"; else -> "Ready" }
         Box(Modifier.height(8.dp))
-        Entry("Hearing you", got.ifEmpty { name(speech.name) }, arrow = false, enabled = speech == Hearing.State.CanDownload) { scope.launch { speech = Hearing.State.Downloading; try { Hearing.phone.download().collect { got = if (it < 0f) "" else "${(it * 100).toInt()}%" } } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The download stopped. Try again.") } finally { got = "" }; speech = Hearing.phone.state() } }
-        Say("Turns your voice into words on this phone. Without it your voice is still kept.")
         var model by remember { mutableStateOf(PhoneModel.State.Checking) }; var part by remember { mutableStateOf("") }
         LaunchedEffect(st.s) { if (st.s == "words") model = PhoneModel.state() }
         Entry("Writing on this phone", part.ifEmpty { name(model.name) }, arrow = false, enabled = model == PhoneModel.State.CanDownload) { scope.launch { model = PhoneModel.State.Downloading; try { PhoneModel.download().collect { part = "${(it * 100).toInt()}%" } } catch (e: CancellationException) { throw e } catch (_: Exception) { a.say("The download stopped. Try again.") } finally { part = "" }; model = PhoneModel.state() } }

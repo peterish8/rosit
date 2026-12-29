@@ -81,7 +81,7 @@ internal data class StoryStageCard(val id: String, val title: String, val count:
 val NIGHT_SHEET = Color(7, 10, 30)
 val WHITE_INK = Color(0xFF2A0A22)
 val NIGHT_INK = Color(0xFF0C1A4A)
-val LISTS = setOf("journal", "stories", "suggested", "findsettings", "drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening", "bucketnew", "bucketedit", "join", "meaning")
+val LISTS = setOf("journal", "stories", "suggested", "findsettings", "drafts", "search", "bin", "backup", "edit", "shared", "privacy", "words", "opening", "bucketnew", "bucketedit", "join", "meaning", "hearing")
 /** From one row of books, or of photos being added, to the next. */
 const val SHELF_ROW = 198f
 const val MAKE_ROW = 106f

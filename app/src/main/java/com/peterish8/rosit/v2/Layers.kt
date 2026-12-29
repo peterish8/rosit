@@ -303,7 +303,7 @@ fun Modifier.spot(m: Motion, x: () -> Float, y: () -> Float, w: () -> Float, h: 
     if (flash > .004f) drawRect(Color(0xFFFFF3D6), alpha = flash.coerceIn(0f, 1f))
 }
 
-private val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i * .6f) * 11)).roundToInt().toFloat() }
+internal val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i * .6f) * 11)).roundToInt().toFloat() }
 @Composable fun PlayerBar(st: Stage, tape: Tape) {
     if (!st.m.seen { (st.m["po"] > .01f || st.m.spring("po").goal > 0f) && st.m["tl"] < .985f }) return
     val on = st.m.seen { st.m.spring("po").goal > 0f } && !st.tale.open

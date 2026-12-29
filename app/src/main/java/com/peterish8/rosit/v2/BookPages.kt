@@ -82,14 +82,8 @@ import kotlin.math.max
 
 private const val DELETE_BOOK = "Delete this book"
 
-private val WAITING = Color(0xFF9AA4CC)
 private val RED_INK = Color(0xFFFF7A72)
 private fun dated(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(day("d MMMM yyyy"))
-/** A soft light passes over words that are being worked on. */
-private fun Modifier.passing(st: Stage, on: Boolean) = if (!on || st.still) this else graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-    drawContent(); st.m.beat; val soft = 70 * density; val x = -soft + ((st.m.t / 1.7) % 1.0).toFloat() * (size.width + 2 * soft)
-    drawRect(Brush.linearGradient(0f to Color.Transparent, .5f to Color(0xFFFFE9C4), 1f to Color.Transparent, start = Offset(x - soft, 0f), end = Offset(x + soft, soft / 2)), blendMode = BlendMode.SrcAtop)
-}
 private fun open(f: Flow) { f.st.reveal = false; f.a.go("books") }
 
 /* ---------- beside the bar ---------- */
