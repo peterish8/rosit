@@ -90,7 +90,7 @@ object LibraryFolderBackup {
             prefs(context).edit().putString(TREE, tree.toString()).putString(SECRET, wrapped).remove(LAST_ERROR).apply()
             schedule(context)
         } finally {
-            temp.delete()
+            temp.discard()
             recoveryPassword.fill('\u0000')
         }
     }
@@ -135,7 +135,7 @@ object LibraryFolderBackup {
             }
             backups(context, tree).filter { it.managed }.drop(KEEP_BACKUPS).forEach { old -> runCatching { DocumentsContract.deleteDocument(context.contentResolver, old.uri) } }
             prefs(context).edit().putLong(LAST_AT, System.currentTimeMillis()).putInt(LAST_COUNT, count).apply()
-        } finally { temp.delete() }
+        } finally { temp.discard() }
     }
 
     private data class BackupDocument(val uri: Uri, val modified: Long, val managed: Boolean)

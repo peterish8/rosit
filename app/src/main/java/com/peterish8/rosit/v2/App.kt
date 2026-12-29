@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -84,6 +85,9 @@ import java.time.LocalDate
 import kotlin.math.max
 import kotlin.math.min
 
+private const val KEEP_IT = "Keep it"
+private const val IS_LOCKED = "Rosit is locked"
+
 /** What stands between a locked phone and the library. */
 @Stable class Gate(val locked: Boolean, val withPin: Boolean, val ask: ((String) -> Unit) -> Unit, val opened: () -> Unit, val shut: () -> Unit)
 
@@ -117,7 +121,7 @@ import kotlin.math.min
     /* ---------- coming in ---------- */
     var ready by remember { mutableStateOf(quick) }
     if (!quick && !locked && ready) com.peterish8.rosit.features.sharing.ObserveChatEdits()
-    if (!quick) LaunchedEffect(locked) { if (!locked) { a.open(); c.resume(); c.ready.await(); f.rejoin(); ready = true } }
+    if (!quick) LaunchedEffect(locked) { if (!locked) { a.open(); a.whenRead(); c.resume(); c.ready.await(); f.rejoin(); ready = true } }
     LaunchedEffect(incoming, a.library.loaded, a.library.problem, ready, locked) {
         if (locked || !ready || !a.library.loaded || a.library.problem != null || incoming == null) return@LaunchedEffect
         consumed(); val uri = incoming.data
@@ -193,10 +197,10 @@ import kotlin.math.min
                 if (!quick) {
                     Home(f, today); JournalPage(f, today); StoriesPage(f); SuggestedPage(f); Wall(f); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
-                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; UpdatePage(f, updates); ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer("Rosit is locked") }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
+                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; UpdatePage(f, updates); ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer(IS_LOCKED) }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer(IS_LOCKED) }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {
                         PadPage(st, pad, if (st.dawn) "Good to see you" else pad.say ?: "Enter your PIN", { it.s == "lock" && !it.dawn && it.keypad }, "lock")
-                        Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: "Rosit is locked", 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }
+                        Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: IS_LOCKED, 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }
                     }
                 }
                 CamPage(f); ReadPage(f)
@@ -204,9 +208,9 @@ import kotlin.math.min
                 val n = st.chosen.size; val call = c.state.call
                 val pick = if (call) (if (n > 1) "Add these $n" else if (n == 1) "Add this one" else "No photos tonight") else if (st.chooseWords) "Talk" else if (n <= 1 || c.state.videos.isNotEmpty()) "Done" else "Done, $n photos"
                 val add = if (n > 1) "Add these $n" else if (n == 1) "Add this photo" else "No photos tonight"
-                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "how" -> "Talk"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> "Keep it"; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "book" -> "Add a thought"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else "Keep it"; "file" -> "Done"; "update" -> updates.button; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
+                val name = when (st.s) { "pick" -> pick; "add" -> add; "cam" -> "Take photo"; "how" -> "Talk"; "talk" -> "Done talking"; "call" -> "Hang up"; "read" -> KEEP_IT; "calltime" -> "Ring me now"; "ring" -> "Answer"; "later" -> "Okay"; "edit", "bucketedit" -> "Save"; "bucketnew" -> "Make this bucket"; "books" -> "New book"; "book" -> "Add a thought"; "bookedit" -> if (a.shelf.making?.row?.kept == true) "Save" else KEEP_IT; "file" -> "Done"; "update" -> updates.button; "lock" -> "Unlock"; "share" -> if (st.sent) "Shared" else "Share this card"; else -> "New memory" }
                 BigButton(st, name, !(st.s == "read" && (c.state.saving || st.tale.busy)) && !(st.s == "update" && updates.busy) && !st.sent, {
-                    when (st.s) { "pick" -> if (st.chooseWords) f.talk() else f.pickDone(); "cam" -> f.shoot(); "how" -> f.talk(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "book" -> st.id?.let { a.shelf.think(it); a.go("bookedit/$it") }; "file" -> a.back(); "update" -> updates.press(context); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month" -> f.plus() }
+                    when (st.s) { "pick" -> if (st.chooseWords) f.talk() else f.pickDone(); "cam" -> f.shoot(); "how" -> f.talk(); "talk", "call" -> f.done(); "read" -> f.keep(); "calltime" -> f.ring(); "ring" -> f.answer(); "add" -> f.addDone(); "later" -> a.reset(); "share" -> send(); "edit", "bucketedit", "bucketnew", "bookedit" -> save(); "books" -> a.go("bookedit/${a.shelf.begin()}"); "book" -> st.id?.let { a.shelf.think(it); a.go("bookedit/$it") }; "file" -> a.back(); "update" -> updates.press(context); "lock" -> unlock(); "home", "all", "days", "buckets", "bucket", "month", "stories" -> f.plus() }
                 }, books, remember(pick, add, updates.button) { labels(st, c, pick, add, updates.button) })
                 Ripples(st)
                 NoteBar(st)
@@ -282,11 +286,11 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
     @Composable fun Timed(text: String, ink: Color) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { val sec by remember { derivedStateOf { c.seconds.toInt() } }; Say(text); T("${sec / 60}:${"%02d".format(sec % 60)}", 19f, 26f, weight = 500, color = ink, lines = 1, tabular = true, most = 1.1f) }
     @Composable fun With(icon: androidx.compose.ui.graphics.vector.ImageVector, size: Float, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, size, WHITE_INK); Say(text) }
     return listOf(
-        Triple("plus", on("home", "all", "days", "buckets", "bucket", "month", "books")) { Glyph(Icon.Plus, 28f, WHITE_INK) },
+        Triple("plus", on("home", "all", "days", "buckets", "bucket", "month", "stories", "books")) { Glyph(Icon.Plus, 28f, WHITE_INK) },
         Triple("pick", on("pick")) { Say(pick) }, Triple("add", on("add")) { Say(add) }, Triple("how", on("how")) { With(Icon.Mic, 24f, "Talk") },
         Triple("calltime", on("calltime")) { With(Icon.Phone, 24f, "Ring me now") }, Triple("ring", on("ring")) { Glyph(Icon.Phone, 36f, WHITE_INK) },
         Triple("call", on("call")) { Glyph(Icon.Phone, 34f, modifier = Modifier.graphicsLayer { rotationZ = 135f }) }, Triple("talk", on("talk")) { Timed("Done", Color(0xFF6B4A60)) },
-        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else "Keep it") }, Triple("edit", on("edit", "bucketedit")) { Say("Save") }, Triple("book", on("book")) { Say("Add a thought") }, Triple("bookedit", on("bookedit")) { Say(if (st.a.shelf.making?.row?.kept == true) "Save" else "Keep it") }, Triple("newbucket", on("bucketnew")) { Say("Make this bucket") }, Triple("update", on("update")) { Say(update) }, Triple("filed", { s: Stage -> s.s == "file" && s.also }) { Say("Done") }, Triple("lock", on("lock")) { Say("Unlock") },
+        Triple("later", on("later")) { Say("Okay") }, Triple("read", on("read")) { Say(if (c.state.saving) "Keeping…" else KEEP_IT) }, Triple("edit", on("edit", "bucketedit")) { Say("Save") }, Triple("book", on("book")) { Say("Add a thought") }, Triple("bookedit", on("bookedit")) { Say(if (st.a.shelf.making?.row?.kept == true) "Save" else KEEP_IT) }, Triple("newbucket", on("bucketnew")) { Say("Make this bucket") }, Triple("update", on("update")) { Say(update) }, Triple("filed", { s: Stage -> s.s == "file" && s.also }) { Say("Done") }, Triple("lock", on("lock")) { Say("Unlock") },
         Triple("share", { s: Stage -> s.s == "share" && !s.sent && !s.solo }) { With(Icon.Share, 22f, "Share") }, Triple("sent", { s: Stage -> s.s == "share" && s.sent }) { Glyph(Icon.Check, 28f, WHITE_INK) })
 }
 
@@ -297,10 +301,18 @@ private fun labels(st: Stage, c: CreateModel, pick: String, add: String, update:
     val now = if (st.locked || st.s == "shared") null else a.note ?: fault; val shown = held(now != null, now)
     LaunchedEffect(now) { if (now != null && now !== fault) { delay(if (now.action != null) 4500 else 2100 + 30L * max(0, now.text.length - 30)); a.hush(now) } }
     Kid(st, "note", 0, Modifier.width(390.dp).offset(y = (672 + st.dy).dp), on = { now != null }) {
-        if (shown != null) Row(Modifier.align(Alignment.Center).widthIn(max = 350.dp).background(Color(6, 9, 28, 240), RoundedCornerShape(28.dp)).padding(start = 22.dp, end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            T(shown.text, 16f, 23f, Modifier.weight(1f, false).padding(vertical = 13.dp), most = 1.4f)
-            if (shown.action != null) Tap(null, { a.hush(shown); shown.run?.invoke() }, Modifier.padding(vertical = 4.dp), RoundedCornerShape(24.dp)) { T(shown.action, 16f, 24f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = Color(0xFFFFC98A), lines = 1, most = 1.3f) }
-            Tap("Close this message", { a.hush(shown) }, Modifier.size(48.dp)) { Glyph(Icon.Close, 20f, Color.White.copy(alpha = .72f)) }
+        if (shown != null) {
+            val box = Modifier.align(Alignment.Center).widthIn(max = 350.dp).background(Color(6, 9, 28, 240), RoundedCornerShape(28.dp)).padding(start = 22.dp, end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }
+            @Composable fun Act() { if (shown.action != null) Tap(null, { a.hush(shown); shown.run?.invoke() }, Modifier.padding(vertical = 4.dp), RoundedCornerShape(24.dp)) { T(shown.action, 16f, 24f, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), color = Color(0xFFFFC98A), lines = 1, most = 1.3f) } }
+            @Composable fun Shut() = Tap("Close this message", { a.hush(shown) }, Modifier.size(48.dp)) { Glyph(Icon.Close, 20f, Color.White.copy(alpha = .72f)) }
+            // Beside a button a long message would be a narrow column, so its button goes under it.
+            if (shown.action != null && shown.text.length > 60) Column(box) {
+                Row { T(shown.text, 16f, 23f, Modifier.weight(1f).padding(top = 14.dp), most = 1.4f); Shut() }
+                Box(Modifier.offset(x = (-16).dp)) { Act() }
+            } else Row(box, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                T(shown.text, 16f, 23f, Modifier.weight(1f, false).padding(vertical = 13.dp), most = 1.4f)
+                Act(); Shut()
+            }
         }
     }
 }

@@ -71,7 +71,10 @@ import java.time.LocalTime
 import kotlin.math.exp
 import kotlin.math.abs
 import kotlin.math.max
+import com.peterish8.rosit.data.discard
 import kotlin.math.min
+
+private const val STILL_ADDING = "Adding…"
 
 private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.toSet(); return { it.s in set } }
 
@@ -113,7 +116,7 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
     Tap(null, { f.watch(null) }, Modifier.heightIn(min = 48.dp), RoundedCornerShape(28.dp), Color(4, 9, 34, 158), enabled = n > 0) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Glyph(Icon.Play, 16f)
-            T(if (n == 0) "Adding…" else if (n == 1) "Watch 1 video" else "Watch $n videos", 17f, 24f, lines = 1, most = 1.2f)
+            T(if (n == 0) STILL_ADDING else if (n == 1) "Watch 1 video" else "Watch $n videos", 17f, 24f, lines = 1, most = 1.2f)
         }
     }
 }
@@ -153,8 +156,8 @@ class Lens {
             if (max(f.c.state.photos.size + f.c.state.adding, f.st.chosen.size) >= MOST_PHOTOS) { f.a.say("One memory holds $MOST_PHOTOS photos"); return }
             cam.busy = true; val file = File(context.cacheDir, "shot-${System.nanoTime()}.jpg")
             cam.capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), executor, object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) { cam.busy = false; if (alive) f.shot(file) else file.delete() }
-                override fun onError(e: ImageCaptureException) { file.delete(); cam.busy = false; cam.error = ""; f.a.say("That photo did not take. Try once more.") }
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) { cam.busy = false; if (alive) f.shot(file) else file.discard() }
+                override fun onError(e: ImageCaptureException) { file.discard(); cam.busy = false; cam.error = ""; f.a.say("That photo did not take. Try once more.") }
             })
         }
         onDispose { alive = false; cam.ready = false; cam.busy = false; cam.fire = {}; if (future.isDone) runCatching { future.get().unbind(preview, cam.capture) } }
@@ -276,9 +279,9 @@ internal fun noticed(s: Create): List<Pair<String, Float>> {
         // With photos the clips sit on their corner; without, they have a card of their own beside "Add a photo".
         Kid(st, "r-clips", 3, on = { on(it) && it.chosen.isEmpty() && it.c.state.photos.isEmpty() && (it.c.state.videos.isNotEmpty() || it.c.state.adding > 0) }) {
             val n = clipCount(s)
-            Tap(if (n == 0) "Adding…" else if (n == 1) "1 video. Watch or remove it" else "$n videos. Watch or remove them", { f.watch(null) },
+            Tap(if (n == 0) STILL_ADDING else if (n == 1) "1 video. Watch or remove it" else "$n videos. Watch or remove them", { f.watch(null) },
                 Modifier.at(178f, 128f).box(124f, 154f), RoundedCornerShape(24.dp), Color.White.copy(alpha = .12f), enabled = s.videos.isNotEmpty()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Play, 28f); T(if (n == 0) "Adding…" else if (n == 1) "1 video" else "$n videos", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icon.Play, 28f); T(if (n == 0) STILL_ADDING else if (n == 1) "1 video" else "$n videos", 15f, 20f, Modifier.padding(top = 8.dp), most = 1.2f) } }
         }
     }
     val sentence = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)

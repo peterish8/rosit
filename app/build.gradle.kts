@@ -8,8 +8,8 @@ plugins {
 
 // The release keeps the old app's id, so Android installs it over the old app and the library stays.
 // Its version code must stay above every published build (2.1.0 is 23).
-val appVersionCode = providers.gradleProperty("appVersionCode").orElse("33").get().toInt()
-val appVersionName = providers.gradleProperty("appVersionName").orElse("2.3.1").get()
+val appVersionCode = providers.gradleProperty("appVersionCode").orElse("35").get().toInt()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("2.4.0").get()
 val googleWebClientId = providers.gradleProperty("googleWebClientId").orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")).orElse("860094116041-uofjhmji8vndnhdvv4s29rd2k0pq95sn.apps.googleusercontent.com").get()
 val sharedConvexUrl = providers.gradleProperty("sharedConvexUrl").orElse(providers.environmentVariable("SHARED_CONVEX_URL")).orElse("").get()
 val sharedWorkerUrl = providers.gradleProperty("sharedWorkerUrl").orElse(providers.environmentVariable("SHARED_WORKER_URL")).orElse("").get()
@@ -98,12 +98,12 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 room { schemaDirectory("$projectDir/schemas") }
 
 dependencies {
-    implementation("dev.convex:android-convexmobile:0.8.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(libs.convex.mobile)
+    implementation(libs.serialization.json)
     // Google sign-in for the shared buckets that already exist.
-    implementation("androidx.credentials:credentials:1.5.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation(libs.credentials.core)
+    implementation(libs.credentials.play)
+    implementation(libs.google.id)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core.ktx)

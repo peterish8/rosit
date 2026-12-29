@@ -73,7 +73,7 @@ class PrivateMediaStore(context: Context) {
             } }
             require(count > 0) { "The selected item is empty" }
             return StagedMedia(id, accept(target, providerMime), count, digest.digest().toHex())
-        } catch (e: Exception) { target.delete(); throw e }
+        } catch (e: Exception) { target.discard(); throw e }
     }
 
     /** Stills made from clips. See [poster]. */
@@ -100,7 +100,7 @@ class PrivateMediaStore(context: Context) {
     }
 
     fun relativePath(file: File): String = root.toPath().relativize(file.canonicalFile.toPath()).toString().replace('\\', '/')
-    fun discardStage(id: String) { File(staging, "$id.part").delete() }
+    fun discardStage(id: String) { File(staging, "$id.part").discard() }
     fun stagedFile(id: String): File = File(staging, "$id.part")
     internal fun restoreStage(id: String, source: File) {
         require(id.matches(Regex("[0-9a-fA-F-]{36}"))) { "Invalid staging identifier" }
@@ -122,21 +122,21 @@ class PrivateMediaStore(context: Context) {
             check(temporary.length() == source.length()) { "Media copy is incomplete" }
             check(temporary.renameTo(destination)) { "Could not finalize media file" }
         } finally {
-            temporary.delete()
+            temporary.discard()
         }
     }
 
     suspend fun reconcile(referencedPaths: Set<String>, retainedStageIds: Set<String>): Unit = withContext(Dispatchers.IO) {
-        media.listFiles()?.filter { it.isFile && relativePath(it) !in referencedPaths }?.forEach { it.delete() }
+        media.listFiles()?.filter { it.isFile && relativePath(it) !in referencedPaths }?.forEach { it.discard() }
         val kept = referencedPaths.mapTo(HashSet()) { File(it).nameWithoutExtension }
-        posters.listFiles()?.filter { it.isFile && it.nameWithoutExtension !in kept }?.forEach { it.delete() }
+        posters.listFiles()?.filter { it.isFile && it.nameWithoutExtension !in kept }?.forEach { it.discard() }
         val staleBefore = System.currentTimeMillis() - STALE_STAGE_GRACE_MS
-        staging.listFiles()?.filter { f -> f.isFile && f.nameWithoutExtension !in retainedStageIds && f.lastModified() < staleBefore }?.forEach { it.delete() }
+        staging.listFiles()?.filter { f -> f.isFile && f.nameWithoutExtension !in retainedStageIds && f.lastModified() < staleBefore }?.forEach { it.discard() }
     }
 
     fun tidyBooks(referencedPaths: Set<String>) {
         val before = System.currentTimeMillis() - STALE_STAGE_GRACE_MS
-        books.listFiles()?.filter { it.isFile && it.lastModified() < before && relativePath(it) !in referencedPaths }?.forEach { it.delete() }
+        books.listFiles()?.filter { it.isFile && it.lastModified() < before && relativePath(it) !in referencedPaths }?.forEach { it.discard() }
     }
 
     private fun extension(mime: String): String = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"

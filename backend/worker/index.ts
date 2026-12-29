@@ -127,7 +127,7 @@ type WorkerEnv = { CONVEX_URL: string; B2_ENDPOINT: string; B2_BUCKET: string; B
 // reserved SHA-256 makes the key content-addressed; the gateway checks bytes.
 /** The store's own status and error code go to the log, never a key, a name or any content. */
 async function refused(response: Response, what: string) {
-  const code = /<Code>([A-Za-z0-9_]{1,60})<\/Code>/.exec(await response.text().catch(() => ""))?.[1] ?? "";
+  const code = /<Code>(\w{1,60})<\/Code>/.exec(await response.text().catch(() => ""))?.[1] ?? "";
   console.error(`${what}: ${response.status} ${code}`);
   return new Error(what);
 }

@@ -19,7 +19,10 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import com.peterish8.rosit.data.discard
 import kotlin.math.roundToInt
+
+private const val SECURE = "https://"
 
 /**
  * "App updates" in Settings. The app reads only the public rosit release on GitHub, and only
@@ -146,14 +149,14 @@ fun parseUpgrade(json: String?, kinds: List<String> = emptyList()): Upgrade? {
     val own = kinds.map { "rosit-${it.lowercase(Locale.US)}.apk" }.firstOrNull { it in files && "$it.sha256" in files } ?: UPGRADE_APK_NAME
     val apk = files[own]
     val checksum = files["$own.sha256"]
-    val apkUrl = apk?.optString("browser_download_url")?.takeIf { it.startsWith("https://") } ?: return null
+    val apkUrl = apk?.optString("browser_download_url")?.takeIf { it.startsWith(SECURE) } ?: return null
     val tag = release.optString("tag_name")
     val name = release.optString("name")
     return Upgrade(
         version = versionOf(tag) ?: versionOf(name),
         versionCode = versionCodeOf(name) ?: versionCodeOf(tag),
         apkUrl = apkUrl,
-        checksumUrl = checksum?.optString("browser_download_url")?.takeIf { it.startsWith("https://") },
+        checksumUrl = checksum?.optString("browser_download_url")?.takeIf { it.startsWith(SECURE) },
         sizeBytes = apk?.optLong("size")?.takeIf { it > 0L },
         publishedAt = release.optString("published_at").let { text ->
             try {
@@ -171,7 +174,7 @@ private fun open(url: String): HttpURLConnection? {
     var target = url
     repeat(MAX_REDIRECTS + 1) {
         // Only GitHub over HTTPS is trusted; every hop is checked, not just the first.
-        if (!target.startsWith("https://")) return null
+        if (!target.startsWith(SECURE)) return null
         val connection = try {
             URL(target).openConnection() as HttpURLConnection
         } catch (_: Exception) {
@@ -300,7 +303,7 @@ suspend fun download(
         if (sha256(destination) != checksum) throw UpgradeProblem.Checksum
         coroutine.ensureActive()
     } catch (stop: Throwable) {
-        destination.delete()
+        destination.discard()
         throw stop
     } finally {
         connection.disconnect()

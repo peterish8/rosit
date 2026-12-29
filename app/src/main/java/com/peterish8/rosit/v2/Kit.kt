@@ -31,6 +31,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,6 +120,15 @@ fun quiet(text: String, dim: Color = DIM): AnnotatedString = AnnotatedString.Bui
 
 fun Modifier.at(x: Float, y: Float) = offset(x.dp, y.dp)
 fun Modifier.box(w: Float, h: Float) = size(w.dp, h.dp)
+
+internal const val WHOLE_DATE = "d MMMM yyyy"
+
+/** Words for a wait, shown only when there is one: something that is there at once does not flash them first. */
+@Composable fun Late(content: @Composable () -> Unit) {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(400); late = true }
+    if (late) content()
+}
 
 /** Everything that can be pressed gives a little under the finger. */
 @Composable fun Tap(label: String?, onClick: () -> Unit, modifier: Modifier = Modifier, shape: Shape = CircleShape, fill: Color = Color.Transparent, give: Boolean = true, enabled: Boolean = true,

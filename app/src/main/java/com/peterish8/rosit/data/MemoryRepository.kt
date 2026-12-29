@@ -3,8 +3,13 @@ package com.peterish8.rosit.data
 import androidx.room.withTransaction
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
+
+private const val NO_BUCKET = "Bucket not found"
+private const val NO_MEMORY = "Memory not found or is in Trash"
+private const val IMAGE = "image/"
 
 /** Storage boundary for UI and later feature phases. Invoke from a ViewModel/repository scope. */
 class MemoryRepository(context: Context, private val db: RositDatabase) {
@@ -46,8 +51,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         val now = System.currentTimeMillis()
         db.withTransaction {
             draft.journal?.let { require(it.id == draft.id); db.stories().journal(it) }
-            dao.insertDraft(DraftEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, eventDate = draft.eventDate, favorite = draft.favorite, updatedAt = now, story = draft.story, transcript = draft.transcript, sourceText = draft.sourceText))
-            dao.updateDraft(draft.id, draft.clientSaveId, draft.title, draft.body, draft.story, draft.transcript, draft.personIds.sorted().joinToString(","), draft.tagIds.sorted().joinToString(","), draft.bucketIds.sorted().joinToString(","), draft.sourceText, draft.eventDate, draft.favorite, now)
+            dao.insertDraft(DraftEntity(id = draft.id, clientSaveId = draft.clientSaveId, title = draft.title, body = draft.body, eventDate = draft.eventDate, favorite = draft.favorite, updatedAt = now, story = draft.story, transcript = draft.transcript, sourceText = draft.sourceText, recordingTargetId = draft.recordingTargetId))
+            dao.updateDraft(draft.id, draft.clientSaveId, draft.title, draft.body, draft.story, draft.transcript, draft.personIds.sorted().joinToString(","), draft.tagIds.sorted().joinToString(","), draft.bucketIds.sorted().joinToString(","), draft.sourceText, draft.recordingTargetId, draft.eventDate, draft.favorite, now)
             dao.clearDraftAssets(draft.id)
             draft.media.forEachIndexed { index, media -> dao.insertDraftAsset(DraftAssetEntity(draft.id, media.stagingId, media.mimeType, media.byteCount, media.sha256, index)) }
         }
@@ -56,8 +61,12 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         dao.drafts().map { entity ->
             val staged = dao.draftAssets(entity.id).map { StagedMedia(it.stagingId, it.mimeType, it.byteCount, it.sha256) }
             fun ids(csv: String) = csv.split(',').filter(String::isNotBlank).toSet()
-            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged, entity.sourceText, db.stories().entry(entity.id)))
+            RecoveredDraft(MemoryDraft(entity.id, entity.clientSaveId, entity.title, entity.body, entity.story, entity.transcript, entity.eventDate, entity.favorite, ids(entity.peopleIdsCsv), ids(entity.tagIdsCsv), ids(entity.bucketIdsCsv), staged, entity.sourceText, db.stories().entry(entity.id), entity.recordingTargetId))
         }
+    }
+    /** Explicitly keep a recovered recording as a new memory; compare before clearing stale UI state. */
+    suspend fun clearRecordingTarget(draftId: String, memoryId: String): Boolean = withContext(Dispatchers.IO) {
+        db.withTransaction { dao.clearRecordingTarget(draftId, memoryId, System.currentTimeMillis()) == 1 }
     }
     suspend fun deleteDraft(id: String) = withContext(Dispatchers.IO) { db.withTransaction { dao.deleteDraft(id); db.stories().forgetDraft(id) } }
     suspend fun memory(id: String): MemoryRecord? = withContext(Dispatchers.IO) { dao.memory(id)?.toRecord(dao) }
@@ -86,20 +95,23 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
 
     suspend fun setDay(id: String, day: Long) = db.withTransaction {
         check(db.stories().entry(id) == null) { "A journal entry belongs to its original day" }
-        check(dao.setDay(id, day, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" }
+        check(dao.setDay(id, day, System.currentTimeMillis()) == 1) { NO_MEMORY }
     }
     /** Puts more files behind what a memory has. Gives back the ones it did not have yet. */
     suspend fun addMedia(id: String, items: List<StagedMedia>, most: Int = Int.MAX_VALUE, voiceDraft: MemoryDraft? = null): List<String> = withContext(Dispatchers.IO) { PrivateMediaStore.mediaWriteLock.withLock {
-        check(dao.memoryEntity(id)?.trashedAt == null && dao.memoryEntity(id) != null) { "Memory not found or is in Trash" }
+        check(dao.memoryEntity(id)?.trashedAt == null && dao.memoryEntity(id) != null) { NO_MEMORY }
+        if (voiceDraft != null) {
+            check(items.size == 1 && items.single().mimeType.startsWith("audio/"))
+            check(voiceDraft.recordingTargetId == id && dao.draft(voiceDraft.id)?.recordingTargetId == id) { "This recording is no longer waiting for that memory" }
+        }
         // Chosen before anything is copied, so nothing is left over.
-        val before = dao.orderedAssets(id); val room = (most - before.count { it.mimeType.startsWith("image/") }).coerceAtLeast(0)
+        val before = dao.orderedAssets(id); val room = (most - before.count { it.mimeType.startsWith(IMAGE) }).coerceAtLeast(0)
         val fresh = items.distinctBy { it.sha256 }.filter { item -> before.none { it.sha256 == item.sha256 } }; check(fresh.isEmpty() || room > 0) { "No room for more photos" }
         val promoted = fresh.take(room).map { it to files.promote(it) }; val now = System.currentTimeMillis()
-        val attached = db.withTransaction {
-            check(dao.touch(id, now) == 1) { "Memory not found or is in Trash" }
+        val attached = try { db.withTransaction {
+            check(dao.touch(id, now) == 1) { NO_MEMORY }
             if (voiceDraft != null) {
-                check(promoted.size == 1 && promoted.single().first.mimeType.startsWith("audio/"))
-                check(dao.draft(voiceDraft.id) != null)
+                check(voiceDraft.recordingTargetId == id && dao.draft(voiceDraft.id)?.recordingTargetId == id) { "This recording is no longer waiting for that memory" }
                 val old = checkNotNull(dao.memoryEntity(id))
                 val extra = voiceDraft.transcript
                 fun append(previous: String?) = listOfNotNull(previous, extra).filter(String::isNotBlank).joinToString("\n\n").ifBlank { null }
@@ -115,19 +127,23 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
                 val asset = dao.assetByHash(item.sha256) ?: error("Asset metadata insert failed")
                 dao.linkAsset(MemoryAssetEntity(id, asset.id, ++at)); asset.id
             }
+        } } catch (e: Exception) {
+            // Only the new copy goes. The draft and its staged sound are still there to try again.
+            withContext(NonCancellable) { promoted.forEach { (item, file) -> if (dao.assetByHash(item.sha256) == null) file.discard() } }
+            throw e
         }
-        if (voiceDraft != null) promoted.forEach { (item, _) -> files.discardStage(item.stagingId) }
+        if (voiceDraft != null) items.forEach { runCatching { files.discardStage(it.stagingId) } }
         attached
     } }
     /** Reorder existing links only. Reject stale edits, including Undo after a photo was added. */
     suspend fun orderPhotos(id: String, expected: List<String>, next: List<String>) = db.withTransaction {
         val all = dao.orderedAssets(id)
-        val photos = all.filter { it.mimeType.startsWith("image/") }.map { it.id }
+        val photos = all.filter { it.mimeType.startsWith(IMAGE) }.map { it.id }
         require(photos == expected && next.size == photos.size && next.toSet() == photos.toSet())
         check(dao.touch(id, System.currentTimeMillis()) == 1)
         val ordered = next.iterator()
         all.forEachIndexed { index, asset ->
-            val key = if (asset.mimeType.startsWith("image/")) ordered.next() else asset.id
+            val key = if (asset.mimeType.startsWith(IMAGE)) ordered.next() else asset.id
             check(dao.position(id, key, index) == 1)
         }
     }
@@ -158,7 +174,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     suspend fun refile(ids: Collection<String>, change: (Set<String>) -> Set<String>): Map<String, Set<String>> = withContext(Dispatchers.IO) {
         db.withTransaction {
             val known = dao.buckets().map { it.id }.toSet()
-            place(ids.associateWith { id -> val now = dao.bucketLinks(id).map { it.bucketId }.toSet(); change(now).also { require(known.containsAll(it - now)) { "Bucket not found" } } })
+            place(ids.associateWith { id -> val now = dao.bucketLinks(id).map { it.bucketId }.toSet(); change(now).also { require(known.containsAll(it - now)) { NO_BUCKET } } })
         }
     }
     private suspend fun place(where: Map<String, Set<String>>): Map<String, Set<String>> {
@@ -166,7 +182,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
         return where.filterKeys { dao.memoryEntity(it) != null }.mapValues { (memoryId, wanted) ->
             val before = dao.bucketLinks(memoryId).map { it.bucketId }.toSet()
             // A bucket that is gone by now is passed over, but never at the price of every other one.
-            require(wanted.isEmpty() || wanted.any { it in known }) { "Bucket not found" }
+            require(wanted.isEmpty() || wanted.any { it in known }) { NO_BUCKET }
             (before - wanted).forEach { dao.removeFromBucket(memoryId, it) }
             ((wanted intersect known) - before).forEach { dao.linkBucket(MemoryBucketEntity(memoryId, it)) }
             before
@@ -176,7 +192,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     suspend fun renameBucket(bucketId: String, name: String): Boolean = withContext(Dispatchers.IO) {
         val clean = name.trim(); require(clean.isNotEmpty())
         db.withTransaction {
-            val all = dao.buckets(); val old = checkNotNull(all.firstOrNull { it.id == bucketId }) { "Bucket not found" }
+            val all = dao.buckets(); val old = checkNotNull(all.firstOrNull { it.id == bucketId }) { NO_BUCKET }
             if (all.any { it.id != bucketId && it.name.equals(clean, true) }) false
             else { dao.updateBucket(bucketId, clean, old.color, old.coverAssetId, old.pinned, System.currentTimeMillis()); true }
         }
@@ -184,7 +200,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     /** Reads the bucket as it is now, so quick taps each count. */
     suspend fun changeBucket(bucketId: String, change: (BucketEntity) -> BucketEntity) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            val next = change(checkNotNull(dao.buckets().firstOrNull { it.id == bucketId }) { "Bucket not found" })
+            val next = change(checkNotNull(dao.buckets().firstOrNull { it.id == bucketId }) { NO_BUCKET })
             require(next.coverAssetId == null || dao.asset(next.coverAssetId) != null) { "Bucket cover asset not found" }
             dao.updateBucket(bucketId, next.name, next.color, next.coverAssetId, next.pinned, System.currentTimeMillis())
         }
@@ -192,8 +208,8 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     /** Takes a bucket away, moving what it held [into] another when one is given. The memories themselves are never touched, in the bin or out of it. */
     suspend fun removeBucket(bucketId: String, into: String? = null): RemovedBucket = withContext(Dispatchers.IO) {
         db.withTransaction {
-            val all = dao.buckets(); val old = checkNotNull(all.firstOrNull { it.id == bucketId }) { "Bucket not found" }
-            require(into == null || into != bucketId && all.any { it.id == into }) { "Bucket not found" }
+            val all = dao.buckets(); val old = checkNotNull(all.firstOrNull { it.id == bucketId }) { NO_BUCKET }
+            require(into == null || into != bucketId && all.any { it.id == into }) { NO_BUCKET }
             val before = dao.memoryIdsInBucket(bucketId).associateWith { id -> dao.bucketLinks(id).map { it.bucketId }.toSet() }
             if (into != null) before.keys.forEach { dao.linkBucket(MemoryBucketEntity(it, into)) }
             dao.deleteBucket(bucketId)
@@ -214,7 +230,7 @@ class MemoryRepository(context: Context, private val db: RositDatabase) {
     }
     suspend fun editMemory(draft: MemoryDraft) = withContext(Dispatchers.IO) {
         db.withTransaction {
-            check(dao.editMemory(draft.id, draft.title, draft.body, draft.story, draft.transcript, draft.sourceText, draft.eventDate, draft.favorite, System.currentTimeMillis()) == 1) { "Memory not found or is in Trash" }
+            check(dao.editMemory(draft.id, draft.title, draft.body, draft.story, draft.transcript, draft.sourceText, draft.eventDate, draft.favorite, System.currentTimeMillis()) == 1) { NO_MEMORY }
             val existingPeople = dao.personLinks(draft.id).map { it.personId }.toSet()
             val existingTags = dao.tagLinks(draft.id).map { it.tagId }.toSet()
             (existingPeople - draft.personIds).forEach { db.openHelper.writableDatabase.execSQL("DELETE FROM memory_people WHERE memoryId=? AND personId=?", arrayOf(draft.id, it)) }

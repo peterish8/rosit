@@ -1,5 +1,8 @@
 package com.peterish8.rosit.v2
 
+private const val IN_LETTERS = "Letters and books"
+private const val IN_DRAFTS = "Drafts and backup"
+
 /** Search only public destinations. Open the same controls that Settings already uses. */
 internal data class SettingLink(val name: String, val group: String, val aliases: String, val route: String? = null)
 
@@ -11,12 +14,12 @@ private val links = listOf(
     SettingLink("Open Rosit with", "Privacy", "lock pin phone fingerprint", "opening"),
     SettingLink("Allow screenshots", "Privacy", "screen capture"),
     SettingLink("Quick Camera tile", "Privacy", "shortcut picture"),
-    SettingLink("How letters are written", "Letters and books", "online writing voice", "words"),
-    SettingLink("Search by meaning", "Letters and books", "offline download models", "meaning"),
-    SettingLink("Books", "Letters and books", "shelf reading"),
-    SettingLink("Drafts", "Drafts and backup", "unfinished", "drafts"),
-    SettingLink("Backup and restore", "Drafts and backup", "copy recover folder storage transfer", "backup"),
-    SettingLink("Bin", "Drafts and backup", "trash deleted", "bin"),
+    SettingLink("How letters are written", IN_LETTERS, "online writing voice", "words"),
+    SettingLink("Search by meaning", IN_LETTERS, "offline download models", "meaning"),
+    SettingLink("Books", IN_LETTERS, "shelf reading"),
+    SettingLink("Drafts", IN_DRAFTS, "unfinished", "drafts"),
+    SettingLink("Backup and restore", IN_DRAFTS, "copy recover folder storage transfer", "backup"),
+    SettingLink("Bin", IN_DRAFTS, "trash deleted", "bin"),
 )
 
 internal fun matchingSettings(query: String): List<SettingLink> {

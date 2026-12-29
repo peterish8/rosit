@@ -2,6 +2,28 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
+## 2.4.0 (35)
+
+- Add another recording to a memory without losing it: if Rosit is closed or the phone runs out while you talk, it is still there next time, and Rosit asks where it belongs.
+- Stories play by themselves, with the same three buttons on every page. Tap the photo to open it, or read the whole letter.
+- Collections open faster, and the + is on Stories too.
+- Suggested photos remembers what you left out, by the photo and not by its place in the gallery.
+- Long messages and long answers no longer squeeze into narrow columns.
+- An encrypted backup keeps an unfinished recording with the memory it belongs to.
+
+## 2.3.2 (34)
+
+- Journal opens from Home, with its calendar in the top right and a page for each day.
+- Suggested photos looks at the last 30 days, on the phone, only while the page is open.
+- Journal days and memories can be brought together in Collections and Chapters.
+- Diary, Text and Facts use the latest saved letter, and the original words stay available.
+
+## 2.3.1 (33)
+
+- Home scrolls through recent memories and opens the latest draft.
+- Photos and videos keep the order they were saved in, and a video plays in place.
+- Original brings back typed words, even after a rewrite is kept.
+
 ## 2.3.0 (32)
 
 - A memory can hold videos, and you play them in the app. Videos stay on your phone.

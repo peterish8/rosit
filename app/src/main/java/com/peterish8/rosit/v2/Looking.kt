@@ -75,7 +75,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.peterish8.rosit.data.clipTime
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.Job
@@ -85,6 +84,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
+
+private const val SHORT_DATE = "d MMMM"
 
 private val SMALL = listOf("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
 fun number(n: Int) = SMALL.getOrNull(n) ?: "$n"
@@ -198,7 +199,7 @@ private fun Modifier.falls(st: Stage, x: Float, y: Float): Modifier { val at = F
         Box(Modifier.spot(m, { cx - 24 + (40 - cx) * n() }, { cy - 24 + (204 - cy) * n() }, { 48 + 310 * n() }, { 48 + (tall - 48) * n() }).graphicsLayer { m.tick; alpha = (n() * 6).coerceIn(0f, 1f); clip = true; shape = RoundedCornerShape((24 + 8 * n().coerceAtMost(1f)) * density) }.background(Color.White.copy(alpha = .13f))) {
             androidx.compose.runtime.CompositionLocalProvider(LocalLive provides (st.adding != null)) {
                 Box(Modifier.requiredSize(358.dp, tall.dp).graphicsLayer { m.tick; alpha = ((n() - .5f) * 2.2f).coerceIn(0f, 1f) }) {
-                    Tap("Add photos to ${to.format(day("d MMMM"))}", { f.plus(to) }, Modifier.align(Alignment.Center).offset(y = 16.dp).box(160f, 144f), RoundedCornerShape(32.dp), give = false) {
+                    Tap("Add photos to ${to.format(day(SHORT_DATE))}", { f.plus(to) }, Modifier.align(Alignment.Center).offset(y = 16.dp).box(160f, 144f), RoundedCornerShape(32.dp), give = false) {
                         Column(Modifier, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                             Box(Modifier.size(72.dp).background(Color.White, CircleShape), Alignment.Center) { Glyph(Icon.Plus, 34f, WHITE_INK) }
                             T("Add photos", 18f, 26f, lines = 1, most = 1.2f) } }
@@ -295,7 +296,7 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
             val saved = d.toString() in journalDays
             val draft = d.toString() in pending
             val hint = (if (saved) ", journal" else "") + (if (draft) ", unfinished thought" else "")
-            Tap(d.format(day("d MMMM")) + hint + ", " + if (here.isEmpty()) "no memories" else if (here.size == 1) here[0].title else count(here.size), { st.adding = null; st.day = d; st.nth = 0; st.picked = true; if (d <= today) a.go("journal/$d") }, Modifier.at(x - 24, y - 24).falls(st, x, y).box(48f, 48f), chosen = chosen,
+            Tap(d.format(day(SHORT_DATE)) + hint + ", " + if (here.isEmpty()) "no memories" else if (here.size == 1) here[0].title else count(here.size), { st.adding = null; st.day = d; st.nth = 0; st.picked = true; if (d <= today) a.go("journal/$d") }, Modifier.at(x - 24, y - 24).falls(st, x, y).box(48f, 48f), chosen = chosen,
                 hold = { st.day = d; st.nth = 0; st.picked = true; st.adding = d }, holdLabel = "Add to this day") {
                 if (saved || draft) Box(Modifier.align(Alignment.BottomCenter).size(5.dp).background(if (draft) Color(0xFFFFD6AF) else SOFT, CircleShape))
                 if (here.isNotEmpty()) {
@@ -321,7 +322,7 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
     Kid(st, "d-bare", 3, Modifier.at(16f, 496f + st.dy).box(358f, 214f), on = bare) { if (empty != null) Column(Modifier.padding(horizontal = 24.dp, vertical = 26.dp)) {
         T(empty.format(day("EEEE d MMMM")), 15f, 22f, color = Color(0xFFB6C3EC), lines = 1, most = 1.2f)
         T(if (empty > today) "Nothing here yet" else "Nothing kept this day", 24f, 32f, Modifier.padding(top = 6.dp), track = -.02f, lines = 1, most = 1.15f)
-        if (st.adding == null) Tap("Add a memory to ${empty.format(day("d MMMM"))}", { f.plus(empty) }, Modifier.padding(top = 22.dp).height(52.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .16f)) { Row(Modifier.padding(start = 16.dp, end = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(Icon.Plus, 22f); T("Add a memory", 17f, 24f, lines = 1, most = 1.15f) } }
+        if (st.adding == null) Tap("Add a memory to ${empty.format(day(SHORT_DATE))}", { f.plus(empty) }, Modifier.padding(top = 22.dp).height(52.dp), RoundedCornerShape(26.dp), Color.White.copy(alpha = .16f)) { Row(Modifier.padding(start = 16.dp, end = 20.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(Icon.Plus, 22f); T("Add a memory", 17f, 24f, lines = 1, most = 1.15f) } }
     } }
     AddBox(f, today)
     Kid(st, "d-none", 3, Modifier.at(24f, 560f + st.dy).width(342.dp), on = { days(it) && it.a.library.loaded && it.inMonth().isEmpty() && !bare(it) }) { T(quiet("*Nothing kept in* ${st.month.format(day("MMMM"))} *yet.*"), 22f, 30f, track = -.015f) }

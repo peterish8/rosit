@@ -27,6 +27,9 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.crypto.AEADBadTagException
 
+private const val DATA_ENTRY = "data.json"
+private const val TOO_LARGE = "Backup is too large"
+
 enum class RestoreMode { ADDITIVE, REPLACE_LIBRARY }
 
 /**
@@ -63,16 +66,16 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                 snapshot.getJSONArray("memories").let { all -> count = (0 until all.length()).count { all.getJSONObject(it).isNull("trashedAt") } }
                 val metadata = payload.toString().toByteArray(Charsets.UTF_8)
                 var archiveBytes = metadata.size.toLong()
-                require(archiveBytes <= MAX_RESTORE_BYTES) { "Backup is too large" }
+                require(archiveBytes <= MAX_RESTORE_BYTES) { TOO_LARGE }
                 ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zip ->
                     fun addFile(path: String, file: File) {
                         archiveBytes += file.length()
-                        require(archiveBytes <= MAX_RESTORE_BYTES) { "Backup is too large" }
+                        require(archiveBytes <= MAX_RESTORE_BYTES) { TOO_LARGE }
                         zip.putNextEntry(ZipEntry(path))
                         FileInputStream(file).use { it.copyTo(zip) }
                         zip.closeEntry()
                     }
-                    zip.putNextEntry(ZipEntry("data.json"))
+                    zip.putNextEntry(ZipEntry(DATA_ENTRY))
                     zip.write(metadata)
                     zip.closeEntry()
                     (snapshot.columnValues("assets", "relativePath") + snapshot.columnValues("book_files", "relativePath")).forEach { relative ->
@@ -89,7 +92,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                 }
             }
             BackupArchive.encrypt(temp, destination, recoveryPassword); count
-        } finally { temp.delete(); recoveryPassword.fill('\u0000') }
+        } finally { temp.discard(); recoveryPassword.fill('\u0000') }
     }
 
     private fun JSONObject.columnValues(table: String, column: String): Set<String> {
@@ -117,7 +120,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         try {
             val archive = File(unpack, "archive.zip")
             BackupArchive.decrypt(backup, archive, recoveryPassword)
-            val data = File(unpack, "data.json")
+            val data = File(unpack, DATA_ENTRY)
             val extracted = mutableListOf<File>()
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
                 var total = 0L
@@ -127,16 +130,16 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                     val name = entry.name
                     require(!name.startsWith('/') && !name.contains("..") && '\\' !in name) { "Invalid backup path" }
                     val target = when {
-                        name == "data.json" -> data
+                        name == DATA_ENTRY -> data
                         name.startsWith("media/") || name.startsWith("staging/") -> File(unpack, name)
                         else -> error("Unexpected backup entry")
                     }
                     target.parentFile?.mkdirs()
                     FileOutputStream(target).use { out ->
                         val buffer = ByteArray(64 * 1024)
-                        while (true) { val n = zip.read(buffer); if (n < 0) break; total += n; require(total <= MAX_RESTORE_BYTES) { "Backup is too large" }; out.write(buffer, 0, n) }
+                        while (true) { val n = zip.read(buffer); if (n < 0) break; total += n; require(total <= MAX_RESTORE_BYTES) { TOO_LARGE }; out.write(buffer, 0, n) }
                     }
-                    if (name != "data.json") extracted += target
+                    if (name != DATA_ENTRY) extracted += target
                     zip.closeEntry()
                 }
             }
@@ -194,6 +197,7 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                             }
                         }
                         restoreContext.ensureActive()
+                        val backupMemoryIds = stored.columnValues("memories", "id")
                         db.withTransaction {
                             val sqlite = db.openHelper.writableDatabase
                             if (mode == RestoreMode.REPLACE_LIBRARY) deleteOrder.forEach { sqlite.execSQL("DELETE FROM $it") }
@@ -204,7 +208,9 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
                                 val rows = stored.getJSONArray(table)
                                 for (i in 0 until rows.length()) {
                                     val row = rows.getJSONObject(i)
-                                    if (mode == RestoreMode.ADDITIVE) remapRow(table, row, idMap, stageIds)
+                                    if (mode == RestoreMode.ADDITIVE) remapRow(
+                                        table, row, idMap, stageIds, backupMemoryIds,
+                                    )
                                     val result = sqlite.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE, row.toContentValues())
                                     if (result == -1L && mode == RestoreMode.REPLACE_LIBRARY) error("Could not restore $table")
                                 }
@@ -424,7 +430,13 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
         return ids
     }
 
-    private fun remapRow(table: String, row: JSONObject, ids: Map<String, String>, stageIds: Map<String, String>) {
+    private fun remapRow(
+        table: String,
+        row: JSONObject,
+        ids: Map<String, String>,
+        stageIds: Map<String, String>,
+        backupMemoryIds: Set<String>,
+    ) {
         fun remap(column: String) { if (!row.isNull(column)) row.put(column, ids[row.getString(column)] ?: row.getString(column)) }
         fun remapStagingId() {
             if (!row.isNull("stagingId")) {
@@ -454,6 +466,14 @@ class EncryptedBackup(private val context: Context, private val db: RositDatabas
             "memory_people" -> { remap("memoryId"); remap("personId") }
             "memory_tags" -> { remap("memoryId"); remap("tagId") }
             "drafts" -> {
+                // Additional-recording drafts point at memories. Additive restore may have assigned
+                // the imported memory a fresh id, so carry the relationship with it.
+                // A target omitted from the backup has no relationship to restore. Keeping its old
+                // identifier could silently point at an unrelated memory already on this phone.
+                if (!row.isNull("recordingTargetId")) {
+                    val oldTarget = row.getString("recordingTargetId")
+                    row.put("recordingTargetId", ids[oldTarget].takeIf { oldTarget in backupMemoryIds })
+                }
                 if (previousDraftId != row.getString("id")) row.put("clientSaveId",
                     java.util.UUID.nameUUIDFromBytes("rosit-backup:draft-save:${row.getString("id")}".toByteArray(Charsets.UTF_8)).toString())
                 listOf("bucketIdsCsv", "peopleIdsCsv", "tagIdsCsv").forEach { column ->

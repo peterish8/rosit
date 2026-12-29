@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.peterish8.rosit.BuildConfig
+import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.Inside
 import com.peterish8.rosit.data.MediaBytes
 import org.json.JSONObject
@@ -20,6 +21,9 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private const val OPERATION_ID = "[a-f0-9]{32}"
+private const val PLAIN_TEXT = "text/plain"
 
 /** Copies an explicitly selected file into private storage before scheduling upload. */
 class SharedUploadQueue(private val context: Context) {
@@ -63,14 +67,14 @@ class SharedUploadQueue(private val context: Context) {
             schedule(work, operationId)
             work.id
         } catch (e: Exception) {
-            if (!submitted) { destination.delete(); File(directory, "$operationId.json").delete() }
+            if (!submitted) { destination.discard(); File(directory, "$operationId.json").discard() }
             throw e
         }
     }
 
     /** Save a note locally before scheduling it, including when offline. */
     suspend fun enqueueNote(bucketId: String, text: String, operationId: String): UUID = withContext(Dispatchers.IO) {
-        require(operationId.matches(Regex("[a-f0-9]{32}")))
+        require(operationId.matches(Regex(OPERATION_ID)))
         val clean = text.trim()
         require(clean.isNotEmpty() && clean.length <= 10000) { "Invalid note" }
         val uid = checkNotNull(SharedAccount(context).currentUser?.uid) { "Sign in required" }
@@ -89,17 +93,17 @@ class SharedUploadQueue(private val context: Context) {
             val old = JSONObject(metadata.readText())
             check(old.optString("uid") == uid && old.optString("bucketId") == bucketId && old.optString("kind") == "note") { "Operation ID conflict" }
         } else metadata.outputStream().use { output ->
-            output.write(JSONObject().put("bucketId", bucketId).put("mimeType", "text/plain").put("uid", uid).put("kind", "note").toString().toByteArray(Charsets.UTF_8))
+            output.write(JSONObject().put("bucketId", bucketId).put("mimeType", PLAIN_TEXT).put("uid", uid).put("kind", "note").toString().toByteArray(Charsets.UTF_8))
             output.fd.sync()
         }
-        val work = request(bucketId, "text/plain", uid, operationId, "note")
+        val work = request(bucketId, PLAIN_TEXT, uid, operationId, "note")
         schedule(work, operationId)
         work.id
     }
 
     /** Retry a failed operation with the same ID and private file. */
     suspend fun retry(operationId: String): UUID = withContext(Dispatchers.IO) {
-        require(operationId.matches(Regex("[a-f0-9]{32}")))
+        require(operationId.matches(Regex(OPERATION_ID)))
         val directory = File(context.filesDir, DIRECTORY)
         val metadata = JSONObject(File(directory, "$operationId.json").readText())
         val uid = metadata.getString("uid")
@@ -112,7 +116,7 @@ class SharedUploadQueue(private val context: Context) {
 
     /** A retired server reservation needs a new operation, but keeps the user's file. */
     suspend fun restartExpired(operationId: String): UUID = withContext(Dispatchers.IO) {
-        require(operationId.matches(Regex("[a-f0-9]{32}")))
+        require(operationId.matches(Regex(OPERATION_ID)))
         val manager = WorkManager.getInstance(context)
         val prior = manager.getWorkInfosForUniqueWork("shared-upload:$operationId").get()
         check(prior.isNotEmpty() && prior.all { it.state.isFinished } && prior.none { it.state == androidx.work.WorkInfo.State.SUCCEEDED }) { "Upload is still active" }
@@ -134,10 +138,10 @@ class SharedUploadQueue(private val context: Context) {
             submitted = true
             schedule(work, next)
             // If interruption occurs here, both copies remain recoverable.
-            oldFile.delete(); oldMetadata.delete()
+            oldFile.discard(); oldMetadata.discard()
             work.id
         } catch (e: Exception) {
-            if (!submitted) { nextFile.delete(); nextMetadata.delete() }
+            if (!submitted) { nextFile.discard(); nextMetadata.discard() }
             throw e
         }
     }
@@ -176,7 +180,7 @@ class SharedUploadQueue(private val context: Context) {
 
     /** Remove only a finished failed local copy; this does not delete remote objects. */
     suspend fun discardFailed(operationId: String) = withContext(Dispatchers.IO) {
-        require(operationId.matches(Regex("[a-f0-9]{32}")))
+        require(operationId.matches(Regex(OPERATION_ID)))
         val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork("shared-upload:$operationId").get()
         check(infos.isNotEmpty() && infos.all { it.state.isFinished } && infos.none { it.state == androidx.work.WorkInfo.State.SUCCEEDED }) { "Upload is still active" }
         val directory = File(context.filesDir, DIRECTORY)
@@ -211,7 +215,7 @@ class SharedUploadQueue(private val context: Context) {
         const val TAG = "shared-upload"
         internal const val DIRECTORY = "shared-pending"
         val ALLOWED_TYPES = setOf("image/jpeg", "image/png", "image/webp", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/webm")
-        private fun validKind(kind: String, mime: String) = (kind == "note" && mime == "text/plain") || (kind == "media" && mime in ALLOWED_TYPES)
+        private fun validKind(kind: String, mime: String) = (kind == "note" && mime == PLAIN_TEXT) || (kind == "media" && mime in ALLOWED_TYPES)
     }
 }
 
@@ -220,7 +224,7 @@ class SharedNoteWorker(context: Context, parameters: WorkerParameters) : Corouti
         val bucket = inputData.getString("bucketId") ?: return Result.failure()
         val uid = inputData.getString("uid") ?: return Result.failure()
         val operation = inputData.getString("operationId") ?: return Result.failure()
-        if (!operation.matches(Regex("[a-f0-9]{32}"))) return Result.failure()
+        if (!operation.matches(Regex(OPERATION_ID))) return Result.failure()
         val account = SharedAccount(applicationContext)
         if (account.currentUser?.uid != uid) return Result.failure(workDataOf("reason" to "account_changed"))
         if (BuildConfig.SHARED_CONVEX_URL.isBlank() || BuildConfig.SHARED_WORKER_URL.isBlank()) return Result.failure(workDataOf("reason" to "not_configured"))
@@ -250,7 +254,7 @@ class SharedUploadWorker(context: Context, parameters: WorkerParameters) : Corou
         val mime = inputData.getString("mimeType") ?: return Result.failure()
         val uid = inputData.getString("uid") ?: return Result.failure()
         val operation = inputData.getString("operationId") ?: return Result.failure()
-        if (!operation.matches(Regex("[a-f0-9]{32}")) || mime !in SharedUploadQueue.ALLOWED_TYPES) return Result.failure()
+        if (!operation.matches(Regex(OPERATION_ID)) || mime !in SharedUploadQueue.ALLOWED_TYPES) return Result.failure()
         val account = SharedAccount(applicationContext)
         // Do not upload a previous account's selected content under a different account.
         if (account.currentUser?.uid != uid) return Result.failure(workDataOf("reason" to "account_changed"))
@@ -293,7 +297,7 @@ private const val MAX_UPLOAD_RETRIES = 5
 class SharedUploadCleanupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val operation = inputData.getString("operationId") ?: return@withContext Result.failure()
-        if (!operation.matches(Regex("[a-f0-9]{32}"))) return@withContext Result.failure()
+        if (!operation.matches(Regex(OPERATION_ID))) return@withContext Result.failure()
         val directory = File(applicationContext.filesDir, SharedUploadQueue.DIRECTORY)
         val data = File(directory, operation)
         val metadata = File(directory, "$operation.json")

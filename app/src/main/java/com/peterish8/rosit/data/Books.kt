@@ -77,10 +77,10 @@ class BookStore(private val context: Context, private val db: RositDatabase) {
     /** Without [notes] the thoughts already there stay as they are. */
     suspend fun save(book: BookEntity, files: List<BookFileEntity>, notes: List<BookNoteEntity>? = null) = withContext(Dispatchers.IO) {
         // What is taken out now starts its day of waiting now, however old it is, so Undo always finds it.
-        dao.filesOf(book.id).filter { old -> files.none { it.relativePath == old.relativePath } }.forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }
+        dao.filesOf(book.id).filter { old -> files.none { it.relativePath == old.relativePath } }.forEach { media.file(it.relativePath).touch() }
         dao.save(book, files, notes)
     }
-    suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.filesOf(id).forEach { media.file(it.relativePath).setLastModified(System.currentTimeMillis()) }; dao.delete(id); dao.forget("book", id); tidy() }
+    suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.filesOf(id).forEach { media.file(it.relativePath).touch() }; dao.delete(id); dao.forget("book", id); tidy() }
 
     /** Copies a photo or voice into Rosit. It belongs to nobody until the book is saved with it. */
     suspend fun take(uri: Uri, mime: String?, bookId: String, part: String, position: Int): BookFileEntity {

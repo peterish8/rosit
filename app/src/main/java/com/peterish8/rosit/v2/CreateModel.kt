@@ -15,12 +15,14 @@ import androidx.lifecycle.viewModelScope
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.BucketEntity
 import com.peterish8.rosit.data.LibraryFolderBackup
 import com.peterish8.rosit.data.MemoryDraft
 import com.peterish8.rosit.data.PrivateMediaStore
 import com.peterish8.rosit.data.RositData
 import com.peterish8.rosit.data.StagedMedia
+import com.peterish8.rosit.data.newId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.Locale
 
+private const val AUDIO = "audio/"
+
 const val MOST_PHOTOS = 20
 
 data class Create(
@@ -53,8 +57,8 @@ data class Create(
 ) {
     val photos get() = draft.media.filter { it.mimeType.startsWith("image/") }
     val videos get() = draft.media.filter { it.mimeType.startsWith("video/") }
-    val voice get() = draft.media.firstOrNull { it.mimeType.startsWith("audio/") }
-    val empty get() = draft.media.isEmpty() && listOf(draft.title, draft.story, draft.body, draft.transcript, draft.sourceText).all { it.isNullOrBlank() }
+    val voice get() = draft.media.firstOrNull { it.mimeType.startsWith(AUDIO) }
+    val empty get() = draft.recordingTargetId == null && draft.media.isEmpty() && listOf(draft.title, draft.story, draft.body, draft.transcript, draft.sourceText).all { it.isNullOrBlank() }
     val bucketName get() = bucket?.name ?: newBucket
 }
 
@@ -98,26 +102,52 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         remember()
     }
 
-    suspend fun open(id: String): Boolean {
+    /** Save the selected target before opening the microphone, so a process death can recover it. */
+    fun beginRecordingFor(memoryId: String, ready: () -> Unit) {
+        begin()
+        state = state.copy(draft = state.draft.copy(recordingTargetId = memoryId))
+        val id = state.draft.id
+        viewModelScope.launch {
+            if (!store()) {
+                if (state.draft.id == id && state.draft.recordingTargetId == memoryId)
+                    state = state.copy(problem = "The recording could not be started safely. Your memory is still there.")
+            } else if (state.draft.id == id && state.draft.recordingTargetId == memoryId) ready()
+        }
+    }
+
+    /** The owner chose to keep a recovered recording as a separate memory. */
+    suspend fun keepRecordingAsNew(): Boolean = disk.withLock {
+        val target = state.draft.recordingTargetId ?: return@withLock true
+        try {
+            if (!repo.clearRecordingTarget(state.draft.id, target)) return@withLock false
+            state = state.copy(draft = state.draft.copy(recordingTargetId = null))
+            true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
+
+    suspend fun open(id: String, stillActive: () -> Boolean = { true }): Boolean {
         val draft = runCatching { repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft }.getOrNull() ?: return false
+        if (!stillActive()) return false
         val bucket = draft.bucketIds.firstOrNull()?.let { b -> repo.buckets().firstOrNull { it.id == b } }
+        if (!stillActive()) return false
         leave(); origin.clear()
         val editable=if(draft.story==null && !draft.body.isNullOrBlank()) draft.copy(story=draft.body,body=null) else draft
         state = Create(editable, said = draft.transcript.orEmpty(), bucket = bucket, chosen = bucket != null, savedAt = System.currentTimeMillis(), dated = V2Store.chosenDay(getApplication(), id))
         remember()
-        if (draft.journal?.started != null && draft.media.none { it.mimeType.startsWith("audio/") }) {
-            val recovered = withContext(Dispatchers.IO) {
-                val raw = voiceFile(getApplication(), id)
-                if (!raw.exists()) return@withContext false
-                runCatching { WavFile(raw).use { } }.isSuccess
-            }
-            if (recovered) keepVoice()
+        // Usually this was done at the start. It is tried again here if the phone was full then.
+        if ((draft.journal?.started != null || draft.recordingTargetId != null) && draft.media.none { it.mimeType.startsWith(AUDIO) } && voiceWaiting()) {
+            val sealed = withContext(Dispatchers.IO) { runCatching { WavFile(voiceFile(getApplication(), id)).use { } }.isSuccess }
+            if (sealed) keepVoice()
+            // The question about an added recording says this itself, so it is not said twice.
+            if (state.voice == null && draft.recordingTargetId != null) calm()
         }
         val job = db.v2Dao().job(id)
         if (job?.state == LetterJobs.WORKING) await(id) else suggest()
         return true
     }
     private fun remember() { handle["draft"] = state.draft.id }
+    /** There is sound on the phone for this draft that could not be put into it yet. */
+    fun voiceWaiting() = voiceFile(getApplication(), state.draft.id).let { it !in LiveVoices && it.length() >= WavFile.HEADER + 2 }
 
     private fun set(now: Boolean = false, change: (Create) -> Create) {
         state = change(state)
@@ -148,7 +178,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         if (uris.size > room) state = state.copy(problem = "One memory holds $MOST_PHOTOS photos. The first ${maxOf(0, room)} were added.")
         uris.take(maxOf(0, room)).forEachIndexed { i, uri -> stage(uri, null, keys[i]) }
     }
-    fun add(file: File, key: String = file.name) { if (state.photos.size+state.adding < MOST_PHOTOS) stage(Uri.fromFile(file), file, key) else { file.delete(); state = state.copy(problem = "One memory holds $MOST_PHOTOS photos.") } }
+    fun add(file: File, key: String = file.name) { if (state.photos.size+state.adding < MOST_PHOTOS) stage(Uri.fromFile(file), file, key) else { file.discard(); state = state.copy(problem = "One memory holds $MOST_PHOTOS photos.") } }
 
     private fun stage(uri: Uri, temporary: File?, key: String) = viewModelScope.launch {
         val into = state.draft.id
@@ -157,10 +187,10 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         inOrder.withLock { try {
             val item = media.stage(getApplication<Application>().contentResolver, uri, temporary?.let { "image/jpeg" })
             val file = media.stagedFile(item.stagingId)
-            if (!item.mimeType.startsWith("image/") || !opens(file)) { file.delete(); error("Unsupported media type") }
+            if (!item.mimeType.startsWith("image/") || !opens(file)) { file.discard(); error("Unsupported media type") }
             val same = state.draft.media.firstOrNull { it.sha256 == item.sha256 }
-            if (state.draft.id != into) file.delete()
-            else if (same != null) { file.delete(); origin[key] = same }
+            if (state.draft.id != into) file.discard()
+            else if (same != null) { file.discard(); origin[key] = same }
             else {
                 origin[key] = item
                 val taken = if (state.photos.isEmpty() && temporary == null) takenAt(file)?.takeIf { at -> !state.dated || dayOf(at) == dayOf(state.draft.eventDate) } else null
@@ -168,7 +198,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
                 suggest()
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(problem = plainProblem(e)) } finally {
-            temporary?.delete()
+            temporary?.discard()
             if (state.draft.id == into) state = state.copy(adding = state.adding - 1)
         } }
     }
@@ -213,7 +243,11 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         capture?.abandon()
         level = 0f; seconds = 0f
         state = state.copy(said = "", forming = "", recording = true, held = false, problem = null)
-        capture = VoiceCapture(getApplication(), voiceFile(getApplication(), state.draft.id).apply { delete() },
+        val file = voiceFile(getApplication(), state.draft.id)
+        // One that could not be put into the draft is set aside. The next start brings it back as a draft of its own.
+        if (file.length() < WavFile.HEADER + 2 || !file.renameTo(voiceFile(getApplication(), newId()))) file.discard()
+        letGo(); LiveVoices.hold(file); holding = file
+        capture = VoiceCapture(getApplication(), file,
             onWords = { settled, forming -> if (state.recording || state.finishing) { val fresh = settled != state.said; state = state.copy(said = settled, forming = forming); if (fresh) set { it } } },
             onLevel = { l, s -> level = l; if (s >= 0) seconds = s },
             onStopped = { text ->
@@ -228,8 +262,11 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
                 state = state.copy(draft = state.draft.copy(journal = row.copy(started = System.currentTimeMillis(), ended = null)))
                 set(now = true) { it }
             }
-        } catch (e: Exception) { capture = null; state = state.copy(recording = false, problem = "The microphone is busy or not available. You can write it instead.") }
+        } catch (e: Exception) { capture = null; letGo(); state = state.copy(recording = false, problem = "The microphone is busy or not available. You can write it instead.") }
     }
+    /** The recording is this model's until it is in the draft, also after the microphone has closed. */
+    private var holding: File? = null
+    private fun letGo() { holding?.let(LiveVoices::release); holding = null }
     /** Words came out of the last recording, but the phone stopped listening before it ended. */
     var cut = false; private set
     fun hold(value: Boolean) { capture?.pause(value); state = state.copy(held = value) }
@@ -246,7 +283,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
             cut = current?.cut == true; capture = null
             viewModelScope.launch {
                 state = state.copy(recording = false, held = false, said = words.trim().ifBlank { state.said }, forming = "")
-                keepVoice()
+                keepVoice(); letGo()
                 store()
                 state = state.copy(finishing = false)
                 then(state.said.isNotBlank())
@@ -256,15 +293,23 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     }
 
     private suspend fun keepVoice() {
-        val file = voiceFile(getApplication(), state.draft.id)
-        if (file.length() < WavFile.HEADER + WavFile.BYTES_PER_SECOND / 2) { file.delete(); return }
+        val id = state.draft.id
+        val file = voiceFile(getApplication(), id)
+        // Keep every non-empty PCM fragment. A stop, crash or low-storage event can leave
+        // less than half a second, but that is still the owner's recording to decide about.
+        if (file.length() < WavFile.HEADER + 2) { file.discard(); return }
         try {
             val item = media.stage(getApplication<Application>().contentResolver, Uri.fromFile(file), "audio/wav")
-            val saved = state.draft.copy(sourceText = null, media = state.draft.media.filterNot { it.mimeType.startsWith("audio/") } + item)
+            // Another draft was opened meanwhile. The file stays, and goes into its own draft at the next start.
+            if (state.draft.id != id) { media.discardStage(item.stagingId); return }
+            val saved = state.draft.copy(sourceText = null, media = state.draft.media.filterNot { it.mimeType.startsWith(AUDIO) } + item)
             repo.saveDraft(saved.copy(transcript = state.said.ifBlank { null }))
             state = state.copy(draft = saved)
-            file.delete()
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { state = state.copy(problem = plainProblem(e)) }
+            file.discard()
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // What goes wrong with a photo has its own words, and none of them are true of a voice.
+            state = state.copy(problem = plainProblem(e).takeIf { it.startsWith("Your phone is full") } ?: "The recording is still on this phone, but it could not be put into the draft yet.")
+        }
     }
 
     /* ---------- the letter ---------- */
@@ -405,6 +450,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
 
     /** Says "kept" only after the memory is really in the library. */
     fun attachRecording(memory: String, done: (Boolean) -> Unit) {
+        if (state.draft.recordingTargetId != memory) { done(false); return }
         val draft = state.draft.copy(transcript = state.said.ifBlank { null })
         val voice = state.voice
         if (voice == null || state.saving) { done(false); return }
@@ -429,6 +475,7 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     }
 
     fun keep(done: (String) -> Unit) {
+        if (state.draft.recordingTargetId != null) { state = state.copy(problem = "Choose where to keep this recording first."); return }
         if (state.kept || state.saving || state.adding>0 || writing?.isActive==true) return
         state = state.copy(saving = true, problem = null)
         viewModelScope.launch {
@@ -460,8 +507,8 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
     }
     private fun leave() {
         before.clear(); after.clear(); lastEdit = 0L; canUndo = false; canRedo = false
-        capture?.abandon(); capture = null; autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
-    override fun onCleared() { capture?.abandon() }
+        capture?.abandon(); capture = null; letGo(); autosave?.cancel(); writing?.cancel(); level = 0f; seconds = 0f }
+    override fun onCleared() { capture?.abandon(); letGo() }
 }
 
 internal fun opens(file: File): Boolean {
@@ -491,19 +538,29 @@ private suspend fun labelsOf(context: Context, file: File): List<String> = withT
 
 internal fun voiceFile(context: Context, draftId: String) = File(context.filesDir, "rosit-voice/$draftId.wav")
 
-/** A voice left behind by a crash or a dead battery goes back into its draft. */
+/**
+ * A voice left behind by a crash or a dead battery goes back into its draft, however short ago that was.
+ * One that is still being recorded is never touched, and one that can not be put away now stays for the next start.
+ */
 internal suspend fun recoverVoices(context: Context) {
     val repo = RositData.repository(context)
     val media = PrivateMediaStore(context)
     File(context.filesDir, "rosit-voice").listFiles { f -> f.extension == "wav" }.orEmpty().forEach { file ->
-        if (System.currentTimeMillis() - file.lastModified() < 60_000) return@forEach
-        if (file.length() < WavFile.HEADER + WavFile.BYTES_PER_SECOND) { file.delete(); return@forEach }
-        WavFile(file).close()
-        val item = media.stage(context.contentResolver, Uri.fromFile(file), "audio/wav")
-        val id = file.nameWithoutExtension
-        val old = repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft ?: MemoryDraft(id = id, eventDate = file.lastModified())
-        repo.saveDraft(old.copy(media = old.media.filterNot { it.mimeType.startsWith("audio/") } + item))
-        file.delete()
+        if (file in LiveVoices) return@forEach
+        // A short interrupted clip is incomplete, not disposable. Preserve it in Drafts
+        // whenever it contains at least one complete 16-bit sample.
+        if (file.length() < WavFile.HEADER + 2) { file.discard(); return@forEach }
+        LiveVoices.hold(file)
+        try {
+            val at = file.lastModified()
+            WavFile(file).close()
+            val item = media.stage(context.contentResolver, Uri.fromFile(file), "audio/wav")
+            // What was already kept has its name taken, so its leftover sound gets a draft of its own.
+            val id = file.nameWithoutExtension.takeIf { repo.memory(it) == null } ?: newId()
+            val old = repo.recoveredDraftsWithMedia().firstOrNull { it.draft.id == id }?.draft ?: MemoryDraft(id = id, eventDate = at)
+            repo.saveDraft(old.copy(media = old.media.filterNot { it.mimeType.startsWith(AUDIO) } + item))
+            file.discard()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { } finally { LiveVoices.release(file) }
     }
 }
 

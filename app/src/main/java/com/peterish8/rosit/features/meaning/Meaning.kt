@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.MeaningEntity
 import com.peterish8.rosit.data.PrivateMediaStore.Companion.toHex
 import com.peterish8.rosit.data.RositData
@@ -109,7 +110,7 @@ class Meaning private constructor(private val context: Context) : Sense {
     private class NoRoom : Exception(); private class Unusable(cause: Throwable) : Exception(cause)
 
     private suspend fun get(need: Need, to: File, on: suspend (Long) -> Unit) {
-        val half = File(to.path + ".part"); if (half.length() > need.bytes) half.delete()
+        val half = File(to.path + ".part"); if (half.length() > need.bytes) half.discard()
         if (half.length() < need.bytes) {
             val link = URL(need.url).openConnection() as HttpURLConnection
             try {
@@ -125,7 +126,7 @@ class Meaning private constructor(private val context: Context) : Sense {
             } finally { link.disconnect() }
         }
         val digest = MessageDigest.getInstance("SHA-256"); half.inputStream().use { input -> val buffer = ByteArray(1 shl 16); while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) } }
-        if (digest.digest().toHex() != need.sha256) { half.delete(); error("Not the file it should be") }
+        if (digest.digest().toHex() != need.sha256) { half.discard(); error("Not the file it should be") }
         check(half.renameTo(to)) { "Could not be put in place" }
     }
     private fun probe(t: Tier) = try {
@@ -165,10 +166,10 @@ class Meaning private constructor(private val context: Context) : Sense {
                     val made = t.models.associateWith { m -> runInterruptible { net(m) { net -> formula.tell(net, m, e) { job?.ensureActive() } } } }
                     made.forEach { (m, trace) -> dao.putMeaning(MeaningEntity(kind, e.id, m.name, stamp(e), trace.pack())) }
                     now[e.id] = made; synchronized(known) { known[kind] = HashMap(now) }
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Left for next time. */ }
             }
             if (todo.isNotEmpty()) { closeLater(); withContext(Dispatchers.Main) { learned++ } }
-        } } catch (e: CancellationException) { throw e } catch (_: Exception) { } catch (_: LinkageError) { }
+        } } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Search by words still works. */ } catch (_: LinkageError) { /* This phone can not run the engine. */ }
     }
     private val marks = java.util.concurrent.ConcurrentHashMap<String, String>()
 

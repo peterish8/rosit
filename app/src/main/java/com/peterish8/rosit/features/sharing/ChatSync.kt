@@ -16,6 +16,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+private const val UNSHARE = "chat:unshare"
+
 internal fun operation() = UUID.randomUUID().toString()
 internal fun backendFor(context: Context, uid: String): SharedBackend {
     val account = SharedAccount(context)
@@ -100,7 +102,7 @@ internal class ChatSync(private val context: Context, private val uid: String, w
     suspend fun unshare(bucket: String, link: String) = ChatUpdates.lock.withLock {
         val entry = dao.prefix(uid, "link:$bucket:").firstOrNull { JSONObject(it.payload).getString("link") == link }
         if (entry == null) {
-            backend.mutation("chat:unshare", JSONObject().put("bucketId", bucket).put("link", link))
+            backend.mutation(UNSHARE, JSONObject().put("bucketId", bucket).put("link", link))
         } else {
             store(entry.cacheKey, JSONObject(entry.payload).put("stop", true))
             ChatUpdates.changed()
@@ -161,7 +163,7 @@ internal class ChatSync(private val context: Context, private val uid: String, w
         val memory = repository.memory(link.getString("local"))
         val args = JSONObject().put("bucketId", bucket).put("link", link.getString("link"))
         if (link.optBoolean("stop") || memory == null || memory.trashedAt != null) {
-            backend.mutation("chat:unshare", args)
+            backend.mutation(UNSHARE, args)
             dao.remove(uid, key)
             return
         }
@@ -171,7 +173,7 @@ internal class ChatSync(private val context: Context, private val uid: String, w
             val told = link.optInt("revision") > 0 || link.has("pending")
             if (told) {
                 store(key, link.put("empty", true))
-                backend.mutation("chat:unshare", args)
+                backend.mutation(UNSHARE, args)
             }
             dao.remove(uid, key)
             if (!told) throw SharedRequestException(checkNotNull(shareBlock(memory, share)))

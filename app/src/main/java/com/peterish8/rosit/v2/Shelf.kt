@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.peterish8.rosit.data.discard
 import com.peterish8.rosit.data.BookEntity
 import com.peterish8.rosit.data.BookFileEntity
 import com.peterish8.rosit.data.BookNoteEntity
@@ -153,7 +154,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
                     if (making?.id == id) set(true, id, ::put) else { load(); keepSafe(put(book(id) ?: start)); load() }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { lost++ } finally { adding-- }
             }
-            mine?.delete()
+            mine?.discard()
             if (lost > 0) say(if (lost == 1) "One photo could not be opened" else "$lost photos could not be opened", null, null) else if (uris.size > room) say("A book holds $BOOK_PHOTOS photos", null, null)
         }
     }
@@ -168,7 +169,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
         val b = making ?: return; if (talking != null || hearing != null) return
         val file = File(folder(), "${b.id}.$part.${System.currentTimeMillis()}.wav").also { it.parentFile?.mkdirs() }; val before = words(part); forming = ""; seconds = 0f
         val v = VoiceCapture(app, file, { settled, now -> if (talking == part) { forming = now; set(id = b.id) { it.with(part, join(before, settled)) } } }, { l, s -> level = l; if (s >= 0) seconds = s }, { problem -> say(problem, null, null); hush() })
-        try { v.start(); capture = v; talking = part; this.file = file; this.before = before } catch (_: Exception) { file.delete(); say("The microphone is busy. You can write instead.", null, null) }
+        try { v.start(); capture = v; talking = part; this.file = file; this.before = before } catch (_: Exception) { file.discard(); say("The microphone is busy. You can write instead.", null, null) }
     }
     private var file: File? = null; private var before = ""
     private fun join(a: String, b: String) = listOf(a.trimEnd(), b.trim()).filter(String::isNotEmpty).joinToString(" ")
@@ -184,7 +185,7 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
                     fun put(x: Book) = x.copy(files = x.files + kept.copy(position = (x.files.filter { it.part == part }.maxOfOrNull { it.position } ?: -1) + 1), at = x.at + (kept.relativePath to store.media.file(kept.relativePath))).let { it.with(part, if (text.isEmpty()) it.words(part) else join(start, text)) }
                     // The page may have been left while the phone was still listening.
                     if (making?.id == b.id) set(true, b.id, ::put) else { load(); (book(b.id) ?: b).let { keepSafe(put(it)) }; load() }
-                    sound.delete()
+                    sound.discard()
                     if (text.isEmpty()) say("Your voice is kept. Write a few words too, so you can find this book.", null, null)
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { say("That recording could not be added. It is tried again when Rosit opens.", null, null) } finally { hearing = null }
             }
@@ -192,10 +193,10 @@ data class Book(val row: BookEntity, val files: List<BookFileEntity> = emptyList
     }
     /** A recording that was cut off by a crash still finds its book. */
     private suspend fun recover() { for (f in folder().listFiles().orEmpty()) runCatching {
-        val (id, part) = f.name.split('.'); if (f.length() <= WavFile.HEADER) { f.delete(); return@runCatching }
+        val (id, part) = f.name.split('.'); if (f.length() <= WavFile.HEADER) { f.discard(); return@runCatching }
         WavFile(f).close(); val now = System.currentTimeMillis(); val (row, files, notes) = store.all().firstOrNull { it.first.id == id } ?: Triple(BookEntity(id, createdAt = now, updatedAt = now), emptyList(), emptyList())
         val kept = store.take(Uri.fromFile(f), "audio/wav", id, part, (files.filter { it.part == part }.maxOfOrNull { it.position } ?: -1) + 1)
-        if (files.none { it.part == part && it.sha256 == kept.sha256 }) Book(row, files + kept, notes = notes).let { store.save(row, it.files, it.with(part, it.words(part)).notes) }; f.delete()
+        if (files.none { it.part == part && it.sha256 == kept.sha256 }) Book(row, files + kept, notes = notes).let { store.save(row, it.files, it.with(part, it.words(part)).notes) }; f.discard()
     } }
 
     fun keep(done: () -> Unit) {

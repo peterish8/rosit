@@ -53,7 +53,7 @@ data class MemoryPersonEntity(val memoryId: String, val personId: String)
 data class MemoryTagEntity(val memoryId: String, val tagId: String)
 
 @Entity(tableName = "drafts", indices = [Index("updatedAt")])
-data class DraftEntity(@PrimaryKey val id: String, val clientSaveId: String, val title: String?, val body: String?, val eventDate: Long, val favorite: Boolean, val updatedAt: Long, val story: String? = null, val transcript: String? = null, @ColumnInfo(defaultValue = "''") val peopleIdsCsv: String = "", @ColumnInfo(defaultValue = "''") val tagIdsCsv: String = "", @ColumnInfo(defaultValue = "''") val bucketIdsCsv: String = "", val sourceText: String? = null)
+data class DraftEntity(@PrimaryKey val id: String, val clientSaveId: String, val title: String?, val body: String?, val eventDate: Long, val favorite: Boolean, val updatedAt: Long, val story: String? = null, val transcript: String? = null, @ColumnInfo(defaultValue = "''") val peopleIdsCsv: String = "", @ColumnInfo(defaultValue = "''") val tagIdsCsv: String = "", @ColumnInfo(defaultValue = "''") val bucketIdsCsv: String = "", val sourceText: String? = null, val recordingTargetId: String? = null)
 @Entity(tableName = "draft_assets", primaryKeys = ["draftId", "stagingId"], foreignKeys = [ForeignKey(entity = DraftEntity::class, parentColumns = ["id"], childColumns = ["draftId"], onDelete = ForeignKey.CASCADE)])
 data class DraftAssetEntity(val draftId: String, val stagingId: String, val mimeType: String, val byteCount: Long, val sha256: String, @ColumnInfo(defaultValue = "0") val position: Int = 0)
 

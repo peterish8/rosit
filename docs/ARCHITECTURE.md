@@ -32,6 +32,8 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
 | `Flow.kt` | What each button does, and where it goes next |
 | `Shelf.kt`, `BookPages.kt` | Books: their own list, their own making and their own search. The round button beside the bar |
+| `Stories.kt`, `StoryGroups.kt`, `StoryMemoryFrame.kt` | Collections, chapters, their ordered story view and player controls; photos are placed by `Stage` |
+| `SuggestedPage.kt`, `SuggestionIndex.kt` | Opt-in foreground photo suggestions, album scope and local exclusions |
 | `AppModel.kt` | The route stack, library and settings |
 | `CreateModel.kt` | The memory being made. It is in a draft on disk from the first photo or word |
 
@@ -50,6 +52,10 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 - Video: capture uses the image-and-video picker (`Flow.openGallery`), `Flow.openVideos` adds clips on their own, the letter's Edit menu has Add videos, and search can filter to Videos. `MemoryRecord.assets` order supplies one photo/video sequence for the letter reel; a video plays inside the expanding picture when the words are hidden. Swiping up pauses it and restores the words. `Player.kt` also keeps the full clip viewer for direct viewing and removal. `Projector` wraps one `MediaPlayer`, starts paused, holds audio focus only while playing, stops when headphones are pulled or the app leaves the front, and releases the decoder with the picture. It comes and goes on the spring `cl`, over the note bar, so taking a clip out closes it: Undo is on the screen underneath.
 - `LetterPanel` offers existing photo order, voice controls and text export. `MemoryRepository.orderPhotos` validates the old and proposed asset IDs inside one transaction. `Tape` keeps session positions for up to 32 files.
 - `EncryptedBackup.preview` and restore share the archive reader. Preview exits before any preference, database or library write and clears extracted temporary files.
+- Private files are removed through `File.discard()` (`data/PrivateFiles.kt`). If the phone refuses, the file is emptied and the refusal is logged without a name.
+- An additional recording saves its target in the draft before the microphone opens. Attachment checks the live target and removes the draft in the same transaction. Additive restore remaps the target only if that memory is present in the backup.
+- Starting up reads the library, and puts any voice an interrupted recording left behind back into its draft, before a draft is opened again (`AppModel.whenRead`). A recording in progress is held in `LiveVoices`, so recovery never touches its file. A voice that cannot be put away stays where it is and is tried again.
+- `StoryMemoryFrame.kt` keeps Previous, play and Next in one place on every page. Pages turn by themselves until a finger stops them, and wait for the next photo to be readable. A photo that is missing or cannot be decoded is said on its page, and the story can still go on. The player pauses on entries containing video and offers the existing memory viewer for actual playback. Photo suggestion scans run only on the open, unlocked screen; deliberate choices are separate from the disposable analysis cache.
 
 ## Making a memory
 
@@ -68,7 +74,7 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 ## Storage
 
-- Room, version 12: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book. Version 11 adds nullable `sourceText` to memories and drafts so typed words survive letter restyling.
+- Room, version 13: `data/RositDatabase.kt`, with schemas in `app/schemas/`. Version 8 added `jobs` and `photo_tints`. Version 9 added `books`, `book_files` and `meaning`. Version 10 added `book_notes`, the later thoughts about a book. Version 11 added nullable `sourceText` to memories and drafts so typed words survive letter restyling. Version 13 adds a nullable target to recording drafts.
 - Photos, voice and video are private files (`data/PrivateMediaStore.kt`). A picked video is copied once in pieces, up to 100 MiB, and kept only if it holds a video track this phone can read. It is never transcoded or trimmed. Stills of clips (`posters/`) are made from the clip when missing and are never backed up or shared.
 - Video uses the existing asset tables, so there is no migration. One encrypted backup may now restore up to 8 GiB.
 - Older settings are in DataStore (`data/RositPreferences.kt`). Settings new in 2.x are in `v2/Prefs.kt`.

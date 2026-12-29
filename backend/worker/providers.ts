@@ -117,7 +117,7 @@ const content = /[\p{L}\p{N}]/u;
 /** The same bounds the app applies, plus checks for refusals and translation. */
 function letterText(title: unknown, body: unknown, words: string, voice: number) {
   if (typeof title !== "string" || typeof body !== "string") throw new BadReply();
-  const head = title.trim().replace(/^[*#" ]+|[*" .]+$/g, "").replace(/^title:\s*/i, "");
+  const head = title.trim().replace(/(?:^[*#" ]+)|(?:[*" .]+$)/g, "").replace(/^title:\s*/i, "");
   let text = body.trim();
   // The style has to show: a diary opens as one, and the other two never do unless it was said.
   const diary = /^dear diary\b/i.test(text);
