@@ -187,7 +187,7 @@ internal class Told(val words: String?, val took: Float)
         }
 
         if (own.ready && own.coming == null) Difference(f, here)
-        Say(if (own.able) "A language comes from GitHub, once. After that Rosit’s own needs no internet. It hears one language at a time, so for two mixed together the phone’s own or the online way may do better." else "Your voice is kept, also when no words come out of it.", Modifier.padding(top = 22.dp))
+        Say(if (own.able) "A language comes from GitHub, once. After that Rosit’s own needs no internet. It listens for one language at a time. A few English words in between are fine. For two languages mixed all the way through, the phone’s own or the online way may do better." else "Your voice is kept, also when no words come out of it.", Modifier.padding(top = 22.dp))
         if (own.coming == null) own.mine.forEach { t -> Entry("Remove ${t.title} from this phone", arrow = false) { own.remove(t); if (want == t) more = false } }
         if (own.able) Say("Rosit’s own is made with tinyasr, free and open.", Modifier.padding(top = 10.dp))
         Box(Modifier.height((40 + st.foot).dp))
