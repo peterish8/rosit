@@ -1,5 +1,27 @@
 # Decisions
 
+## 2026-12-30
+
+### Two ways of hearing, side by side
+**Decided:** tinyasr is added next to the phone's own speech recognition, and the owner changes between them in Settings, Hearing you. The phone's own stays the default. The languages are not in the app: each is a download of 32 to 39 MB, on a tap. One of the two is removed after a few versions.
+**Why:** the owner asked to have both, to see the difference, and to keep the app small. tinyasr also writes words while somebody talks on phones older than Android 12, and in Tamil, Hindi and other languages the phone may not have.
+**Changes if:** use on real phones shows which one to keep. The Architecture page says what to remove for either.
+
+### Words heard live are kept as they are
+**Decided:** when live hearing kept up, its words are used at once. The whole recording is read again only when hearing fell behind or gave nothing.
+**Why:** on three one-minute English clips spoken by a computer voice, reading again was not better (8.6, 1.6 and 3.1 percent of words wrong, against 7.0, 1.6 and 1.6 live), and it adds a wait.
+**Changes if:** real voices show that a second reading is clearly better.
+
+### The engine is committed as a built library
+**Decided:** `librosit_ears.so` is in the repository with its checksums, beside the source and the script that builds it.
+**Why:** the release workflow and other computers then need no Rust or NDK. It changes only when the pin moves.
+**Changes if:** the workflow gets a Rust step that gives the same file.
+
+### Hindi and Marathi keep English words in English letters
+**Decided:** the packs offer two ways of writing these languages. Rosit uses the one that leaves English words as they are.
+**Why:** people mix English into everyday talk.
+**Changes if:** the owner wants everything in Devanagari.
+
 ## 2026-12-29
 
 ### The story player has one row of controls

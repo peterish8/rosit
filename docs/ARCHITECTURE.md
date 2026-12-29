@@ -30,6 +30,7 @@ The app is one Compose screen that never swaps pages. `v2/App.kt` lays every pie
 | `Glass.kt` | The glass a round button opens into, and the sheet that asks one question (`Stage.askFirst`, or `Question` where a dialog would be called) |
 | `LetterPanel.kt` | The three-dot menu of a memory, its calendar and slider, and the P.S. |
 | `Rooms.kt` | Settings, update card, lock choices, screenshots, drafts, bin, backup, words |
+| `Hearing.kt`, `OwnHearing.kt`, `HearingPage.kt` | The two ways of turning a voice into words, their page in Settings, and the wait while a recording is read |
 | `Flow.kt` | What each button does, and where it goes next |
 | `Shelf.kt`, `BookPages.kt` | Books: their own list, their own making and their own search. The round button beside the bar |
 | `Stories.kt`, `StoryGroups.kt`, `StoryMemoryFrame.kt` | Collections, chapters, their ordered story view and player controls; photos are placed by `Stage` |
@@ -61,12 +62,25 @@ Read springs and `tick` inside drawing or layout, not in composition, or every f
 
 1. Photos are copied into private storage. The draft is saved.
 2. The voice is recorded to a WAV file whose header is refreshed every second, so a crash costs about a second (`Voice.kt`).
-3. Words come from the phone while talking, or from the finished recording (`Hearing.kt`, ML Kit, Android 12 and later). If live words are missing, a signed-in owner can ask once to send that recording to Deepgram Nova-3; Groq is the fallback. The recording is never sent automatically, and the phone's speech pack remains available as an alternative.
+3. Words come from the phone while talking, or from the finished recording. There are two ways to hear, chosen under Settings, Hearing you (see [Hearing](#hearing)). If live words are missing, a signed-in owner can ask once to send that recording to Deepgram Nova-3; Groq is the fallback. The recording is never sent automatically, and the phone's speech pack remains available as an alternative.
 4. `LetterJobs.kt` writes the letter outside any screen. After 8 seconds the screen lets go. WorkManager finishes it if Android ends the app.
 5. `LetterWriters.kt` tries the phone's own model, then the online writer if it was allowed (`CloudLetter.kt`), then always a plain letter.
 6. The owner reads it and taps Keep. Only then does the draft become a memory.
 
 `NightCall.kt` is an alarm on the phone that looks like a call. Nobody is on the other end.
+
+### Hearing
+
+`Hearing` (in `Hearing.kt`) is what the rest of Rosit talks to, and `Hearing.of(context)` gives the one in use.
+
+- **The phone's own:** `PhoneHearing`, ML Kit, Android 12 and later, in the phone's language. While talking, `VoiceCapture` uses Android's on-device recognizer.
+- **Rosit's own:** `OwnHearing.kt`, tinyasr behind the small Rust bridge in [native/ears](../native/ears). It runs on Android 8 and later, on phones that are not low-memory. The app carries only the engine. A language pack (32 to 39 MB) comes from GitHub when the owner asks for it, is checked twice by SHA-256, and stays in `noBackupFilesDir/ears`. `Need.fetch` continues a stopped download. Android never copies the packs into a backup.
+- Choosing is a tap and never touches a saved memory. When Rosit's own is in use and its pack is there, `VoiceCapture` gives it the same sound that goes into the WAV file. When a phone falls more than twenty seconds behind, live hearing stops, the recording is read from the start afterwards, and the next recording uses less work.
+- `Flow.reading` holds how far a recording has been read. `WritingDown` shows it as a voice being lit up, and it appears only when reading takes longer than half a second.
+- The engine runs on one thread of its own, on the fast cores, and closes its pack a minute after it was last used. A fault comes back as "no words", and the voice stays safe.
+- "Hear the difference" gives one recording to both and shows each one's words and time. That recording is deleted.
+
+To take one way out: for the phone's own, remove `PhoneHearing` with the `mlkit.speech` library, and the recognizer in `Voice.kt`. For Rosit's own, remove `OwnHearing.kt`, `HearingPage.kt` except `WritingDown`, `native/ears`, the two `jniLibs` folders, and `own` in `Voice.kt` and `Hearing.of`.
 
 ### Photo bucket suggestions
 

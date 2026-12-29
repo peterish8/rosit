@@ -92,14 +92,14 @@ private val NORTH = Packed("hi-mr-ur.tzf", 31_845_599, "5f537351717b1770462a9d5b
 private val EAST = Packed("gu-bn-pa-si-or-as.tzf", 38_290_793, "5199fb8981ed019731d7baa1b078043607814b9c10ee76f0ef741a4583d9c83d", 42_788_832, "51e11a0bd0b8f4d5ca1f5fd30211fb9f5f06e9de6a19a7a14af079e7c96bbab1")
 private val FRANK = Packed("fr-de.tzf", 32_274_593, "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226", 37_013_290, "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc")
 
-/** A language Rosit can hear by itself. Some come together in one pack. */
+/** A language Rosit can hear by itself. Some come together in one pack. "hi" and "mr" leave English words in English letters; "hi-Deva" and "mr-Deva" would not. */
 internal enum class Tongue(val code: String, val title: String, val own: String, val pack: Packed) {
-    English("en", "English", "English", LATIN), Tamil("ta", "Tamil", "தமிழ்", SOUTH), Hindi("hi-Deva", "Hindi", "हिन्दी", NORTH),
+    English("en", "English", "English", LATIN), Tamil("ta", "Tamil", "தமிழ்", SOUTH), Hindi("hi", "Hindi", "हिन्दी", NORTH),
     Telugu("te", "Telugu", "తెలుగు", SOUTH), Kannada("kn", "Kannada", "ಕನ್ನಡ", SOUTH), Malayalam("ml", "Malayalam", "മലയാളം", SOUTH),
-    Marathi("mr-Deva", "Marathi", "मराठी", NORTH), Urdu("ur", "Urdu", "اردو", NORTH), Bengali("bn", "Bengali", "বাংলা", EAST),
+    Marathi("mr", "Marathi", "मराठी", NORTH), Urdu("ur", "Urdu", "اردو", NORTH), Bengali("bn", "Bengali", "বাংলা", EAST),
     Gujarati("gu", "Gujarati", "ગુજરાતી", EAST), Punjabi("pa", "Punjabi", "ਪੰਜਾਬੀ", EAST), Spanish("es", "Spanish", "Español", LATIN),
     Portuguese("pt", "Portuguese", "Português", LATIN), Italian("it", "Italian", "Italiano", LATIN), French("fr", "French", "Français", FRANK), German("de", "German", "Deutsch", FRANK);
-    companion object { fun of(language: String) = entries.firstOrNull { it.code.substringBefore('-') == language } }
+    companion object { fun of(language: String) = entries.firstOrNull { it.code == language } }
 }
 
 /**
