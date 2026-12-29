@@ -1,5 +1,13 @@
 # Lessons
 
+## 2026-12-29: finishing 2.4.0
+
+- **A draft was asked about before the library was there.** *Cause:* startup resumed the draft right after `AppModel.open()`, which only starts the reading. A recording that was safe could be called missing. *Fix:* startup waits for `whenRead()`. *Rule:* a question about what is kept is asked only after what is kept has been read. The tests for it fail on the old order.
+- **A full phone was told that a photo could not be read.** *Cause:* a voice that could not be put away used the words for photos. No test read that line; a picture of the screen showed it. *Fix:* voices have their own words, and the question says it once. *Rule:* look at the picture of every failure, not only at the test result.
+- **Next was off the screen in a long story.** *Cause:* the controls came after the letter. *Fix:* they stay at the bottom and the words fade out above them. *Rule:* check a page with its longest letter, without a photo, and on a tall phone.
+- **Two buttons said Try again.** A test pressed the wrong one only when the computer was busy. *Rule:* when a test fails once in a few runs, find out which node it pressed before calling it slow.
+
+
 ## 2026-12-28 — Recovery and suggestion identity
 
 - A restored recording draft must never resolve a missing backup target to an unrelated local memory with the same ID. Check that the target belongs to the backup before remapping it.

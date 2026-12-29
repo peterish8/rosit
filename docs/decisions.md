@@ -1,5 +1,18 @@
 # Decisions
 
+## 2026-12-29
+
+### The story player has one row of controls
+**Decided:** Previous, play and Next stay at the bottom of every page, in the same place. Pressing the photo opens it. Read all and Open memory are beside the words. Exit story is gone, because Back does the same.
+**Why:** the owner asked for the app to feel smoother and easier. In a long letter the controls were below the words, and every kind of page had them somewhere else.
+**Changes if:** a phone check shows the row is in the way of the letter.
+
+### Scan findings are fixed where they are true
+**Decided:** a code scan (GitRoll) was read finding by finding. Ignored file results, repeated words, versions outside the catalog and nested conditions were changed. Findings that are false, or whose change would alter behaviour, stay. No rule was switched off to lower the count. Large functions are split in a separate pull request after 2.4.0.
+**Why:** a release that moves people's memories to a new database version should not also carry a rewrite of large screens.
+**Changes if:** the scan is made part of the checks.
+
+
 ## 2026-12-28
 
 ### Collections and stories follow the existing stage
