@@ -227,7 +227,7 @@ class ChatScreenTest : Screens() {
         rule.onNodeWithContentDescription("Share a memory").performClick(); wait { st.s == "search" && st.found.isNotEmpty() }; run(.5)
         val m = st.found.first { it.title == "The sea looked tired" }; tap("${m.title}, ${whenText(m.at)}"); wait { st.ask != null }; run(.5); shot("large-ask")
         tap("Cancel"); run(.3); back(); wait { st.s == "shared" }; run(1.0)
-        rule.onNodeWithContentDescription("Cover photo").performClick(); wait { st.s == "letter" && st.open?.voice != null }; run(1.0); shot("large-letter")
+        wait { rule.onAllNodesWithContentDescription("Cover photo").fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription("Cover photo").performClick(); wait { st.s == "letter" && st.open?.voice != null }; run(1.0); shot("large-letter")
     }
 
     @Test fun aPictureTakenOffACardIsNotShownAgain() {

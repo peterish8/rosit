@@ -105,7 +105,12 @@ abstract class Screens {
         run(3.0)
     }
     protected fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!what()) { check(System.currentTimeMillis() < end) { "Took too long: also ${st.also} open ${st.open?.buckets?.map { it.name }} ${st.a.library.problem} ${st.a.library.loaded} ${st.a.route} ${st.a.note?.text} asks ${st.ask?.title} ${st.ask?.yes}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); run(.05); Thread.sleep(5) } }
-    protected fun run(seconds: Double) { repeat((seconds * 60).toInt().coerceAtLeast(1)) { rule.runOnUiThread { st.step(1 / 60f) }; rule.mainClock.advanceTimeByFrame() }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+    protected fun run(seconds: Double) { repeat((seconds * 60).toInt().coerceAtLeast(1)) { rule.runOnUiThread { st.step(1 / 60f); told() }; rule.mainClock.advanceTimeByFrame() }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+    /**
+     * Compose hears of a change made outside it through one message at a time. Robolectric can drop that message between two tests,
+     * and none is ever sent again in that process: pages then stop turning in every later test. So each frame asks for it.
+     */
+    private fun told() = androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
     protected fun go(route: String) { rule.runOnUiThread { if (route == "home") st.a.reset() else st.a.go(route) } }
     /** What [act] does on the screen comes before any answer from the database, however busy the computer is. */
     protected fun whileStorageWaits(act: () -> Unit) {
@@ -121,7 +126,10 @@ abstract class Screens {
         tap(label)
     }
     protected fun tap(label: String, seconds: Double = .1) {
-        val found = rule.onAllNodes((hasContentDescription(label) or hasText(label)) and hasClickAction()); found[0].performSemanticsAction(SemanticsActions.OnClick); run(seconds)
+        val found = rule.onAllNodes((hasContentDescription(label) or hasText(label)) and hasClickAction())
+        // On a busy computer the page can come a little after its frames.
+        if (found.fetchSemanticsNodes().isEmpty()) wait { found.fetchSemanticsNodes().isNotEmpty() }
+        found[0].performSemanticsAction(SemanticsActions.OnClick); run(seconds)
     }
     /** What the phone's own speech service would have handed over. */
     protected fun say(words: String) = rule.runOnUiThread {
@@ -386,10 +394,10 @@ class MakingScreensTest : Screens() {
         val targetId = ids.getValue("sea")
         val before = st.lib.memories.size
         val originalRecordings = checkNotNull(st.mem(targetId)?.record).assets.count { it.mimeType.startsWith("audio/") }
-        val draft = recoveredVoice("A thought on its own", targetId, "A separate thought")
+        val draft = recoveredVoice("Said on the way", targetId, "A separate thought")
         runBlocking { RositData.repository(app).saveDraft(draft) }
         st.a.reload(); wait { st.a.library.drafts.any { it.draft.id == draft.id } }
-        go("drafts"); run(1.2); tap("A thought on its own", 1.0)
+        go("drafts"); run(1.2); tap("Said on the way", 1.0)
         wait { st.ask?.title == "Add this recording?" }
         tapReady("Keep separately")
         wait { st.a.route == "read" && st.c.state.draft.recordingTargetId == null }
@@ -794,7 +802,7 @@ class MakingScreensTest : Screens() {
         tapReady("Original"); assertEquals(original, st.c.state.draft.story)
         tapReady("Diary"); wait { !st.tale.busy && st.c.state.draft.story != original }
         val rewritten = st.c.state.draft.story
-        tapReady("Keep it"); wait { st.a.library.memories.any { it.letter == rewritten } }
+        tapReady("Keep it"); wait { st.a.route == "home" && st.a.library.memories.any { it.letter == rewritten } }
         val memory = st.a.library.memories.first { it.letter == rewritten }
         assertEquals(original, memory.record.sourceText)
         go("memory/${memory.id}"); wait { st.s == "letter" }

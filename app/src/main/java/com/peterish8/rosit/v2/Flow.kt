@@ -343,7 +343,9 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
         }
     }
     /** A diary, a text or just the facts: asked each time, because each memory is different. */
-    private fun ask(then: () -> Unit) { if (a.route != "write") a.swap("write"); waiting?.cancel(); late = false; tags = -1.0; answer = then
+    private fun ask(then: () -> Unit) { val elsewhere = a.route != "write"; if (elsewhere) a.swap("write"); waiting?.cancel(); late = false; tags = -1.0; answer = then
+        // From another page no words are falling, and turning the page drops what was left for later. So the question is there when the page is.
+        if (elsewhere) { asking = true; return }
         // The spoken words finish falling first, so nothing crosses the question.
         m.later(max(0.0, if (fell < 0) 0.0 else fell + 1.7 - m.trip)) { if (answer === then) asking = true }
     }

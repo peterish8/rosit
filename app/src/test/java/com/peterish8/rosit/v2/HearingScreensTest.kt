@@ -35,7 +35,7 @@ class HearingScreensTest : Screens() {
     @After fun away() { Hearing.phone = before; unsettle(app) }
     private fun there(text: String) = rule.onAllNodes(hasText(text, substring = true) or hasContentDescription(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     private fun use(vararg t: Tongue) { settle(app, *t); OwnHearing.one = OwnHearing(app, engine) }
-    private fun talkAbout(photo: String = "auto") { tap("New memory"); rule.runOnUiThread { st.roll = listOf(Shot(photo, Uri.fromFile(photos[photo]!!))) }; run(1.0); tap("Photo 1", .5); tapReady("Done"); run(2.0) }
+    private fun talkAbout(photo: String = "auto") { tapReady("New memory"); rule.runOnUiThread { st.roll = listOf(Shot(photo, Uri.fromFile(photos[photo]!!))) }; run(1.0); tapReady("Photo 1"); run(.5); tapReady("Done"); run(2.0) }
 
     /** Getting it, seeing how far it is, and having it in use, with the phone's own still one tap away. */
     @Test fun gettingALanguage() {
@@ -84,7 +84,14 @@ class HearingScreensTest : Screens() {
     @Test fun whenNoWordsCome() {
         use(Tongue.English); open(); talkAbout(); engine.faults = true; tap("Talk", 1.0); wait { st.c.seconds > 1.5f }; tap("Done talking", .5); wait { st.a.route == "read" }; run(3.0); shot("none-0")
         assertTrue(there("no words came out of it")); assertTrue(st.c.state.voice != null)
-        engine.faults = false; engine.slow = 250; tap("Listen again", .4); wait { there("Writing down your words") }; run(1.0); shot("none-1"); wait { there("How should I write it?") }; assertTrue(st.c.state.said.startsWith("okay so"))
+        engine.faults = false; engine.slow = 800; tap("Listen again", .4); wait { there("Writing down your words") }; run(1.0); shot("none-1"); wait { there("How should I write it?") }; assertTrue(st.c.state.said.startsWith("okay so"))
+    }
+    /** The page can turn before the next step of the motion, and turning drops what the motion still had to do. The question comes all the same. */
+    @Test fun theQuestionOutlivesThePageTurn() {
+        use(Tongue.English); open(); talkAbout(); engine.faults = true; tap("Talk", 1.0); wait { st.c.seconds > 1.5f }; tap("Done talking", .5); wait { st.a.route == "read" }; run(3.0)
+        engine.faults = false; tap("Listen again", .01); val end = System.currentTimeMillis() + 20_000
+        while (st.s != "write") { check(System.currentTimeMillis() < end) { "It never turned: ${st.a.route}" }; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeByFrame(); Thread.sleep(5) }
+        wait { there("How should I write it?") }
     }
     @Test fun aPhoneWithoutItsOwnIsOfferedRosits() {
         Hearing.phone = object : Hearing { override suspend fun state() = Hearing.State.Missing; override fun download() = kotlinx.coroutines.flow.emptyFlow<Float>(); override suspend fun words(voice: java.io.File): String? = null }
