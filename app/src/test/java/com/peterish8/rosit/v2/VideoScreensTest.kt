@@ -39,6 +39,25 @@ class VideoScreensTest : Screens() {
         assertNull(st.showing); assertEquals("letter", st.s)
     }
 
+    @Test fun aVideoCoversTheSeaOnlyAfterItsFade() {
+        open(hour = 19f)
+        val id = keep("Evening", true)
+        wait { st.mem(id)?.videos?.size == 1 }
+        go("all"); run(2.0)
+        assertTrue(!st.covered)
+        rule.runOnUiThread { st.showing = Showing(id) }
+        run(.1)
+        assertTrue(st.m["cl"] > 0f && st.m["cl"] < 1f && !st.covered)
+        run(2.0)
+        assertTrue(st.covered)
+        shot("clip-controls")
+        tapReady("Close video"); run(.1)
+        assertTrue(st.m["cl"] < 1f && !st.covered)
+        run(1.0)
+        assertNull(st.showing)
+        assertTrue(!st.covered)
+    }
+
     @Test fun theViewerRisesInAndCanTurnRoundHalfway() {
         open()
         val id = keep("Coming and going", true)
