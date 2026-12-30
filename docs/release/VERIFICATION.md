@@ -3,6 +3,18 @@
 This record distinguishes source review, automated checks, emulator runs, physical-device checks, performance measurements, and release delivery. Update it against the exact revision being assessed. Do not infer a passing check from source presence or from another revision.
 
 
+## 2.5.0 production release
+
+- [PR #43](https://github.com/peterish8/rosit/pull/43) merged as `ce065ef4bf225f4c550a99a73f446c9be51242a5` after its checks passed. No server was deployed, and the library stays at Room 13.
+- On the merge, the release job passed. The debug job failed twice, on `largeAndStill` and then on `aFailedDownloadLeavesThePhonesOwnInUse`. The second failed again in the first publishing attempt, which published nothing. That test looked for a download that had already stopped. The cause of the first is thought to be a tap on a photo that was not on the page yet; it was not seen again here. [PR #44](https://github.com/peterish8/rosit/pull/44) corrects both tests. The app is not changed by it.
+- The [publishing run](https://github.com/peterish8/rosit/actions/runs/52686687556) passed on its second attempt with the same source. It built, tested and signed its own files and tagged [v2.5.0](https://github.com/peterish8/rosit/releases/tag/v2.5.0) at the merge. The signed files were not tried before they were public, because they can not be fetched from Actions here.
+- Before publishing, 2.5.0 was installed over 2.4.0 on an Android 14 emulator. Both were built from their release source and signed with the same throwaway key. It was the same installation. Two made-up memories and a draft, put straight into the library, were the same after 2.5.0 had started, and nothing crashed. The emulator was too slow to use the app: both versions were reported as not responding, and no page was seen. No lock, bucket, photo or recording was in it.
+- The three public APKs were downloaded again. Each matches its checksum and GitHub's digest, has the production signer, package `com.peterish8.rosit`, version 2.5.0 (36), only its own ABIs and the hearing library for each, and is not debuggable:
+  - `rosit.apk`: `b47db4e62a9f5f792216543ae7aede49f3877b253c212488185aa170c81448a0`
+  - `rosit-arm64-v8a.apk`: `a54c5de44b8c0e377f19d2b4c5c446b6096f66e8fff177f5705d94dbf97eb200`
+  - `rosit-armeabi-v7a.apk`: `2f368932756e57cedf27305c74f9f2d7325e31be41be219567ccdd7351381a2b`
+- The hearing was checked with computer voices, on a computer and with both phone libraries in emulation. Not verified: a physical phone, real voices, Tamil speech, TalkBack, the speed and battery use of hearing on a phone, the phone's own way on the same recordings, and the update through Settings.
+
 ## 2.4.0 production release
 
 - [PR #40](https://github.com/peterish8/rosit/pull/40) merged as `5bb7ce2ed95805bae57350adac057c0c829ef403`. The PR's checks and [main's Android checks](https://github.com/peterish8/rosit/actions/runs/52452432771) passed. Locally, 210 debug tests and 210 release tests passed and one optional model test was skipped in each, with release lint, 78 backend tests and the backend type check. No server was deployed.
