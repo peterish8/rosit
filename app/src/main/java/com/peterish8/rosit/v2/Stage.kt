@@ -704,7 +704,9 @@ internal fun hourOf(prefs: V2Prefs): Float? = HOURS.getOrNull(prefs.light) ?: if
         voice += (speaking - voice) * .08f
         val b = if (s == "ring") max(0f, wave(m.t, 7.2)) * (if (m.t % 2.6 < .87) 1 else 0) else 0f
         beat += (b - beat) * .16f
-        covered = m["scrim"] > .995f || s == "letter" && (m["shy"] - m["sc"] * 528 < 4 || (open?.face?.isNotEmpty() == true && m["po_m:$last"] > .995f && m["pw_m:$last"] > 389f && m["shw"] > 389f)) && m["sho"] > .995f
+        // The video sheet fades out after showing is cleared. Keep the waves
+        // through every translucent frame, including a reversal mid-transition.
+        covered = m["cl"] >= 1f || m["scrim"] > .995f || s == "letter" && (m["shy"] - m["sc"] * 528 < 4 || (open?.face?.isNotEmpty() == true && m["po_m:$last"] > .995f && m["pw_m:$last"] > 389f && m["shw"] > 389f)) && m["sho"] > .995f
         if (leaving.isNotEmpty()) leaving.removeAll { k -> if (k.u.goal > 0) true else if (k.u.x < .01f) { k.shown = false; true } else false }
         // What has faded out is let go, with its picture.
         if (sprites.any { it.o.goal == 0f && it.o.x < .004f }) sprites.filter { it.o.goal == 0f && it.o.x < .004f }.forEach { p -> sprites.remove(p); SPRITE.forEach { m.forget(it + p.key) } }

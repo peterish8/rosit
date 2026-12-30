@@ -14,6 +14,8 @@ import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -156,6 +159,14 @@ internal enum class Reeling { Opening, Paused, Playing, Ended, Failed }
     fun close() { release(); surface?.release(); surface = null; file = null }
 }
 
+// Keep the video texture sharp. The translucent rim and tint need no frame readback.
+@Composable private fun Modifier.playerGlass(): Modifier {
+    val shape = RoundedCornerShape(26.dp)
+    val tint = remember { Brush.verticalGradient(listOf(Color(0xAA45435B), Color(0xC7171930))) }
+    val edge = remember { Brush.verticalGradient(listOf(Color.White.copy(alpha = .32f), Color.White.copy(alpha = .09f))) }
+    return background(tint, shape).border(1.dp, edge, shape)
+}
+
 /** The clips of the memory being made, or of a kept one. */
 internal fun Flow.clips(source: String?): List<Clip> =
     if (source == null) c.state.videos.map { Clip(it.stagingId, c.file(it), null, 0) }
@@ -203,9 +214,6 @@ internal fun Flow.clips(source: String?): List<Clip> =
                 startRequested = false
                 projector.play()
             }
-        }
-        LaunchedEffect(projector.state) {
-            while (projector.state == Reeling.Playing) { projector.follow(); delay(100) }
         }
         LaunchedEffect(projector.state, clip.id) {
             if (st.view && projector.state == Reeling.Ended && !st.still && !st.reelPaused && st.s == "letter") {
@@ -278,13 +286,13 @@ internal fun Flow.clips(source: String?): List<Clip> =
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Color(7, 10, 30, 190), RoundedCornerShape(26.dp))
+                    .playerGlass()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (projector.state == Reeling.Failed) {
-                    T("This video did not play. It is still kept.", 14f, 20f, color = SOFT, lines = 2, most = 1.2f)
+                    T("Couldn’t play this video.", 14f, 20f, color = SOFT, lines = 2, most = 1.2f)
                     Tap("Try video again", { projector.retry(); startRequested = true }, Modifier.heightIn(min = 48.dp)) {
                         T("Try again", 15f, 20f, lines = 1, most = 1.2f)
                     }
@@ -296,7 +304,6 @@ internal fun Flow.clips(source: String?): List<Clip> =
                     }, Modifier.size(48.dp)) {
                         Glyph(if (projector.state == Reeling.Playing) Icon.Pause else Icon.Play, 22f)
                     }
-                    T(clipTime(projector.at), 14f, 20f, color = SOFT, tabular = true, lines = 1, most = 1.2f)
                 }
             }
         }
@@ -331,7 +338,6 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
     LaunchedEffect(clip.id) { projector.show(clip.file, clip.millis) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { projector.pause() }
     LaunchedEffect(live) { if (!live) projector.pause() }
-    LaunchedEffect(projector.state) { while (projector.state == Reeling.Playing) { projector.follow(); delay(100) } }
 
     fun go(to: Int) { st.showing = showing.copy(at = to.coerceIn(clips.indices)) }
     val failed = projector.state == Reeling.Failed; val title = if (clips.size > 1) "Video ${at + 1} of ${clips.size}" else "Video"
@@ -362,12 +368,12 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
                     update = { it.keepScreenOn = projector.state == Reeling.Playing })
             }
             if (failed) Box(Modifier.at(24f, top).box(342f, room), Alignment.Center) {
-                T("This video did not play. It is still kept. You can try again.", 20f, 29f, Modifier.width(290.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = SOFT, align = TextAlign.Center)
+                T("Couldn’t play this video. Tap play to retry.", 20f, 29f, Modifier.width(290.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = SOFT, align = TextAlign.Center)
             }
             Tap("Close video", { st.showing = null }, Modifier.at(16f, 50f).box(48f, 48f), fill = Color.White.copy(alpha = .15f)) { Glyph(Icon.Close) }
-            T(title, 18f, 26f, Modifier.at(72f, 61f).width(246.dp), lines = 1, most = 1.15f, tabular = true, align = TextAlign.Center)
+            if (clips.size > 1) T(title, 18f, 26f, Modifier.at(72f, 61f).width(246.dp), lines = 1, most = 1.15f, tabular = true, align = TextAlign.Center)
 
-            Column(Modifier.at(24f, low).box(342f, 160f), Arrangement.spacedBy(8.dp, Alignment.Bottom), Alignment.CenterHorizontally) {
+            Column(Modifier.at(24f, low).box(342f, 160f).playerGlass().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp, Alignment.Bottom), Alignment.CenterHorizontally) {
                 if (!failed) Track(projector)
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
                     val several = clips.size > 1
@@ -377,7 +383,7 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
                     if (several) Tap("Next video", { go(at + 1) }, Modifier.size(48.dp), enabled = at < clips.lastIndex) { Glyph(Icon.Next, color = if (at < clips.lastIndex) Color.White else DIM.copy(alpha = .3f)) }
                 }
             }
-            Column(Modifier.at(24f, st.h - 104f).width(342.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
+            Box(Modifier.at(24f, st.h - 88f).width(342.dp), contentAlignment = Alignment.Center) {
                 // The viewer steps aside, because the way to undo this is on the screen under it.
                 Tap(null, {
                     projector.pause()
@@ -388,7 +394,6 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
                     } else st.mem(showing.source)?.let { f.a.removeVideo(it, clip); st.frame = 0 }
                     st.showing = null
                 }, Modifier.size(width = 180.dp, height = 48.dp), RoundedCornerShape(24.dp)) { T("Remove video", 16f, 22f, color = Color(0xFFFF7A72), lines = 1, most = 1.2f) }
-                T("Videos stay on this phone.", 14f, 20f, color = NIGHT_META, lines = 1, most = 1.2f)
             }
         }
     } }
@@ -396,9 +401,13 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
 
 /** Where the clip is and how long it runs. Drag or tap to move; a screen reader can set it too. */
 @Composable private fun Track(p: Projector) {
+    // Only the visible scrubber needs a clock. Pause still reads the exact position.
+    LaunchedEffect(p, p.state) {
+        while (p.state == Reeling.Playing) { p.follow(); delay(100) }
+    }
     var held by remember { mutableFloatStateOf(-1f) }
     val u = if (held >= 0) held else if (p.length > 0) p.at / p.length.toFloat() else 0f
-    Box(Modifier.box(342f, 48f)
+    Box(Modifier.fillMaxWidth().height(48.dp)
         .semantics {
             contentDescription = "Position"; stateDescription = "${clipTime(p.at)} of ${clipTime(p.length)}"
             progressBarRangeInfo = ProgressBarRangeInfo(u.coerceIn(0f, 1f), 0f..1f)
@@ -417,7 +426,7 @@ fun Flow.watch(source: String?, at: Int = 0) { st.menu = false; st.showing = Sho
             drawRoundRect(Color.White, Offset(0f, y), Size(done, high), round)
             drawCircle(Color.White, 8.dp.toPx(), Offset(done, size.height / 2))
         })
-    Box(Modifier.width(342.dp)) {
+    Box(Modifier.fillMaxWidth()) {
         T(clipTime(if (held >= 0) (held * p.length).toLong() else p.at), 15f, 20f, Modifier.align(Alignment.CenterStart), color = SOFT, tabular = true, most = 1.2f)
         T(if (p.state == Reeling.Opening) "Opening…" else clipTime(p.length), 15f, 20f, Modifier.align(Alignment.CenterEnd), color = SOFT, tabular = true, most = 1.2f)
     }

@@ -308,7 +308,9 @@ internal val BARS = FloatArray(28) { i -> (10 + abs(sin(i * 1.7f) * 17 + sin(i *
     if (!st.m.seen { (st.m["po"] > .01f || st.m.spring("po").goal > 0f) && st.m["tl"] < .985f }) return
     val on = st.m.seen { st.m.spring("po").goal > 0f } && !st.tale.open
     val swell = remember { FloatArray(28) { 1f } }
-    Row(Modifier.graphicsLayer { st.m.tick; val away = st.m["tl"]; translationX = (24 - 370 * away) * density; translationY = (st.m["pl"] + 170 * st.m["vw"]) * density; alpha = (st.m["po"] * (1 - away * .8f)).coerceIn(0f, 1f) }.size(342.dp, 60.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.graphicsLayer { st.m.tick; val away = st.m["tl"]; translationX = (24 - 370 * away) * density; translationY = (st.m["pl"] + 170 * st.m["vw"]) * density; alpha = (st.m["po"] * (1 - away * .8f)).coerceIn(0f, 1f) }.size(342.dp, 60.dp)
+        .frost(st, { 24f - 370f * st.m["tl"] }, { st.m["pl"] + 170f * st.m["vw"] }, { 30f }, GLASS),
+        verticalAlignment = Alignment.CenterVertically) {
         Tap(if (tape.playing) "Pause" else "Play your voice", { tape.toggle() }, Modifier.size(60.dp), fill = Color.White, enabled = on && !st.view) { Glyph(if (tape.playing) Icon.Pause else Icon.Play, 28f, WHITE_INK) }
         // The waves are the whole recording from left to right: touch or drag them to be at that moment.
         val live = on && !st.view

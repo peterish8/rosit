@@ -310,7 +310,7 @@ private fun hue(hour: Int) = Color(when (hour) { in 5..10 -> 0xFFFFC9B0; in 11..
         Box(Modifier.fillMaxSize().pointerInput(st.day) { detectHorizontalDragGestures(onDragEnd = { st.slideEnd(true) }, onDragCancel = { st.slideEnd(false) }) { change, by -> change.consume(); st.slide(by / density) } }) {
         Tap("Open ${m.title}", { a.go("memory/${m.id}") }, Modifier.fillMaxSize().semantics { if (all.size > 1) customActions = listOf(CustomAccessibilityAction("Next memory of this day") { st.nextOfDay(1); true }, CustomAccessibilityAction("Memory before") { st.nextOfDay(-1); true }) }, RoundedCornerShape(32.dp), align = Alignment.TopStart) { Box(Modifier.fillMaxSize().graphicsLayer { st.m.tick; val x = st.m["dx"]; translationX = x * density; alpha = (1 - abs(x) / 130f).coerceIn(0f, 1f) }) {
             T(m.at.format(day("EEEE d")), 15f, 22f, Modifier.at(176f, 18f), color = Color(0xFFB6C3EC), lines = 1, most = 1.1f)
-            T(m.letter.removePrefix("Dear Diary, ").replaceFirstChar(Char::uppercase), 16f, 23f, Modifier.at(176f, 78f).width(166.dp), color = Color(0xFFD6DFF8), lines = if (all.size > 1) 3 else 5, most = 1.15f)
+            if (m.letter != m.title) T(m.letter.removePrefix("Dear Diary, ").replaceFirstChar(Char::uppercase), 16f, 23f, Modifier.at(176f, 78f).width(166.dp), color = Color(0xFFD6DFF8), lines = 2, most = 1.15f)
         } }
         val here = st.nth % max(1, all.size)
         if (all.size > 1) Tap("${here + 1} of ${all.size}. The next memory of this day", { st.nextOfDay(1) }, Modifier.at(166f, 160f).height(48.dp), RoundedCornerShape(24.dp)) { Row(Modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {

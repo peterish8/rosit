@@ -156,7 +156,7 @@ class LookingScreensTest : Screens() {
         tapReady("More"); tapReady("Edit"); tapReady("Photo order"); run(.5); shot("order-photos")
         tap("Use as cover")
         wait { st.mem(id)?.photos == listOf(before[2], before[0], before[1]) }
-        tap("Undo"); wait { st.mem(id)?.photos == before }
+        tapReady("Undo"); wait { st.mem(id)?.photos == before }
         assertTrue(before.all { it.exists() })
     }
 

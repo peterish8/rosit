@@ -87,19 +87,25 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
         Box(Modifier.fillMaxSize().verticalScroll(st.scroll("pick"))) {
             Box(Modifier.width(390.dp).height((18f + 146 * ((st.roll.size + 2 + 2 + (if (ask) 1 else 0)) / 3) + if (f.c.state.videos.isEmpty()) 130 else 190).dp)) {
                 Tap("Take an instant", { f.camera() }, Modifier.at(24f, 18f).box(110f, 138f), RoundedCornerShape(22.dp), glass) { Glyph(Icon.Camera, 32f) }
-                Tap(null, { f.openGallery() }, Modifier.at(140f, 18f).box(110f, 138f), RoundedCornerShape(22.dp), glass) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Glyph(Icon.Photo, 32f); T("From your\nphone", 15f, 19f, align = TextAlign.Center, most = 1.15f) } }
+                Tap("From your phone", { f.openGallery() }, Modifier.at(140f, 18f).box(110f, 138f), RoundedCornerShape(22.dp), glass) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Glyph(Icon.Photo, 32f); T("Gallery", 15f, 19f, align = TextAlign.Center, most = 1.15f) } }
                 st.roll.forEachIndexed { i, shot ->
                     val (x, y) = st.gridAt(i + 2); val n = st.chosen.indexOf(shot.key)
                     Tap("Photo ${i + 1}" + if (n >= 0) ", picked" else "", { f.choose(shot.key) }, Modifier.at(x, y - 128).box(110f, 138f), RoundedCornerShape(22.dp), give = false) {
                         if (n >= 0) Box(Modifier.align(Alignment.TopEnd).offset((-10).dp, 10.dp).size(28.dp).background(Color.White, CircleShape), Alignment.Center) { T("${n + 1}", 15f, 20f, color = WHITE_INK, tabular = true, most = 1.1f) }
                     }
                 }
-                if (ask) { val (x, y) = st.gridAt(st.roll.size + 2); Tap(null, { f.askPhotos() }, Modifier.at(x, y - 128).box(110f, 138f), RoundedCornerShape(22.dp), Color.White.copy(alpha = .1f)) { T("Show my recent photos here", 15f, 19f, Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, most = 1.15f) } }
+                if (ask) {
+                    val (x, y) = st.gridAt(st.roll.size + 2)
+                    Tap("Show my recent photos here", { f.askPhotos() }, Modifier.at(x, y - 128).box(110f, 138f),
+                        RoundedCornerShape(22.dp), Color(7, 10, 30, 148)) {
+                        T("Show recent photos", 15f, 19f, Modifier.padding(horizontal = 12.dp), align = TextAlign.Center, most = 1.15f)
+                    }
+                }
             }
         }
     }
     Kid(st, "p-title", 0, Modifier.at(24f, 52f), on = on) {
-        T(if (f.c.state.draft.journal == null) "Pick the moment" else "A thought",
+        T(if (f.c.state.draft.journal == null) "Choose a moment" else "A thought",
             35f, 44f, track = -.025f, lines = 1, most = 1f)
     }
     val dated = held(st.s == "pick", f.c.state.takeIf { it.dated }?.draft?.eventDate)
@@ -129,7 +135,7 @@ private fun shown(vararg names: String): (Stage) -> Boolean { val set = names.to
         if (!LocalInspectionMode.current) Lens(cam, f)
         if (cam.error.isNotEmpty()) T(cam.error, 18f, 26f, Modifier.padding(28.dp).semantics { liveRegion = LiveRegionMode.Polite }, align = TextAlign.Center)
     }
-    Kid(st, "c-title", 0, Modifier.at(24f, 50f), on = on) { T("Instant", 24f, 48f, track = -.02f, most = 1.1f) }
+    Kid(st, "c-title", 0, Modifier.at(24f, 50f), on = on) { T("Camera", 24f, 48f, track = -.02f, most = 1.1f) }
     Kid(st, "c-close", 0, on = on) { Round(Icon.Close, if (f.quick) "Save and close" else "Close", 326f) { if (f.quick) f.close() else f.back() } }
     Kid(st, "c-flip", 1, on = on) { Round(Icon.Flip, "Switch camera", 294f, 670f + st.dy) { cam.front = !cam.front } }
     val taken = max(st.chosen.size, f.c.state.photos.size)
@@ -144,12 +150,14 @@ class Lens {
 }
 @Composable private fun Lens(cam: Lens, f: Flow) {
     val context = LocalContext.current; val owner = LocalLifecycleOwner.current; val executor = remember { ContextCompat.getMainExecutor(context) }
-    val view = remember { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
-    DisposableEffect(cam.front, owner) {
-        var alive = true; val future = ProcessCameraProvider.getInstance(context); val preview = Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider }
+    val view = remember(context) { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
+    // Rebind the same preview on a lens flip. A texture keeps the rounded corners during motion.
+    val preview = remember(view) { Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider } }
+    DisposableEffect(cam.front, owner, preview) {
+        var alive = true; val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             if (alive) runCatching { future.get().bindToLifecycle(owner, if (cam.front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, cam.capture); cam.ready = true; cam.error = "" }
-                .onFailure { cam.error = "This camera is not available. Try the other one." }
+                .onFailure { cam.error = "Camera unavailable. Try switching cameras." }
         }, executor)
         cam.fire = fun() {
             if (!cam.ready || cam.busy) return
@@ -240,7 +248,7 @@ private class Word(val text: String, val made: TextLayoutResult) { var x = Float
     Kid(st, "t-type", 3, on = on) { Round(Icon.Pen, "Write it instead", 16f) { f.type() } }
     Kid(st, "t-stop", 1, Modifier.at(28f, if (c.state.call) 500f + .6f * st.dy else 560f).width(334.dp), on = { on(it) && !it.c.state.recording && !it.c.state.finishing && it.c.state.problem != null }) { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) { T(c.state.problem.orEmpty(), 17f, 25f, align = TextAlign.Center); Pill("Try again") { f.record() } } }
     Kid(st, "w-slow", 2, Modifier.at(28f, 330f).width(334.dp), on = { it.s == "write" && it.c.state.slow }) { Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
-        T("This one is taking longer. It carries on by itself, and the letter will wait in Drafts.", 22f, 31f, track = -.015f, align = TextAlign.Center); Pill("Leave it to finish") { f.close() } } }
+        T("Still writing. Your letter will be in Drafts.", 22f, 31f, track = -.015f, align = TextAlign.Center); Pill("Finish in background") { f.close() } } }
     val reading = held(f.reading != null, f.reading)
     Kid(st, "w-read", 1, Modifier.at(28f, top + 5 * line + 14f).width(334.dp), on = { it.s == "write" && f.reading != null && f.lasting }) { if (reading != null) WritingDown(st, reading, Modifier.fillMaxWidth()) }
     // The pack is opened while the question is on the screen, so the first words do not wait for it.
