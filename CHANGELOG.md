@@ -4,7 +4,7 @@ Notable changes to Rosit are recorded here. The app reads release notes from Git
 
 ## Not released yet
 
-- After "Listen again", the page asking how to write it could stay empty. The question now always comes. The recording was safe either way.
+- After "Listen again", or after a recording was written online, the page asking how to write it could stay empty. The question now always comes. The recording was safe either way.
 
 ## 2.5.0 (36)
 
