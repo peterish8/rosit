@@ -3,6 +3,7 @@ package com.peterish8.rosit.features.meaning
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import com.peterish8.rosit.data.Need
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -10,9 +11,6 @@ import java.nio.LongBuffer
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
-
-/** A file to fetch, pinned to one exact version and checked against its fingerprint before it is used. */
-class Need(val name: String, val url: String, val bytes: Long, val sha256: String)
 
 private const val HUB = "https://huggingface.co"
 private const val MINI = "$HUB/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41"

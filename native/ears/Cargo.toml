@@ -1,0 +1,23 @@
+[package]
+name = "rosit_ears"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Apache-2.0 since 29 December 2026 (earlier commits are GPL-3.0). Never move this pin to an older commit.
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }
+jni-sys = "=0.3.0"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+# A fault in the engine must come back as "no words", not close the app: see `guard` in src/lib.rs.
+panic = "unwind"

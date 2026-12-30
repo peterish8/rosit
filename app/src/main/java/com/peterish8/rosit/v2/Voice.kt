@@ -57,8 +57,9 @@ internal object LiveVoices {
 }
 
 /**
- * Rosit records the voice itself and, from Android 13, hands a copy of the same sound to the phone's
- * own speech recogniser. The recording is therefore kept even when no words come out.
+ * Rosit records the voice itself and hands a copy of the same sound to whoever writes the words: its own
+ * ears when the owner chose them, else the phone's speech recogniser, from Android 13. The recording is
+ * therefore kept even when no words come out.
  */
 class VoiceCapture(
     private val context: Context,
@@ -66,6 +67,8 @@ class VoiceCapture(
     private val onWords: (settled: String, forming: String) -> Unit,
     private val onLevel: (level: Float, seconds: Float) -> Unit,
     private val onStopped: (String) -> Unit,
+    /** False when only the recording is wanted. */
+    private val words: Boolean = true,
 ) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var queue = ArrayBlockingQueue<ByteArray>(300)
@@ -76,6 +79,8 @@ class VoiceCapture(
     private var pipe: ParcelFileDescriptor? = null
     private var pipeOut: ParcelFileDescriptor? = null
     private var settled = ""
+    /** Rosit's own ears, when they are the ones that listen. */
+    @Volatile private var own: LiveWords? = null; private var ours = false
     /** The phone stopped listening before the voice did, so the words are missing or only part of it. */
     @Volatile var cut = false; private set
 
@@ -88,7 +93,9 @@ class VoiceCapture(
         LiveVoices.hold(file)
         val wav = try { WavFile(file) } catch (e: Exception) { LiveVoices.release(file); mic.release(); throw e }
         running = true
-        if (Build.VERSION.SDK_INT >= 33) runCatching {
+        own = if (!words) null else Hearing.of(context).live { now, next -> settled = now; forming = next; onWords(now, next) }
+        ours = own != null
+        if (own == null && words && Build.VERSION.SDK_INT >= 33) runCatching {
             if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) listen()
         }.onFailure { cut = true; stopListening() }
         recorder = thread(name = "rosit-voice") {
@@ -104,6 +111,7 @@ class VoiceCapture(
                     if (n <= 0) { problem = "The microphone stopped. What you said so far is kept."; break }
                     wav.write(chunk, n)
                     if (wav.seconds - sealed > 1f) { wav.seal(); sealed = wav.seconds }
+                    own?.hear(chunk.copyOf(n))
                     if (recognizer != null && !queue.offer(chunk.copyOf(n))) cut = true
                     val level = level(chunk, n); val at = wav.seconds
                     main.post { if (running) onLevel(level, at) }
@@ -111,6 +119,7 @@ class VoiceCapture(
             } catch (e: Exception) { problem = plainProblem(e) } finally {
                 runCatching { mic.stop() }; mic.release(); runCatching { wav.close() }; LiveVoices.release(file)
             }
+            if (problem != null && ours) cut = true
             problem?.let { text -> main.post { running = false; stopListening(); onStopped(text) } }
         }
     }
@@ -122,6 +131,12 @@ class VoiceCapture(
         if (!running) { done(listOf(settled, forming).filter(String::isNotBlank).joinToString(" ")); return }
         running = false
         recorder?.join(1_500)
+        own?.let { ears ->
+            // The end of it may not have reached them. Then the whole recording is read instead.
+            own = null; if (recorder?.isAlive == true) cut = true
+            ears.finish { all -> if (all != null) { settled = all; forming = "" } else cut = true; done(listOf(settled, forming).filter(String::isNotBlank).joinToString(" ")) }
+            return
+        }
         val wait = if (recognizer != null) 1_200L else 0L
         main.postDelayed({ stopListening(); done(settled + forming.let { if (it.isBlank()) "" else " $it" }) }, wait)
     }
@@ -200,6 +215,7 @@ class VoiceCapture(
         onWords(settled, "")
     }
     private fun stopListening() {
+        own?.close(); own = null
         val old = recognizer
         recognizer = null
         runCatching { old?.destroy() }

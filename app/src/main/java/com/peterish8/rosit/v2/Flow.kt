@@ -43,8 +43,21 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     /** A voice was kept but no words could be made of it on this phone. */
     var mute by mutableStateOf(false)
     var listening by mutableStateOf(false); private set
-    /** What the speech pack is doing while it is on its way. */
-    var fetching by mutableStateOf<String?>(null); private set
+    /** How far the speech pack is while it is on its way; a negative number when nobody can tell. */
+    var fetching by mutableStateOf<Float?>(null); private set
+    /** A recording that is being turned into words: how far, or a negative number when nobody can tell, and what there is so far. */
+    class Reading(val part: Float, val said: String, val seconds: Float)
+    var reading by mutableStateOf<Reading?>(null); private set
+    /** It takes long enough to say so. What is ready at once does not flash a message first. */
+    var lasting by mutableStateOf(false); private set
+    private var patience: Job? = null
+    /** Only the newest one speaks for the screen: one that was left behind says nothing any more. */
+    private var turn = 0; private var hearing: Job? = null
+    private fun reads(now: Reading?) {
+        if (now == null) { patience?.cancel(); patience = null; lasting = false }
+        else if (patience == null) patience = scope.launch { delay(500); lasting = true }
+        reading = now
+    }
     var sees by mutableStateOf(false); private set
     /** The camera's own button. */
     var shoot: () -> Unit = {}; var lensReady = false
@@ -259,10 +272,22 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     var typing = false
     fun pause() { st.hold = !st.hold; c.hold(st.hold) }
 
+    /** The recording is whole, so all of it is listened to, and the screen says how far that is. Null when it did not work. */
+    private suspend fun writeDown(voice: File, with: Hearing = Hearing.of(context)): String? {
+        val long = (voice.length() - WavFile.HEADER).coerceAtLeast(0) / WavFile.BYTES_PER_SECOND.toFloat()
+        val now = ++turn; reads(Reading(-1f, "", long))
+        try { return with.words(voice) { part, said -> if (turn == now) reads(Reading(part, said, long)) } } finally { if (turn == now) reads(null) }
+    }
+    /** Rosit's own ears are the ones that listen. Their last words come a moment after the voice ends. */
+    private fun own() = Hearing.of(context) is OwnHearing
+
     fun done() {
         if (c.state.finishing) return
-        val call = c.state.call; fell = m.trip; tags = -1.0; st.hold = false; a.swap("write")
+        if (fetching == null) hearing?.cancel(); val now = ++turn
+        // Words whose end is still being worked out stay where they are until it is there.
+        val call = c.state.call; val own = own(); fell = if (own) -1.0 else m.trip; tags = -1.0; if (own) reads(Reading(-1f, "", c.seconds)); st.hold = false; a.swap("write")
         c.doneTalking { heard ->
+            if (turn == now) reads(null)
             val voice = c.state.voice; val id = c.state.draft.id
             val target = c.state.draft.recordingTargetId
             if (target != null && voice == null) {
@@ -274,7 +299,7 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
             if (target != null && voice != null) {
                 waiting = scope.launch {
                     if (!heard || c.cut) {
-                        Hearing.phone.words(c.file(voice))?.takeIf { it.isNotBlank() }?.let {
+                        writeDown(c.file(voice))?.takeIf { it.isNotBlank() }?.let {
                             c.acceptTranscript(id, voice.stagingId, it, whole = true)
                         }
                     }
@@ -292,19 +317,23 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
                 }
                 return@doneTalking
             }
-            if (voice == null || heard && !c.cut) { after(call, heard); return@doneTalking }
+            if (voice == null || heard && !c.cut) { if (own && heard) fell = m.trip; after(call, heard); return@doneTalking }
             // Signed-in owners get the fast one-tap cloud option immediately; the recording is not sent until they choose it.
-            if (!BuildConfig.DEBUG && voice.byteCount <= LONGEST_ONLINE && SharedAccount(context).signedIn) {
+            // Who chose Rosit's own ears has said which one comes first.
+            if (!own && !BuildConfig.DEBUG && voice.byteCount <= LONGEST_ONLINE && SharedAccount(context).signedIn) {
                 after(call, false)
                 return@doneTalking
             }
             // The live words did not come, or stopped halfway. The recording is whole, so the phone listens to that instead.
             waiting?.cancel(); waiting = scope.launch {
-                Hearing.phone.words(c.file(voice))?.takeIf { it.isNotBlank() }?.let { c.acceptTranscript(id, voice.stagingId, it, whole = true) }
-                if (c.state.draft.id == id && a.route == "write") after(call, c.state.said.isNotBlank())
+                val all = writeDown(c.file(voice)); if (!all.isNullOrBlank()) c.acceptTranscript(id, voice.stagingId, all, whole = true)
+                else if (all == null && c.state.said.isNotBlank() && a.route == "write") a.say("Only part of it could be written down. Your voice is safe.")
+                if (c.state.draft.id == id && a.route == "write") { if (fell < 0 && c.state.said.isNotBlank()) { settled(); fell = m.trip }; after(call, c.state.said.isNotBlank()) }
             }
         }
     }
+    /** A moment to see the finished words before they go. */
+    private suspend fun settled() { if (!st.still) delay((450 / m.pace).toLong()) }
     private fun after(call: Boolean, heard: Boolean) {
         val again = if (call && heard) understand(c.state.said, LocalTime.now().toSecondOfDay() / 60) else null
         when {
@@ -504,17 +533,17 @@ internal fun allowed(context: Context, permission: String) = ContextCompat.check
     fun receive(photos: List<Uri>) { c.begin(); clear(); picked(photos); hand(); a.reset("pick") }
 
     /** Fetches the speech pack if it is not here yet, then listens to the kept recording. Nothing leaves the phone. */
-    fun hear() {
+    fun hear(with: Hearing = Hearing.of(context)) {
         val item = c.state.voice ?: return; val id = c.state.draft.id; if (listening) return
         listening = true
-        scope.launch {
+        hearing = scope.launch {
             try {
-                if (Hearing.phone.state() != Hearing.State.Ready) { fetching = "Getting the speech pack"
-                    Hearing.phone.download().collect { fetching = if (it < 0f) "Getting the speech pack" else "Getting the speech pack, ${(it * 100).toInt()}%" }
+                if (with.state() != Hearing.State.Ready) { fetching = -1f
+                    with.download().collect { fetching = it }
                     // Android may still be asking, or fetching, when the download says it is done.
-                    kotlinx.coroutines.withTimeoutOrNull(600_000) { var idle = 0; while (idle < 20) { val now = Hearing.phone.state(); if (now == Hearing.State.Ready) break; if (now != Hearing.State.Downloading) idle++; kotlinx.coroutines.delay(1_000) } } }
+                    kotlinx.coroutines.withTimeoutOrNull(600_000) { var idle = 0; while (idle < 20) { val now = with.state(); if (now == Hearing.State.Ready) break; if (now != Hearing.State.Downloading) idle++; kotlinx.coroutines.delay(1_000) } } }
                 fetching = null
-                when (val words = Hearing.phone.words(c.file(item))) {
+                when (val words = writeDown(c.file(item), with)) {
                     null -> a.say("It could not be written out. Your voice is safe.")
                     "" -> a.say("No words were heard in it. You can write them here.")
                     else -> if (a.route == "read" && c.acceptTranscript(id, item.stagingId, words)) { mute = false; ask { compose(); letter(1.6, .2) } }

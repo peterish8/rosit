@@ -197,7 +197,7 @@ private const val IS_LOCKED = "Rosit is locked"
                 if (!quick) {
                     Home(f, today); JournalPage(f, today); StoriesPage(f); SuggestedPage(f); Wall(f); LookBack(f, today); LetterPage(f, tape); SharePage(f, ::send)
                     CallPages(f, prefs, nightly(a)); AddPage(f); PickPage(f)
-                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; UpdatePage(f, updates); ListPages(f); WordsPage(f, prefs); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer(IS_LOCKED) }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer(IS_LOCKED) }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
+                    SettingsPage(f, prefs, updates) { gate?.shut?.invoke() }; UpdatePage(f, updates); ListPages(f); WordsPage(f, prefs); HearingPage(f); BackupPage(f); PrivacyPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer(IS_LOCKED) }; OpeningPage(f) { answer -> gate?.ask?.invoke(answer) ?: answer(IS_LOCKED) }; EditPage(f) { save = it }; BucketPages(f) { save = it }; BookPages(f) { save = it }; FilePage(f); TalkPage(f)
                     if (gate != null) {
                         PadPage(st, pad, if (st.dawn) "Good to see you" else pad.say ?: "Enter your PIN", { it.s == "lock" && !it.dawn && it.keypad }, "lock")
                         Kid(st, "lock-other", 1, Modifier.at(24f, 92f).width(342.dp), on = { it.s == "lock" && !it.dawn && !it.keypad }) { T(refused ?: IS_LOCKED, 27f, 36f, Modifier.align(Alignment.Center), track = -.02f, align = androidx.compose.ui.text.style.TextAlign.Center) }

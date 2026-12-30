@@ -1,5 +1,6 @@
 package com.peterish8.rosit.v2
 
+import android.content.Context
 import android.os.Build
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
@@ -17,7 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 
-/** Turns a finished recording into words without it leaving the phone. */
+/** Turns a finished recording into words without it leaving the phone. There are two: the phone's own, and Rosit's ([OwnHearing]). */
 interface Hearing {
     enum class State { Checking, Missing, CanDownload, Downloading, Ready }
     suspend fun state(): State
@@ -25,8 +26,23 @@ interface Hearing {
     fun download(): Flow<Float>
     /** Null when it could not listen, empty when it listened and heard no words. */
     suspend fun words(voice: File): String?
+    /** The same, and says on the way how much of the voice it has got through and what it has so far. One that can not tell says nothing. */
+    suspend fun words(voice: File, on: suspend (part: Float, said: String) -> Unit): String? = words(voice)
+    /** Words while somebody is still talking, from this one. Null when they come another way, or not at all. */
+    fun live(onWords: (settled: String, forming: String) -> Unit): LiveWords? = null
 
-    companion object { @Volatile var phone: Hearing = PhoneHearing }
+    companion object {
+        @Volatile var phone: Hearing = PhoneHearing
+        /** The one the owner chose. When its language is no longer here, the phone's steps in. */
+        fun of(context: Context): Hearing = OwnHearing.on(context).let { if (it.chosen && it.ready) it else phone }
+    }
+}
+
+/** Is given the voice in small pieces and answers with words when it has them. It never holds up the recording. */
+interface LiveWords : java.io.Closeable {
+    fun hear(bytes: ByteArray)
+    /** The voice has ended. Gives every word of it, or null when some of it was missed, on the main thread. It is closed after that. */
+    fun finish(done: (words: String?) -> Unit)
 }
 
 /** Google's speech pack, from Android 12. It is downloaded once, only when asked for. */

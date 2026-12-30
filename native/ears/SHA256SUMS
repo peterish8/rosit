@@ -1,0 +1,3 @@
+7eb09cc4a31e15e2369c431c8ff6644a8bbc397fcfdf39d100917f2e987c3539  app/src/main/jniLibs/arm64-v8a/librosit_ears.so
+1d7df8ef29e9b521a3464991608711e3d76c85f7ede63fd5e7ef1f92fd3d8d0f  app/src/main/jniLibs/armeabi-v7a/librosit_ears.so
+8095b6585b046cea4f3c9d882f122e610d9286ad7b917359ff069aaf789415a6  app/src/debug/jniLibs/x86_64/librosit_ears.so

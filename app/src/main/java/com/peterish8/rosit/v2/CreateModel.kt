@@ -345,8 +345,10 @@ class CreateModel(application: Application, private val handle: SavedStateHandle
         }
         viewModelScope.launch { writing?.join(); if (state.draft.id == id && !state.saving && !state.kept) { store(); suggest() } }
     }
+    /** The phone's second listening only counts when it brings more. Rosit's own is the better one, unless most of it went missing. */
+    private fun fuller(words: String, live: String) = words.length > if (Hearing.of(getApplication()) is OwnHearing) live.length * 6 / 10 else live.length
     fun acceptTranscript(id: String, stagingId: String, words: String, whole: Boolean = false): Boolean {
-        if(state.draft.id != id || state.voice?.stagingId != stagingId || state.said.isNotBlank() && !(whole && words.length > state.said.length) ||
+        if(state.draft.id != id || state.voice?.stagingId != stagingId || state.said.isNotBlank() && !(whole && fuller(words, state.said)) ||
             state.recording || state.finishing || state.saving || state.kept || !state.draft.story.isNullOrBlank()) return false
         set(now=true) { it.copy(said=words) }
         return true

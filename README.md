@@ -30,7 +30,7 @@ The light changes a little every half hour, and the sea always moves. If your ph
 
 - Photos, voice and letters are private files on your phone. No account is needed.
 - Open Rosit with its own PIN, your phone's lock, or no lock. Screenshots are blocked until you allow them.
-- Speech is turned into words on the phone. Writing letters online is off until you turn it on, and sends only that letter's words.
+- Speech is turned into words on the phone, by the phone or by Rosit itself with a language you download. Writing letters online is off until you turn it on, and sends only that letter's words.
 - Encrypted backups go to a file or folder you choose. Keep the password: without it they cannot be opened.
 
 ## Get it

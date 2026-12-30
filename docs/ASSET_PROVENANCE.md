@@ -8,6 +8,7 @@ the APK under `assets/licenses`. Font files are unmodified, renamed to Android r
 | Asset | Source | Licence |
 | --- | --- | --- |
 | `drawable/ph_*.xml` | Phosphor Icons **Duotone** only, npm `@phosphor-icons/core` **2.1.1** (`assets/duotone`), https://registry.npmjs.org/@phosphor-icons/core/-/core-2.1.1.tgz, tarball SHA-256 `313332be6190b724da24107addd781799b48bf76b13963f24501112ffe1baadd`. SVG path data converted to vector drawables, the 20% second tone kept as `fillAlpha`. | MIT, `MIT-phosphor.txt` (identical to the 2.1.1 package `LICENSE`) |
+| `jniLibs/*/librosit_ears.so` | Built from `native/ears` with tinyasr, commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`. Language packs are fetched from the same commit on a tap and are not in the app | Apache 2.0, see `third_party/licenses/NOTICE-rosit-ears.txt` |
 | Six-petal flower: `RositFlower`, now only in `archive/v1/` | Original geometry authored for rosit; nothing traced or imported | Project-owned |
 | Envelope and seal: `RositEnvelope` | Original Compose Canvas geometry authored for rosit | Project-owned |
 | `archive/v1/docs/assets/rosit-readme-cover.svg`, `archive/v1/docs/assets/rosit-data-paths.svg` | Original SVG artwork authored for the repository README; no external images or traced artwork | Project-owned |

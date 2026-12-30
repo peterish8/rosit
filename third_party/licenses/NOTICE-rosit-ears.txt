@@ -1,0 +1,14 @@
+librosit_ears.so is built from native/ears in this repository. It contains:
+
+- tinyasr, https://github.com/dkaraush/tinyasr, commit c2e03f26442ab2e4b9e14c3919a85eede2f86d84.
+  Apache License 2.0, see Apache-2.0-tinyasr.txt. Not changed.
+- jni-sys and libc for Rust, and the Rust standard library. Each is offered under
+  the MIT license or the Apache License 2.0; used here under the Apache License 2.0.
+
+The language packs are not in the app. They come from the same tinyasr commit when a
+language is asked for, under the same Apache License 2.0. Its author says they were trained
+mostly on YODAS v3 (ESPnet, CC BY 3.0). The dataset page names the sources:
+https://huggingface.co/datasets/espnet/yodas3
+
+Silero VAD, which tells a voice from silence, comes with the first language.
+https://github.com/snakers4/silero-vad, MIT license, see MIT-silero-vad.txt.
