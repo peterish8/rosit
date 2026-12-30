@@ -2,7 +2,7 @@
 
 Notable changes to Rosit are recorded here. The app reads release notes from GitHub, not from this file.
 
-## Not released yet
+## 2.5.0 (36)
 
 - Rosit can now hear by itself. Pick a language under Settings, Hearing you, and it is downloaded once (34 to 41 MB the first time). After that the words appear while you talk, without the internet, in English, Tamil, Hindi and 13 more languages.
 - The phone's own way of hearing is still there. Change between them whenever you like, or talk once and see what each one writes.
