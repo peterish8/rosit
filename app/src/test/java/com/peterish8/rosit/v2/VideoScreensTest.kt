@@ -43,12 +43,12 @@ class VideoScreensTest : Screens() {
         open(hour = 19f)
         val id = keep("Evening", true)
         wait { st.mem(id)?.videos?.size == 1 }
-        go("all"); run(2.0)
+        go("all"); wait { st.s == "all" }; run(2.0)
         assertTrue(!st.covered)
         rule.runOnUiThread { st.showing = Showing(id) }
-        run(.1)
-        assertTrue(st.m["cl"] > 0f && st.m["cl"] < 1f && !st.covered)
-        run(2.0)
+        wait { st.m["cl"] > 0f }
+        assertTrue("The sea must stay visible during the fade: ${st.m["cl"]}", st.m["cl"] < 1f && !st.covered)
+        wait { st.m["cl"] >= 1f }
         assertTrue(st.covered)
         shot("clip-controls")
         tapReady("Close video"); run(.1)
