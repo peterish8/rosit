@@ -13,6 +13,7 @@ This record distinguishes source review, automated checks, emulator runs, physic
   - `rosit.apk`: `b47db4e62a9f5f792216543ae7aede49f3877b253c212488185aa170c81448a0`
   - `rosit-arm64-v8a.apk`: `a54c5de44b8c0e377f19d2b4c5c446b6096f66e8fff177f5705d94dbf97eb200`
   - `rosit-armeabi-v7a.apk`: `2f368932756e57cedf27305c74f9f2d7325e31be41be219567ccdd7351381a2b`
+- After publishing, the public `rosit.apk` was installed over the public 2.4.0 on the same emulator. It was the same installation, the installed file has the digest above, and Rosit started and stayed running. No memories were in it that time, so what is said above about kept memories comes from the builds made here.
 - The hearing was checked with computer voices, on a computer and with both phone libraries in emulation. Not verified: a physical phone, real voices, Tamil speech, TalkBack, the speed and battery use of hearing on a phone, the phone's own way on the same recordings, and the update through Settings.
 
 ## 2.4.0 production release
