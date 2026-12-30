@@ -147,8 +147,8 @@ class OwnHearingTest {
         }
     }
     @Test fun aFailedDownloadLeavesThePhonesOwnInUse() {
-        val own = OwnHearing(app, engine) { _, _, _ -> throw java.io.IOException("cut") }; OwnHearing.one = own
-        own.fetch(Tongue.Tamil); assertEquals(Tongue.Tamil, own.coming); idle { own.coming == null }
+        val asked = kotlinx.coroutines.CompletableDeferred<Unit>(); val own = OwnHearing(app, engine) { _, _, _ -> asked.await(); throw java.io.IOException("cut") }; OwnHearing.one = own
+        own.fetch(Tongue.Tamil); assertEquals(Tongue.Tamil, own.coming); asked.complete(Unit); idle { own.coming == null }
         assertEquals("The download stopped. Try again and it carries on from here.", own.problem); assertFalse(own.chosen); assertTrue(Hearing.of(app) === Hearing.phone)
     }
     @Test fun aPackThatCanNotBeUnpackedIsThrownAway() {
